@@ -1,4 +1,4 @@
-# viewer/ を GitHub Pages に載せる。デモの点群は Git に入れず、Releases（タグ demo-data-v0.6）から取ってきて一緒に載せる
+# viewer/ を GitHub Pages に載せる。デモの点群は Git に入れず、Releases（タグ demo-data-v0.7）から取ってきて一緒に載せる
 name: pages
 
 on:
@@ -17,8 +17,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  DEMO_DATA_TAG: demo-data-v0.6
-  SHIZUOKA_TAG: shizuoka-data-v0.6 # VIRTUAL SHIZUOKA（CC BY 4.0）を変換したもの。出典は viewer/shizuoka-08ND8704.json
+  DEMO_DATA_TAG: demo-data-v0.7
+  SHIZUOKA_TAG: shizuoka-data-v0.7 # VIRTUAL SHIZUOKA（CC BY 4.0）を変換したもの。出典は viewer/shizuoka-08ND8704.json
 
 jobs:
   deploy:

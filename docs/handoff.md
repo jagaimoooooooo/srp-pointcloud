@@ -47,10 +47,10 @@
 
 ## デモの点群
 
-Gitには入っていない。GitHub Releasesのタグ `demo-data-v0.6` から取ってくる。
+Gitには入っていない。GitHub Releasesのタグ `demo-data-v0.7` から取ってくる。
 
 ```sh
-gh release download demo-data-v0.6 --dir viewer
+gh release download demo-data-v0.7 --dir viewer
 ```
 
 照合用のSHA-256は `scripts/demo-data.sha256`。`main` にpushすると、`.github/workflows/pages.yml` が点群を取ってきて、`viewer/` と一緒にGitHub Pagesへ載せる。

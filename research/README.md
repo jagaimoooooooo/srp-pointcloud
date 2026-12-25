@@ -24,3 +24,8 @@
 | `upd6.py`、`fill6.py`、`shots.py` | サイトを版0.6へ移したスクリプト、画像の撮影 |
 | **v0.7** | |
 | `angle.mjs` | 走査角を、塊とコースごとの位置の1次式から予測したときの大きさ（`output.md` の次の改良案） |
+| `codec_knobs.c` | 近い点の手がかりをコンパイル時に切り替えられる復号器（同じ段の点を見るか、点の数、探し方、色の距離）。表の変種はすべてこれから作った |
+| `variant.ps1`、`all.ps1`、`wasm.ps1` | 変種ごとにビルドし、デモを変換し、照合と往復試験をする（Windows、PowerShell） |
+| `multi.mjs`、`bench.mjs`、`bench-all.ps1` | 複数の変種を1つのプロセスで交互に測る展開の計測。`bench/decode.mjs` より揺れが小さい |
+| `segstats.mjs`、`demo-check.mjs` | 最初の段にある点の割合、任意のSRPとデモのCOPCの照合 |
+| `flaky.py`、`stress.py` | 往復試験の小さいファイルの変換を何度も（`stress.py` は同時に複数）繰り返す。変換のプロセスがたまに落ちる件の調査。引数で版0.6の `lib/` の写しも指定できる |

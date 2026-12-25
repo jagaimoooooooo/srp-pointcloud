@@ -19,7 +19,7 @@ def check(name, ok, note=''):
         failed.append(name)
 
 
-def make(path, pf, extra, seed, n=70000, shift=0):
+def make(path, pf, extra, seed, n=70000, shift=0, tight=False):
     r = np.random.default_rng(seed)
     size = LEN[pf] + extra
     x, y = r.random(n), r.random(n)
@@ -29,6 +29,8 @@ def make(path, pf, extra, seed, n=70000, shift=0):
     y[k] = .6 + .05 * r.random(k.sum())
     rec = r.integers(0, 256, (n, size), dtype=np.uint8)
     rec[:, :12] = np.stack([x * 400000 + shift, y * 400000, z * 1000], 1).astype('<i4').view(np.uint8).reshape(n, 12)
+    if tight:  # everything in a cube of 60 units: one node far above 65,536 points, many of them in each cell of the grid
+        rec[:, :12] = r.integers(0, 60, (n, 3)).astype('<i4').view(np.uint8).reshape(n, 12)
     rec[:n // 4] = rec[n // 4:n // 4 * 2]  # exact duplicates
     if n > 4000:
         rec[2000:4000, :12] = rec[2000, :12]  # many points in one place
@@ -149,6 +151,10 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     make(p('s.las'), 3, 0, 9, 3)
     run('convert', p('s.las'), p('s.srp'))
     check('file with 3 points', *intact(p('s.srp')))
+
+    make(p('t.las'), 6, 0, 31, 100000, tight=True)
+    c = run('convert', p('t.las'), p('t.srp'))
+    check('one node with 100,000 points in a small cube', *(intact(p('t.srp')) if c.returncode == 0 else (False, c.stderr[-300:])))
 
     for pf in (3, 7):  # a cut-out: the restored header must describe the points that are left
         make(p('a.las'), pf, 0, 20 + pf)
