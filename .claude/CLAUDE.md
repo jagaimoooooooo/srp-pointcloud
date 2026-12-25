@@ -30,6 +30,14 @@ SRPは、Webビューワー向けの1ファイル点群形式です。経緯は 
 - 手戻りの小さい不明点は、仮に決めて実装する。大きいものは `output.md` に、選択肢と仮の選択を書く
 - 頼まれた方針もそのまま受け入れず、実データで評価してから実装する。変えた点は `docs/requirements.md` に残す
 
+## pstack
+
+`.claude/skills/` と `.claude/agents/` は、外部のスキル集pstackの写し（出典と版は `.claude/pstack/README.md`）。直接編集しない。
+
+- 「pstackで」「poteto-modeで」と頼まれたら、`.claude/skills/poteto-mode/SKILL.md` を読んで従う。個別のスキルは `.claude/skills/<名前>/SKILL.md`。頼まれないときは使わない
+- プラグインとして入れていないので、`pstack:poteto-agent` は `poteto-agent`、`/pstack:<名前>` は `/<名前>` と読み替える
+- **この文書とpstackが食い違うときは、この文書が優先。** とくに、pushとマージは毎回本人に確認する。回答、文書、コミット、PRの本文は日本語。整形だけの変更はしない。`lib/` と `viewer/` の既存のコメントを一括で消さない
+
 ## 変更したら
 
 | 変えたもの | やること |
