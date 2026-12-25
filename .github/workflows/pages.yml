@@ -27,6 +27,12 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 最終更新の日時と更新者を書き出す（ページの下に出す）
+        run: |
+          git log -1 --first-parent --format='{"time":"%cI","author":"%an","commit":"%h"}' -- viewer lib/core format > viewer/updated.json
+          cat viewer/updated.json
       - name: デモの点群を Releases から取ってくる
         env:
           GH_TOKEN: ${{ github.token }}

@@ -14,7 +14,7 @@ async def main(a):
     async with async_playwright() as p:
         for net in a.net:
             errors = []
-            browser, page = await open_demo(p, serve(a.site, ranged=False), 900, 700, errors)
+            browser, page = await open_demo(p, serve(a.site, ranged=False) + a.query, 900, 700, errors)
             if not await page.evaluate("v=>[...document.getElementById('net').options].some(o=>o.value===v)", net):
                 sys.exit(f'the page has no line "{net}"')
             await page.evaluate("document.querySelector('#stage').style.height='200px'")
@@ -26,7 +26,7 @@ async def main(a):
             await page.evaluate("fly(false);document.getElementById('run').click()")
             await page.wait_for_function('window.lastResult', timeout=600000)
             r = await page.evaluate('window.lastResult')
-            line = json.dumps({'net': net, 'tiles_content': a.tiles, 'results': {k: {q: round(x, 2) for q, x in v.items()} for k, v in r.items()}, **({'errors': errors} if errors else {})})
+            line = json.dumps({'net': net, 'tiles_content': a.tiles, **({'query': a.query} if a.query else {}), 'results': {k: {q: round(x, 2) for q, x in v.items()} for k, v in r.items()}, **({'errors': errors} if errors else {})})
             print(line, flush=True)
             if a.out:
                 with open(a.out, 'a') as f:
@@ -38,5 +38,6 @@ q = argparse.ArgumentParser()
 q.add_argument('--net', nargs='+', default=['5,100', '100,20', '1000,5'])
 q.add_argument('--tiles', default='meshopt', choices=['meshopt', 'plain'])
 q.add_argument('--site', default=PUBLIC)
+q.add_argument('--query', default='', help='appended to the page URL, e.g. ?fine=whole')
 q.add_argument('--out')
 asyncio.run(main(q.parse_args()))
