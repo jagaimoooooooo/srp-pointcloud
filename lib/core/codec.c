@@ -183,7 +183,10 @@ IN u64 zig64(i64 s) { return (u64)s << 1 ^ (u64)(s >> 63); } IN i64 zag64(u64 z)
 // scan lines (line: the scan period in the units of k, 0 if none): the planar speed of the scan, learned from short gaps, predicts a gap from the distance;
 // a gap longer than a quarter of the period is a jump to another line, coded as whole periods plus the offset of one of the 3 last jumps (they repeat in a zigzag scan)
 typedef struct { double vx, vy; int vn; i64 rho[3]; } Track; typedef struct { int on, pc; i64 bq; double dt; } Guess;
-IN Guess guess(const Track *s, int dx, int dy, double line, double period) { Guess g = { 0, 0, 0, 0 }; double v2 = s->vx * s->vx + s->vy * s->vy; if (line > 0 && s->vn > 3 && v2 > 0) { g.on = 1; g.dt = (dx * s->vx + dy * s->vy) / v2; g.bq = roundd((g.dt > 0 ? g.dt : 0) / (period > 0 ? period : 1)); g.pc = min(12, width64((u64)g.bq)); } return g; }
+// The learned speed is an average and can come close to 0 (a zigzag turns it round): then the guess has no limit, and roundd would overflow.
+// A guess beyond 2^52 (exact in a double, far beyond any real gap) is no guess: the gap is coded as without the model, in the coder and the decoder alike
+#define GLIM 4503599627370496.0
+IN Guess guess(const Track *s, int dx, int dy, double line, double period) { Guess g = { 0, 0, 0, 0 }; double v2 = s->vx * s->vx + s->vy * s->vy; if (line > 0 && s->vn > 3 && v2 > 0) { double dt = (dx * s->vx + dy * s->vy) / v2, q = (dt > 0 ? dt : 0) / (period > 0 ? period : 1); if (!(dt >= -GLIM && dt <= GLIM && q <= GLIM)) return g; g.on = 1; g.dt = dt; g.bq = roundd(q); g.pc = min(12, width64((u64)g.bq)); } return g; }
 IN void learn(Track *s, i64 k, int dx, int dy, double line) { if (line > 0 && k > 0 && (double)k < line / 50) { double sx = dx / (double)k, sy = dy / (double)k; if (!s->vn) { s->vx = sx; s->vy = sy; } else { s->vx = .5 * (s->vx + sx); s->vy = .5 * (s->vy + sy); } s->vn++; } }
 IN u64 dist64(i64 a, i64 b) { return a > b ? (u64)a - (u64)b : (u64)b - (u64)a; }
 IN void keep(Track *s, int sl, i64 rr) { for (int q = sl; q > 0; q--) s->rho[q] = s->rho[q - 1]; s->rho[0] = rr; }
