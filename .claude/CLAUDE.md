@@ -44,6 +44,6 @@ SRPは、Webビューワー向けの1ファイル点群形式です。経緯は 
 - 確認済みの実データ：静岡市中心部の8図郭、6,218万点（VIRTUAL SHIZUOKA、ページの既定の表示）と、そのうちの08ND8704（比較デモと計測）。版0.6までは分類済みのAutzen、元のAutzen、lone-star、ellipsoid（PDALなどの公開サンプル）でも確かめた。どれも大きいのでリポジトリには入れていない
 - `lib/` と `viewer/` のコードは1行が長い書き方。整形だけの変更はしない
 - `viewer/format.js` と `viewer/srp-codec.bin` は生成物。直接編集しない
-- 点群はGitに入れない。既定の表示の `shizuoka-center.srp`（556 MB）は `npm run build:center` で公開LAZから作り、Pagesのワークフローも同じ手順で作る。比較デモの5ファイル（約280 MB）はGitHub Releasesのタグ `shizuoka-data-v0.9` に置き、`gh release download shizuoka-data-v0.9 --dir viewer --pattern '*.bin'` で取ってくる。どちらかを作り直したら、`scripts/demo-data.sha256`（と、タグを変えたら `.github/workflows/pages.yml`）を直す。Pagesのサイトは全部で1 GBまで（いま約860 MB）
+- 点群はGitに入れない。既定の表示の `shizuoka-center.srp`（556 MB）は `npm run build:center` で公開LAZから作り、Pagesのワークフローも同じ手順で作る。比較デモの5ファイル（約280 MB）も、`npm run build:center -- --laz=laz` で取ったLAZから `npm run build:demo -- --source laz/08ND8704_org.laz` で作る。どちらかを作り直したら、`scripts/demo-data.sha256` を直す。Pagesのサイトは全部で1 GBまで（いま約860 MB）
 - `main` にpushすると、`viewer/` がGitHub Pagesに載る（`.github/workflows/pages.yml`）。pushは毎回本人に確認する
 - サイトの文章と見た目は、AIらしい定型表現を避けるHallmarkの指針に合わせている

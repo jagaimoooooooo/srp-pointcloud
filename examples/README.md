@@ -8,7 +8,8 @@
 
 ```sh
 npm install
-gh release download shizuoka-data-v0.9 --dir viewer --pattern shizuoka-08ND8704.srp
+npm run build:center -- --laz=laz      # 公開されているLAZを laz/ に取ってくる
+npm run convert -- laz/08ND8704_org.laz viewer/shizuoka-08ND8704.srp
 npm run example:cesium
 ```
 

@@ -47,18 +47,18 @@
 
 ## デモの点群
 
-Gitには入っていない。既定の表示の `shizuoka-center.srp`（静岡市中心部の8図郭、6,218万点）は、公開されているLAZから作る。比較デモの5ファイル（静岡08ND8704）は、GitHub Releasesのタグ `shizuoka-data-v0.9` から取ってくる。
+Gitには入っていない。既定の表示の `shizuoka-center.srp`（静岡市中心部の8図郭、6,218万点）は、公開されているLAZから作る。比較デモの5ファイルも、そのうちの1つ（静岡08ND8704）から作る。版0.8までは比較デモをGitHub Releasesに置いていた。
 
 ```sh
-npm run build:center
-gh release download shizuoka-data-v0.9 --dir viewer --pattern '*.bin'
+npm run build:center -- --laz=laz
+npm run build:demo -- --source laz/08ND8704_org.laz
 ```
 
 `build:center` の結果は、Node.jsの版（zlib）が違うとバイト単位では変わることがある。`scripts/demo-data.sha256` はNode.js 22.24.0の値。版が違うときは、`npm run verify` で点の一致を確かめる。
 
 作り直すときは、元のLAZ（このPCでは `..\srp-data\shizuoka\08ND8704_org.laz`）から：`npm run build:demo -- --source <LAZ>`（比較デモ）。そのあと `python research/v0.7/ranges.py --write --shots`（ページの図と読み取り範囲）。
 
-照合用のSHA-256は `scripts/demo-data.sha256`。`main` にpushすると、`.github/workflows/pages.yml` が、比較デモの点群を取り、`shizuoka-center.srp` を作って（2回目からはキャッシュを使う）、`viewer/` と一緒にGitHub Pagesへ載せる。
+照合用のSHA-256は `scripts/demo-data.sha256`。`main` にpushすると、`.github/workflows/pages.yml` が、同じ手順で点群を作って（2回目からはキャッシュを使う）、`viewer/` と一緒にGitHub Pagesへ載せる。
 
 ## 開発環境
 
@@ -122,7 +122,7 @@ npm run setup    # npm ci と、.venv に requirements-dev.txt（numpy、lazrs�
 
 本人の指示：「抜本的にフォーマットを変更し、パフォーマンスを大幅に向上させたい」。塊を小さくし、色の下位2ビットを後ろに移した。内容は `CHANGELOG.md`、計測は `docs/benchmarks.md`、見送った案は `output.md`。
 
-- `main` に入れる前に、比較デモの5ファイルをReleasesのタグ `shizuoka-data-v0.9` に上げる（本人の許可が要る）。タグが無いとPagesのワークフローが止まる
+- 比較デモの5ファイルは、Releasesに上げる代わりに、公開LAZからワークフローで作る。Claudeのクラウド環境からはReleasesを作れなかった。手元で作り直すと、SHA-256が5つとも一致した
 - 残り：スマホの実機とGitHub Pagesでの計測。リクエスト数の増加を許すかの確認（`docs/metrics.md` の未決）
 
 ## 作業の進め方（本人の希望）

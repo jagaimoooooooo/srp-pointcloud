@@ -1,14 +1,14 @@
-# viewer/ を GitHub Pages に載せる。点群は Git に入れない。比較デモの5ファイルは Releases（タグ shizuoka-data-v0.9）から取り、
-# 既定の表示の shizuoka-center.srp は、公開されているLAZからその場で変換して作る（約5分。作ったものはキャッシュに残し、次からは使い回す）
+# viewer/ を GitHub Pages に載せる。点群は Git に入れない。比較デモの5ファイルと、
+# 既定の表示の shizuoka-center.srp は、公開されているLAZからその場で変換して作る（数分。作ったものはキャッシュに残し、次からは使い回す）
 # プルリクエストでは、点群を作って SHA-256 が合うかだけを確かめ、公開はしない
 name: pages
 
 on:
   push:
     branches: [main]
-    paths: ['viewer/**', 'lib/cesium/**', 'scripts/demo-data.sha256', 'scripts/build_center.mjs', 'scripts/build_cesium.mjs', '.github/workflows/pages.yml']
+    paths: ['viewer/**', 'lib/cesium/**', 'scripts/demo-data.sha256', 'scripts/build_center.mjs', 'scripts/build_demo.py', 'scripts/demo_tiles.mjs', 'scripts/to_format7.py', 'scripts/build_cesium.mjs', '.github/workflows/pages.yml']
   pull_request:
-    paths: ['viewer/cesium/**', 'scripts/demo-data.sha256', 'scripts/build_center.mjs', 'scripts/build_cesium.mjs', 'lib/**', '.github/workflows/pages.yml']
+    paths: ['viewer/cesium/**', 'scripts/demo-data.sha256', 'scripts/build_center.mjs', 'scripts/build_demo.py', 'scripts/demo_tiles.mjs', 'scripts/to_format7.py', 'scripts/build_cesium.mjs', 'lib/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -17,9 +17,6 @@ permissions:
 concurrency:
   group: pages-${{ github.ref }}
   cancel-in-progress: true
-
-env:
-  DATA_TAG: shizuoka-data-v0.9 # 比較デモの3形式。VIRTUAL SHIZUOKA（CC BY 4.0）の図郭08ND8704を変換したもの。出典は viewer/shizuoka-08ND8704.json
 
 jobs:
   site:
@@ -35,21 +32,27 @@ jobs:
         run: |
           git log -1 --first-parent --format='{"time":"%cI","author":"%an","commit":"%h"}' -- viewer lib/core format > viewer/updated.json
           cat viewer/updated.json
-      - name: 比較デモの点群を Releases から取ってくる
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release download "$DATA_TAG" --dir viewer --pattern '*.bin'
-      - name: 静岡市中心部の点群（前に作ったものがあれば使う）
-        id: center
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: 点群（前に作ったものがあれば使う）
+        id: data
         uses: actions/cache@v4
         with:
-          path: viewer/shizuoka-center.srp
-          key: center-${{ hashFiles('scripts/demo-data.sha256') }}
-      - name: 静岡市中心部の点群を、公開されているLAZから作る
-        if: steps.center.outputs.cache-hit != 'true'
+          path: |
+            viewer/shizuoka-center.srp
+            viewer/demo-*.bin
+            viewer/tiles-*-[0-9].bin
+          key: data-${{ hashFiles('scripts/demo-data.sha256') }}
+      - name: 既定の表示と比較デモの点群を、公開されているLAZから作る
+        if: steps.data.outputs.cache-hit != 'true'
         run: |
           npm ci --omit=dev
-          npm run build:center
+          npm run build:center -- --laz="$RUNNER_TEMP/laz"
+          python -m venv .venv
+          .venv/bin/pip install numpy==2.5.3 lazrs==0.9.0 # COPCの中身がlazrsの版で変わりうるので、SHA-256を取ったときの版に固定する
+          npm run build:demo -- --source "$RUNNER_TEMP/laz/08ND8704_org.laz"
+          rm -r "$RUNNER_TEMP/laz"
       - name: 点群を SHA-256 で確かめる
         run: cd viewer && sha256sum --check ../scripts/demo-data.sha256
       - name: 試作ツールの zip を作る（ページの「試作ツールを入手する」）

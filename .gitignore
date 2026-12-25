@@ -4,7 +4,7 @@ __pycache__/
 *.pyc
 .DS_Store
 
-# デモの点群（約80 MB）はGitHub Releasesに置く。Pagesへはワークフローが取ってきて載せる
+# 点群は公開されているLAZから作る（npm run build:center、npm run build:demo）。Pagesのワークフローも同じ手順で作る
 viewer/demo-*.bin
 viewer/tiles-*-[0-9].bin
 *.srp

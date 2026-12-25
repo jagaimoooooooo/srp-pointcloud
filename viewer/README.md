@@ -18,7 +18,7 @@
 | `?srp=<ファイル名>` | 同じフォルダーのSRPファイル1つ。隣に `<名前>.json`（`title` と、出典のHTMLの `credit`）を置くと、説明と出典を差し替える |
 | `cesium/` | 既定の表示と同じ6,218万点を、改造していないCesiumJSで、地理院タイルに重ねて表示する。CesiumJSと `lib/` は `npm run build:cesium` で `cesium/vendor/` に写す（Gitには入れない）。Pagesのワークフローも同じことをする |
 
-既定の表示の点群は `npm run build:center` で、公開されているLAZから作ります。比較の点群は、タグ `shizuoka-data-v0.9` のReleasesにあります（`gh release download shizuoka-data-v0.9 --dir viewer --pattern '*.bin'`）。
+点群は、公開されているLAZから作ります。既定の表示は `npm run build:center -- --laz=laz`、比較デモはそのあと `npm run build:demo -- --source laz/08ND8704_org.laz` です。
 
 ## 開発
 
