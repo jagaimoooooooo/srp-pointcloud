@@ -1,14 +1,11 @@
-// SRP v0.5 draft - shared by the converter, the tools and the browser viewer (no dependencies)
-export const MAGIC = 0x1a505253, HEADER = 256, NCTX = 200, MODEL = NCTX * 64 * 2, REGIONS = ['core', 'fine', 'style', 'cold'];
+// SRP v0.6 draft - shared by the converter, the tools and the browser viewer (no dependencies)
+export const MAGIC = 0x1a505253, HEADER = 256, NCTX = 426, MODEL = NCTX * 64 * 2, ACTX = 80, AMODEL = ACTX * 64 * 2, REGIONS = ['core', 'fine', 'style', 'cold'];
 // Points are chosen in steps. Step k holds the points that keep a distance of spacing(h, k) to all points chosen before,
 // so every step covers the whole scene evenly and has about twice the points of the step before. A segment is one step of one node
 // (or a few steps, when they are small); k is its first step.
 export const spacing = (h, k) => h.step0 * 2 ** (-k / h.perLevel);
-// Segments and exact low bits are stored segment after segment. The attributes of a node are stored in Morton order over the whole node,
-// because they compress better that way. order[i] = position in the first order of the point that is number i in the second
-export function mortonOrder(key) { let n = key.length, p = Uint32Array.from({ length: n }, (_, j) => j), q = new Uint32Array(n); const c = new Uint32Array(1025); for (const sh of [0, 10, 20]) { c.fill(0); for (let j = 0; j < n; j++) c[(key[j] >>> sh & 1023) + 1]++; for (let j = 0; j < 1024; j++) c[j + 1] += c[j]; for (let j = 0; j < n; j++) { const t = p[j]; q[c[key[t] >>> sh & 1023]++] = t; } [p, q] = [q, p]; } return p; }
-const SPREAD = new Uint32Array(1024); for (let i = 0; i < 1024; i++) for (let b = 0; b < 10; b++) if (i >> b & 1) SPREAD[i] |= 1 << 3 * b;
-export const mortonKeys = pos => pos.map(p => SPREAD[p & 1023] | SPREAD[p >>> 10 & 1023] << 1 | SPREAD[p >>> 20 & 1023] << 2);
+// Stored order of the points of a node: segment after segment, inside a segment by sort key. Positions, exact low bits and the style region
+// follow it. The cold region follows acquisition time instead, because everything in it compresses far better that way.
 export const lowBits = (h, d) => Math.max(0, h.rootLog2 - d - h.hiBits);
 export const fineLen = (n, lb) => Math.ceil(3 * lb * n / 8);
 export const nodeOrigin = (h, nd, a) => h.root[a] + [nd.x, nd.y, nd.z][a] * 2 ** (h.rootLog2 - nd.d);
@@ -17,14 +14,24 @@ export function crc32(b) { let c = -1; for (let i = 0; i < b.length; i++) c = CR
 
 // ---------- core codec: thin wrapper round codec.wasm
 export async function createCodec(wasm) {
-  const { instance: { exports: X } } = await WebAssembly.instantiate(wasm, {}), base = X.__heap_base.value + 15 & ~15; let T = 0, from0 = base;
+  const { instance: { exports: X } } = await WebAssembly.instantiate(wasm, {}), base = X.__heap_base.value + 15 & ~15, size = n => n * 2304; let T = 0, TA = 0, from0 = base; X.init();
   const need = b => { const have = X.memory.buffer.byteLength; if (b > have) X.memory.grow(Math.ceil((b - have) / 65536)); };
-  const plan = (from, ...sizes) => { const r = []; for (const s of sizes) { r.push(from); from = from + s + 15 & ~15; } need(from + 64); return r; };
-  return { X, plan, get start() { return from0; }, u8: (p, n) => new Uint8Array(X.memory.buffer, p, n), u16: (p, n) => new Uint16Array(X.memory.buffer, p, n), u32: (p, n) => new Uint32Array(X.memory.buffer, p, n),
-    setModel(freq) { const [f, t] = plan(base, MODEL, NCTX * 2048 * 4); this.u16(f, MODEL / 2).set(freq); X.tables(f, t); T = t; from0 = t + NCTX * 2048 * 4; },
-    // parts: compressed segments 0..k of one node, count: points per segment. Returns the points of segments from..k: 10:10:10 positions and RGBA
-    decode(parts, count, from = 0) { const S = parts.length, sum = (a, b) => { let t = 0; for (let i = a; i < b; i++) t += count[i]; return t; }, all = sum(0, S), total = sum(from, S), big = Math.max(...parts.map(p => p.length)), most = Math.max(...count.slice(0, S)); let [i, M, C, M2, C2, g, p, c] = plan(from0, big + 8, 4 * all, 4 * all, 4 * all, 4 * all, 4 * all + 32, 4 * most, 4 * most); const pos = new Uint32Array(total), rgba = new Uint8Array(4 * total); let w = 0, q = 0;
-      parts.forEach((b, s) => { const m = count[s]; this.u8(i, b.length).set(b); if (s) { X.decodeNext(q, m, i, T, M, C, M2, C2, g, p, c); [M, C, M2, C2] = [M2, C2, M, C]; } else X.decodeFirst(m, i, T, M, C, p, c); q += m; if (s >= from) { pos.set(this.u32(p, m), w); rgba.set(this.u8(c, 4 * m), 4 * w); w += m; } }); return { pos, rgba, m: total }; } };
+  const plan = (from, ...sizes) => { const r = []; for (const s of sizes) { r.push(from); from = Math.ceil((from + s) / 16) * 16; } need(from + 64); return r; };
+  const CELLS = 4 * 16390, K = { X, plan, get start() { return from0; }, u8: (p, n) => new Uint8Array(X.memory.buffer, p, n), u16: (p, n) => new Uint16Array(X.memory.buffer, p, n), u32: (p, n) => new Uint32Array(X.memory.buffer, p, n), f64: (p, n) => new Float64Array(X.memory.buffer, p, n), CELLS,
+    setModel(freq, attr = null) { const [f, t, ta] = plan(base, MODEL, size(NCTX), size(ACTX)); this.u16(f, MODEL / 2).set(freq); X.tables(f, t, NCTX); T = t; TA = ta; from0 = ta + size(ACTX); if (attr) this.setAttributeModel(attr); },
+    setAttributeModel(freq) { const [f] = plan(from0, AMODEL); this.u16(f, AMODEL / 2).set(freq); X.tables(f, TA, ACTX); },
+    // seg: compressed segments, count: points in each, nd: { cub, ax }. state: what an earlier call returned for the segments before these.
+    // Returns 10:10:10 positions and RGBA of the points of segments from.., and with keep the state for the next segments
+    decode(seg, count, nd, from = 0, state = null, keep = false) { const S = seg.length, sum = (a, b) => { let t = 0; for (let i = a; i < b; i++) t += count[i]; return t; }, q0 = state ? state.q : 0, all = q0 + sum(0, S), total = sum(from, S), big = Math.max(...seg.map(p => p.length)), most = Math.max(...count.slice(0, S));
+      let [i, M, M2, g, P, pt, hd, cp, ci, p, c] = plan(from0, big + 8, 4 * all, 4 * all, 4 * all + 32, 4 * most, 12 * all, CELLS, 12 * all + 48, 4 * all, 4 * most, 4 * most), q = q0, w = 0; const pos = new Uint32Array(total), rgba = new Uint8Array(4 * total); if (state) { this.u32(M, q).set(state.M); this.u8(pt, 12 * q).set(state.pt); }
+      seg.forEach((b, s) => { const m = count[s]; this.u8(i, b.length).set(b); const la = b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24; X.decA(nd.cub, q, m, i + 4, T, M, g, P); X.decB(nd.cub, nd.ax, q, m, i + 4 + la, T, P, pt, hd, cp, ci, p, c); if (s < S - 1 || keep) { X.mergeKeys(q, M, m, P, M2); [M, M2] = [M2, M]; } q += m; if (s >= from) { pos.set(this.u32(p, m), w); rgba.set(this.u8(c, 4 * m), 4 * w); w += m; } });
+      return { pos, rgba, m: total, state: keep ? { q, M: this.u32(M, q).slice(), pt: this.u8(pt, 12 * q).slice() } : null }; },
+    // intensity and class of all points, stored order. pos: positions of the whole node
+    style(b, count, nd, pos) { const n = pos.length, has = b[0]; if (!has) return {}; const [i, p, pt, I, C, hd, cp, ci, cnt] = plan(from0, b.length + 8, 4 * n, 12 * n, 2 * n, n, CELLS, 12 * n + 48, 4 * n, 4 * count.length); this.u8(i, b.length - 4).set(b.subarray(4)); this.u32(p, n).set(pos); this.u32(cnt, count.length).set(count); X.fillPt(n, nd.ax, p, pt); X.decStyle(nd.cub, count.length, cnt, i, TA, pt, has & 1 ? I : 0, has & 2 ? C : 0, hd, cp, ci);
+      const mul = b[2] | b[3] << 8, out = {}; if (has & 1) { const v = this.u16(I, n).slice(); if (mul > 1) for (let j = 0; j < n; j++) v[j] *= mul; out.intensity = new Uint8Array(v.buffer); } if (has & 2) out.class = this.u8(C, n).slice(); return out; },
+    // order[j] = stored index of the point that is number j in time, and the times
+    path(b, nd, pos, unit, period) { const n = pos.length, [i, p, pt, hd, nx, pv, cand, o, t] = plan(from0, b.length + 8, 4 * n, 12 * n, CELLS, 4 * n, 4 * n, 8 * 520, 4 * n, 8 * n); this.u8(i, b.length).set(b); this.u32(p, n).set(pos); X.fillPt(n, nd.ax, p, pt); X.decPath(n, pt, i, TA, 1, unit, period, hd, nx, pv, cand, o, t); return { order: this.u32(o, n).slice(), time: this.f64(t, n).slice() }; } };
+  return K;
 }
 // exact low bits (3*lb bits per point, stored order) -> x, y, z per point
 export function decodeFine(b, n, lb) { const o = new Uint32Array(3 * n), k = 2 ** lb - 1; let acc = 0, have = 0, p = 0; if (lb) for (let i = 0; i < 3 * n; i++) { while (have < lb) { acc = (acc | b[p++] << have) >>> 0; have += 8; } o[i] = acc & k; acc = lb === 32 ? 0 : acc >>> lb; have -= lb; } return o; }
@@ -47,43 +54,48 @@ export function decodeColumn(b, n, w, method, group) {
   if (w === 8) { const v = new BigInt64Array(col.buffer); let p = 0n; for (let i = 0; i < n; i++) { let lo = 0, hi = 0; for (let k = 0; k < 4; k++) { lo |= b[k * n + i] << 8 * k; hi |= b[(k + 4) * n + i] << 8 * k; } const z = BigInt(hi >>> 0) << 32n | BigInt(lo >>> 0), d = z >> 1n ^ -(z & 1n); p = BigInt.asIntN(64, p + d); v[at(i)] = p; } return col; }
   let p = 0; for (let i = 0; i < n; i++) { let z = 0; for (let k = 0; k < w; k++) z |= b[k * n + i] << 8 * k; p = p + (z >>> 1 ^ -(z & 1)) | 0; const o = at(i) * w; for (let k = 0; k < w; k++) col[o + k] = p >>> 8 * k; } return col;
 }
-// A region of one node = 4 bytes per column (kind | method << 4, then a 24-bit length), then the columns.
-// kind 0: every value is the same (stored once), 1: deflate, 2: stored. Columns are inflated one by one, so a viewer can ask for just one.
-// inflate: bytes -> bytes (may be async). Everything that is regrouped by source needs the style region too.
-export async function decodeAttributes(h, n, style, cold, inflate, only = null) {
-  const out = {}; let group = null;
-  for (const [r, b] of [['style', style], ['cold', cold]]) { if (!b) continue; const list = h.info.fields.filter(f => f.region === r); let o = 4 * list.length;
-    for (const [q, f] of list.entries()) { const kind = b[4 * q] & 15, method = b[4 * q] >> 4, len = b[4 * q + 1] | b[4 * q + 2] << 8 | b[4 * q + 3] << 16, part = b.subarray(o, o + len); o += len; if (only && !only.includes(f.name) && f.name !== 'source') continue;
-      if (kind === 0) { const c = new Uint8Array(n * f.width); for (let i = 0; i < n; i++) c.set(part, i * f.width); out[f.name] = c; } else out[f.name] = decodeColumn(kind === 1 ? await inflate(part) : part, n, f.width, method, group);
-      if (f.name === 'source') { const s = new Array(n); for (let i = 0; i < n; i++) s[i] = read(out.source, i * f.width, f.width); group = grouping(s); } } }
+// style region of one node: u8 what is there (1 intensity, 2 class), u8 0, u16 factor of the intensities, coded block.
+// cold region of one node: u8 1 if in time order, u8 number of the pulse period (0 none), u16 0, u32 length of the time block, time block, then
+// 4 bytes per column (kind | method << 4, 24-bit length) and the columns. kind 0: one value for all, 1: deflate, 2: stored.
+// Returns columns in stored order. inflate: bytes -> bytes (may be async). pos: decoded positions of the whole node
+export async function decodeAttributes(h, K, nd, pos, style, cold, inflate) {
+  const n = nd.n, out = style ? K.style(style, nd.count, nd, pos) : {}; if (!cold) return out; const timed = cold[0] & 1, len = (cold[4] | cold[5] << 8 | cold[6] << 16 | cold[7] << 24) >>> 0, tm = h.info.time, path = timed ? K.path(cold.subarray(8, 8 + len), nd, pos, tm.unit, cold[1] ? tm.periods[cold[1] - 1] : 0) : null, list = h.info.fields.filter(f => f.region === 'cold' && !(timed && f.name === 'gps')), b = cold.subarray(8 + len);
+  if (path) { const t = new Float64Array(n); for (let j = 0; j < n; j++) t[path.order[j]] = path.time[j]; out.gps = new Uint8Array(t.buffer); } let o = 4 * list.length, group = null;
+  for (const [q, f] of list.entries()) { const w = f.width, kind = b[4 * q] & 15, method = b[4 * q] >> 4, l = b[4 * q + 1] | b[4 * q + 2] << 8 | b[4 * q + 3] << 16, part = b.subarray(o, o + l); o += l; let c;
+    if (kind === 0) { c = new Uint8Array(n * w); for (let i = 0; i < n; i++) c.set(part, i * w); } else c = decodeColumn(kind === 1 ? await inflate(part) : part, n, w, method, group);
+    if (f.name === 'source') { const s = new Array(n); for (let i = 0; i < n; i++) s[i] = read(c, i * w, w); group = grouping(s); } if (path && kind) { const u = new Uint8Array(n * w); for (let j = 0; j < n; j++) for (let k = 0; k < w; k++) u[path.order[j] * w + k] = c[j * w + k]; c = u; } out[f.name] = c; }
   return out;
 }
 
 // ---------- header, directory, index pages
-export function readHeader(buf) {
-  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength), u64 = o => Number(dv.getBigUint64(o, true)), f3 = o => [0, 8, 16].map(i => dv.getFloat64(o + i, true)), i3 = o => [0, 4, 8].map(i => dv.getInt32(o + i, true));
-  if (dv.getUint32(0, true) !== MAGIC) throw new Error('not an SRP file'); if (buf[4] !== 0 || buf[5] !== 5) throw new Error(`SRP ${buf[4]}.${buf[5]} is not supported by this 0.5 reader`);
-  return { version: buf[4] + '.' + buf[5], perLevel: buf[6], step0: dv.getFloat64(192, true), points: u64(8), nodes: u64(16), scale: f3(24), offset: f3(48), root: i3(72), rootLog2: buf[84], gridLog2: buf[85], hiBits: buf[86], levels: buf[87], dirOff: u64(88), dirLen: dv.getUint32(96, true), dirRaw: dv.getUint32(100, true), firstRead: u64(104),
-    regions: { core: u64(112), fine: u64(120), style: u64(128), cold: u64(136) }, meta: u64(144), fileLen: u64(152), min: i3(160), max: i3(172), dirCrc: dv.getUint32(184, true) };
+// base: where this part starts in the file. Later surveys can be appended as whole parts; next says where the following part starts (0 = none)
+export function readHeader(buf, base = 0) {
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength), u64 = o => Number(dv.getBigUint64(o, true)), at = o => base + u64(o), f3 = o => [0, 8, 16].map(i => dv.getFloat64(o + i, true)), i3 = o => [0, 4, 8].map(i => dv.getInt32(o + i, true));
+  if (dv.getUint32(0, true) !== MAGIC) throw new Error('not an SRP file'); if (buf[4] !== 0 || buf[5] !== 6) throw new Error(`SRP ${buf[4]}.${buf[5]} is not supported by this 0.6 reader`);
+  return { base, version: buf[4] + '.' + buf[5], perLevel: buf[6], points: u64(8), nodes: u64(16), scale: f3(24), offset: f3(48), root: i3(72), rootLog2: buf[84], gridLog2: buf[85], hiBits: buf[86], levels: buf[87], dirOff: at(88), dirLen: dv.getUint32(96, true), dirRaw: dv.getUint32(100, true), firstRead: at(104),
+    regions: { core: at(112), fine: at(120), style: at(128), cold: at(136) }, meta: at(144), fileLen: u64(152), min: i3(160), max: i3(172), dirCrc: dv.getUint32(184, true), step0: dv.getFloat64(192, true), attrOff: at(200), attrLen: dv.getUint32(208, true), next: u64(216) };
 }
-export function readDirectory(h, dir) { // directory: json length, json, probability model, then one root page per tree
+export function readDirectory(h, dir) { // directory: json length, json, display model, then one root page per tree
   const dv = new DataView(dir.buffer, dir.byteOffset, dir.byteLength), jl = dv.getUint32(0, true); h.info = JSON.parse(new TextDecoder().decode(dir.subarray(4, 4 + jl))); let o = 4 + jl; h.model = new Uint16Array(Uint8Array.prototype.slice.call(dir, o, o + MODEL).buffer); o += MODEL; h.known = [];
   h.trees = h.info.trees.map((t, i) => { const len = dv.getUint32(o, true), nodes = readPage(h, i, null, dir.subarray(o + 4, o + 4 + len)); o += 4 + len; return nodes; }); return h;
 }
-// A page holds consecutive levels of one subtree. Keys and byte offsets of nodes are not stored: they follow from the order.
-// Every run (the same step and level) is in Morton order, so the nodes below any node are contiguous in it and one start offset per run is enough.
-// page: u16 levels, u16 0, u32 nodes, u32 child pages; per level: u32 nodes, u32 runs, u64 fine, style, cold, runs * (u32 step, u64 start);
-// nodes: u8 mask, segments, zlo, zhi, spacing, 3 * 0, u32 style, cold, segments * (u8 step, u24 points, u32 bytes); child pages: u64 offset, u32 bytes, raw bytes
+// place of a node on a Hilbert curve over the whole root square. Nodes that are close on the ground end up close in the file, whatever their level
+export function hilbert(nd) { let x = (2 * nd.x + 1) * 2 ** (24 - nd.d), y = (2 * nd.y + 1) * 2 ** (24 - nd.d), v = 0; for (let s = 2 ** 24; s >= 1; s /= 2) { const rx = x & s ? 1 : 0, ry = y & s ? 1 : 0; v += s * s * (3 * rx ^ ry); if (!ry) { if (rx) { x = 2 * s - 1 - (x & 2 * s - 1); y = 2 * s - 1 - (y & 2 * s - 1); } [x, y] = [y, x]; } x &= s - 1; y &= s - 1; } return v; }
+export const curveOrder = nodes => { for (const q of nodes) q.curve = hilbert(q); return [...nodes].sort((a, b) => a.curve - b.curve); };
+// A page holds consecutive levels of one subtree. Keys and byte offsets are not stored: inside a page every run (the points of one step) and every
+// other region follows the Hilbert order of its nodes, so one start offset per run is enough.
+// page: u16 levels, u16 0, u32 nodes, child pages, runs, u64 fine, style, cold, runs * (u32 step, u64 start);
+// nodes: u8 mask, segments, zlo, zhi, spacing, kind (1 cubic | axis of h << 1), u16 0, u32 style, cold, segments * (u8 step, u24 points, u32 bytes); child pages: u64 offset, u32 bytes, raw bytes
 export function readPage(h, tree, owner, page) {
-  const dv = new DataView(page.buffer, page.byteOffset, page.byteLength), u32 = o => dv.getUint32(o, true), u64 = o => Number(dv.getBigUint64(o, true)), levels = dv.getUint16(0, true), out = [], heads = []; let o = 12, last = [];
-  for (let l = 0; l < levels; l++) { const H = { count: u32(o), fine: u64(o + 8), style: u64(o + 16), cold: u64(o + 24), run: new Map() }, runs = u32(o + 4); o += 32; for (let q = 0; q < runs; q++, o += 12) H.run.set(u32(o), u64(o + 4)); heads.push(H); }
+  const dv = new DataView(page.buffer, page.byteOffset, page.byteLength), u32 = o => dv.getUint32(o, true), u64 = o => h.base + Number(dv.getBigUint64(o, true)), levels = dv.getUint16(0, true), count = u32(4), runs = u32(12), out = [], last = [], at = { fine: u64(16), style: u64(24), cold: u64(32) }, run = new Map(); let o = 40; for (let q = 0; q < runs; q++, o += 12) run.set(u32(o), u64(o + 4));
   const kidsOf = nd => { const r = []; for (let c = 0; c < 8; c++) if (nd.mask >> c & 1) r.push({ x: nd.x * 2 + (c & 1), y: nd.y * 2 + (c >> 1 & 1), z: nd.z * 2 + (c >> 2 & 1), parent: nd }); return r; };
-  let prev = owner ? kidsOf(owner) : [{ x: 0, y: 0, z: 0, parent: null }], d = owner ? owner.d + 1 : 0;
-  for (const H of heads) { if (H.count !== prev.length) throw new Error('index page does not match its parent'); const lb = lowBits(h, d), next = [];
-    for (const key of prev) { const S = page[o + 1], seg = [], segLen = [], step = [], count = []; let n = 0; for (let q = 0; q < S; q++) { const e = o + 16 + 8 * q, k = page[e], c = u32(e) >>> 8, len = u32(e + 4), at = H.run.get(k); step.push(k); count.push(c); seg.push(at); segLen.push(len); H.run.set(k, at + len); n += c; }
-      const fl = fineLen(n, lb), nd = { id: h.known.length, tree, d, ...key, n, lb, step, count, seg, segLen, fine: H.fine, fineLen: fl, style: H.style, styleLen: u32(o + 8), cold: H.cold, coldLen: u32(o + 12), mask: page[o], spacing: 2 ** (page[o + 4] / 8), zlo: page[o + 2] / 255, zhi: page[o + 3] / 255, kids: [], page: null };
-      H.fine += fl; H.style += nd.styleLen; H.cold += nd.coldLen; h.known.push(nd); if (nd.parent) nd.parent.kids.push(nd); out.push(nd); o += 16 + 8 * S; if (nd.mask) { if (H === heads.at(-1)) last.push(nd); else next.push(...kidsOf(nd)); } }
-    prev = next; d++; }
+  let now = owner ? kidsOf(owner) : [{ x: 0, y: 0, z: 0, parent: null }], d = owner ? owner.d + 1 : 0;
+  for (let l = 0; l < levels; l++, d++) { const lb = lowBits(h, d), next = [];
+    for (const key of now) { const S = page[o + 1], segLen = [], step = [], cnt = []; let n = 0; for (let q = 0; q < S; q++) { const e = o + 16 + 8 * q, c = u32(e) >>> 8; step.push(page[e]); cnt.push(c); segLen.push(u32(e + 4)); n += c; }
+      const nd = { id: h.known.length, tree, d, ...key, n, lb, cub: page[o + 5] & 1, ax: page[o + 5] >> 1, step, count: cnt, seg: [], segLen, fineLen: fineLen(n, lb), styleLen: u32(o + 8), coldLen: u32(o + 12), mask: page[o], spacing: 2 ** (page[o + 4] / 8), zlo: page[o + 2] / 255, zhi: page[o + 3] / 255, kids: [], page: null };
+      h.known.push(nd); if (nd.parent) nd.parent.kids.push(nd); out.push(nd); o += 16 + 8 * S; if (nd.mask) { if (l === levels - 1) last.push(nd); else next.push(...kidsOf(nd)); } }
+    now = next; } if (out.length !== count) throw new Error('index page does not match its parent');
+  for (const nd of curveOrder(out)) { nd.step.forEach((k, i) => { const a = run.get(k); nd.seg.push(a); run.set(k, a + nd.segLen[i]); }); for (const r of ['fine', 'style', 'cold']) { nd[r] = at[r]; at[r] += nd[r + 'Len']; } }
   for (const nd of last) { nd.page = { off: u64(o), len: u32(o + 8), raw: u32(o + 12) }; o += 16; }
   if (owner) owner.page = null; return out;
 }

@@ -1,12 +1,20 @@
 // one decoder worker; every format gets the same number of them
 importScripts('laz-perf.js', 'meshopt.js', 'format.js');
-let laz = null, K = null; const FT = 0.01; // integer unit in feet
+let laz = null, K = null, attr = false; const FT = 0.01; // integer unit in feet
 const inflate = async b => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+const kept = new Map(); let held = 0, gen = -1;
 const jobs = {
   async init(m) { await MeshoptDecoder.ready; if (m.wasm) laz = await createLazPerf({ wasmBinary: m.wasm }); if (m.srp) { K = await SRP.createCodec(m.srp); K.setModel(m.model); } return {}; },
   inflate: async m => ({ data: await inflate(m.buf) }),
-  // SRP: segments 0..k of a node; returns the points of the new ones only. Nothing is kept here between calls
-  async srp(m) { const { pos, rgba } = K.decode(m.parts, m.count, m.from); return { pos, rgba }; },
+  // SRP: segments 0..k of a node; returns the points of the new ones only. What the next segments of the node will need is kept for a while,
+  // so nothing has to be decoded twice; if it is gone by then, the node starts again from its first segment
+  async srp(m) {
+    if (m.gen !== gen) { gen = m.gen; kept.clear(); held = 0; }
+    let st = kept.get(m.key); if (st) { kept.delete(m.key); held -= 16 * st.q; if (st.k !== m.from) st = null; }
+    const r = st ? K.decode(m.parts.slice(m.from), m.count.slice(m.from), m.nd, 0, st, m.more) : K.decode(m.parts, m.count, m.nd, m.from, null, m.more);
+    if (r.state) { r.state.k = m.parts.length; kept.set(m.key, r.state); held += 16 * r.state.q; for (const [k, s] of kept) { if (held <= m.keep) break; kept.delete(k); held -= 16 * s.q; } }
+    return { pos: r.pos, rgba: r.rgba, kept: held, again: st ? 0 : m.count.slice(0, m.from).reduce((x, y) => x + y, 0) };
+  },
   // exact low bits, in the order the points went to the GPU
   async fine(m) { const l = SRP.decodeFine(m.buf, m.n, m.lb), low = new Uint32Array(m.n); for (let i = 0; i < m.n; i++) { const q = 3 * i; low[i] = SRP.packLow(l[q], l[q + 1], l[q + 2], m.lb); } return { low }; },
   // COPC: LAZ chunk (point format 7) through laz-perf, positions as float32 relative to the node
@@ -23,11 +31,16 @@ const jobs = {
   },
   // click: the point of this node closest to the ray, with exact coordinates
   async pick(m) {
-    const n = m.n, { pos } = K.decode(m.parts, m.count), low = SRP.decodeFine(m.fine, n, m.lb), k = 2 ** m.lb, [ox, oy, oz] = m.o, [dx, dy, dz] = m.dir; let best = Infinity, bi = -1, bt = 0, bq = null;
-    for (let j = 0; j < n; j++) { const q = [0, 1, 2].map(a => (pos[j] >>> 10 * a & 1023) * k + low[3 * j + a]), x = q[0] - ox, y = q[1] - oy, z = q[2] - oz, t = x * dx + y * dy + z * dz; if (t <= 0) continue; const a = (x * x + y * y + z * z - t * t) / (t * t); if (a < best) { best = a; bi = j; bt = t; bq = q; } } if (bi >= 0) bi = SRP.mortonOrder(SRP.mortonKeys(pos)).indexOf(bi); // attributes are stored in Morton order
-    return { angle: best, t: bt, i: bi, q: bq };
+    const n = m.n, { pos } = K.decode(m.parts, m.count, m.nd), low = SRP.decodeFine(m.fine, n, m.lb), k = 2 ** m.lb, [ox, oy, oz] = m.o, [dx, dy, dz] = m.dir; let best = Infinity, bi = -1, bt = 0, bq = null;
+    for (let j = 0; j < n; j++) { const q = [0, 1, 2].map(a => (pos[j] >>> 10 * a & 1023) * k + low[3 * j + a]), x = q[0] - ox, y = q[1] - oy, z = q[2] - oz, t = x * dx + y * dy + z * dz; if (t <= 0) continue; const a = (x * x + y * y + z * z - t * t) / (t * t); if (a < best) { best = a; bi = j; bt = t; bq = q; } }
+    return { angle: best, t: bt, i: bi, q: bq, pos };
   },
-  async cold(m) { const A = await SRP.decodeAttributes({ info: m.info }, m.n, m.style, m.cold, inflate, ['intensity', 'class', 'returns', 'angle', 'gps']), v = (k, f, w) => { const d = new DataView(A[k].buffer, A[k].byteOffset + m.i * w, w); return d[f](0, true); }; const r = A.returns[m.i]; return { intensity: v('intensity', 'getUint16', 2), cls: A.class[m.i], strip: v('source', 'getUint16', 2), ret: r & 15, rets: r >> 4, angle: v('angle', 'getInt16', 2) * 0.006, gps: v('gps', 'getFloat64', 8) }; },
+  // everything else about one point: the style and cold regions of its node
+  async cold(m) {
+    if (!attr) { K.setAttributeModel(new Uint16Array((await inflate(m.model)).buffer)); attr = true; }
+    const A = await SRP.decodeAttributes({ info: m.info }, K, { n: m.n, count: m.count, ...m.nd }, m.pos, m.style, m.cold, inflate), v = (k, f, w) => new DataView(A[k].buffer, A[k].byteOffset + m.i * w, w)[f](0, true), r = A.returns[m.i];
+    return { intensity: v('intensity', 'getUint16', 2), cls: A.class[m.i], strip: v('source', 'getUint16', 2), ret: r & 15, rets: r >> 4, angle: v('angle', 'getInt16', 2) * 0.006, gps: v('gps', 'getFloat64', 8) };
+  },
 };
 // strictly one job at a time, so that the reported time is the time of that job alone
 let chain = Promise.resolve();

@@ -1,4 +1,4 @@
-// checks a file against the checksums stored in it: every byte of every original point record. usage: node verify.mjs file.srp [--raw=out.bin]
-import fs from 'fs'; import * as F from './format.mjs'; import { open, records } from './tools.mjs';
-const s = await open(process.argv[2]), raw = process.argv.find(a => a.startsWith('--raw='))?.slice(6), fd = raw && fs.openSync(raw, 'w'); let n = 0, bad = 0; for (const [i, nd] of s.nodes.entries()) { let r; try { r = (await records(s, nd)).rec; } catch (e) { r = null; } if (!r || F.crc32(r) !== s.crcs[i]) { bad++; console.log(`damaged: level ${nd.d} node ${nd.x},${nd.y},${nd.z}`); } n += nd.n; if (fd && r) fs.writeSync(fd, r); }
-console.log(`${n} points in ${s.nodes.length} nodes, ${s.pages} index pages: ${bad ? bad + ' damaged nodes' : 'all records identical to the source'}`); process.exitCode = bad ? 1 : 0;
+// checks a file against the checksums stored in it: every byte of every original point record. usage: node verify.mjs file.srp
+import * as F from './format.mjs'; import { open, records } from './tools.mjs';
+const parts = await open(process.argv[2]); let n = 0, bad = 0, nodes = 0, pages = 0; for (const s of parts) { s.use(); pages += s.pages; for (const [i, nd] of s.nodes.entries()) { let r; try { r = (await records(s, nd)).rec; } catch (e) { r = null; } if (!r || F.crc32(r) !== s.crcs[i]) { bad++; if (bad <= 10) console.log(`damaged: level ${nd.d} node ${nd.x},${nd.y},${nd.z}`); else if (bad === 11) console.log('...'); } n += nd.n; nodes++; } }
+console.log(`${n} points in ${nodes} nodes, ${parts.length} part${parts.length > 1 ? 's' : ''}, ${pages} index pages: ${bad ? bad + ' damaged nodes' : 'all records identical to the source'}`); process.exitCode = bad ? 1 : 0;
