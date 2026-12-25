@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CesiumJSでSRPを表示する例</title>
+<link rel="stylesheet" href="../../node_modules/cesium/Build/Cesium/Widgets/widgets.css">
+<style>
+  html, body, #map { margin: 0; height: 100%; overflow: hidden; }
+  #info { position: absolute; left: 8px; top: 8px; max-width: calc(100% - 76px); box-sizing: border-box; padding: 8px 12px; background: #15191dd9; color: #fff; font: 13px/1.6 sans-serif; white-space: pre-line; overflow-wrap: anywhere; pointer-events: none; }
+</style>
+<div id="map"></div>
+<div id="info">点群を開いています</div>
+<script>window.CESIUM_BASE_URL = '../../node_modules/cesium/Build/Cesium/';</script>
+<script src="../../node_modules/cesium/Build/Cesium/Cesium.js"></script>
+<script type="module">
+import { SrpSource, japanPlane } from '../../lib/cesium/srp-cesium.mjs';
+
+// ?srp=ファイル &zone=平面直角座標系の番号 &geoid=ジオイド高（m） &class で分類の色分け
+const query = new URLSearchParams(location.search), byClass = query.has('class'), info = document.getElementById('info');
+const viewer = new Cesium.Viewer('map', { baseLayer: false, baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false, navigationHelpButton: false, timeline: false, animation: false, infoBox: false, selectionIndicator: false });
+viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString('#3a4148');
+
+try {
+  const srp = await SrpSource.open(query.get('srp') || '../../viewer/shizuoka-08ND8704.srp', {
+    Cesium,
+    project: japanPlane(+(query.get('zone') || 8)),
+    geoid: +(query.get('geoid') || 42), // 静岡駅付近のおよその値
+    attributes: byClass,
+  });
+  const tileset = await srp.tileset();
+  if (byClass) tileset.customShader = new Cesium.CustomShader({
+    varyings: { v_class: Cesium.VaryingType.FLOAT },
+    vertexShaderText: 'void vertexMain(VertexInput vsInput, inout czm_modelVertexOutput vsOutput) { v_class = vsInput.attributes.class_intensity.x; }',
+    fragmentShaderText: `void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) {
+      float c = floor(v_class + .5);
+      material.diffuse = c == 2. ? vec3(.35, .2, .1) : c >= 3. && c <= 5. ? vec3(.05, .4, .1) : c == 6. ? vec3(.7, .2, .06) : c == 9. ? vec3(.05, .2, .6) : vec3(.4);
+    }`,
+  });
+  tileset.tileFailed.addEventListener(e => { info.textContent = `読み込めない部分がありました（${e.message}）`; });
+  viewer.scene.primitives.add(tileset);
+  if (!query.has('srp')) viewer.creditDisplay.addStaticCredit(new Cesium.Credit('<a href="https://registry.opendata.aws/virtual_shizuoka/">VIRTUAL SHIZUOKA</a>（静岡県、CC BY 4.0）をSRPに変換', true));
+  viewer.camera.flyToBoundingSphere(tileset.boundingSphere, { duration: 0, offset: new Cesium.HeadingPitchRange(.4, -.65, tileset.boundingSphere.radius * 1.6) });
+  info.textContent = '点をクリックすると、元の座標と属性を表示します';
+
+  viewer.screenSpaceEventHandler.setInputAction(async ({ position }) => {
+    info.textContent = '読んでいます';
+    try {
+      const hit = await srp.pick(viewer.camera.getPickRay(position));
+      if (!hit) { info.textContent = 'ここには点がありません'; return; }
+      const a = hit.attributes;
+      info.textContent = `東 ${hit.xyz[0].toFixed(3)}  北 ${hit.xyz[1].toFixed(3)}  高さ ${hit.xyz[2].toFixed(3)} m\n分類 ${a.class}  強度 ${a.intensity}  リターン ${a.returnNumber}/${a.numberOfReturns}  コース ${a.source}  GPS時刻 ${a.gps?.toFixed(6) ?? 'なし'}`;
+    } catch (x) { info.textContent = `属性を読めませんでした（${x.message}）`; }
+  }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+  Object.assign(window, { viewer, tileset, srp }); // 開発者ツールで試すため
+} catch (x) { info.textContent = `点群を開けませんでした（${x.message}）`; }
+</script>
+</html>

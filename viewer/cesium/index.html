@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>CesiumJSで見る静岡市中心部の点群 | SRP</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="vendor/cesium/Widgets/widgets.css">
+<style>
+:root{--deep:oklch(19% .032 243);--deep-2:oklch(26% .034 243);--on-deep:oklch(95% .008 235);--mute-deep:oklch(77% .018 238);--rule-deep:oklch(40% .03 243);--mark:oklch(68% .19 43);--face:"Hiragino Kaku Gothic ProN","Yu Gothic",system-ui,sans-serif}
+*{box-sizing:border-box}html,body,#map{margin:0;height:100%;overflow:hidden;background:var(--deep)}
+body{color:var(--on-deep);font:400 14px/1.6 var(--face);font-variant-numeric:tabular-nums}
+#panel{position:absolute;z-index:1;left:max(8px,env(safe-area-inset-left));top:max(8px,env(safe-area-inset-top));width:min(340px,calc(100% - 16px));padding:12px 16px;border-radius:4px;background:color-mix(in oklch,var(--deep) 90%,transparent)}
+h1{margin:0;font-size:17px;line-height:1.4}p{margin:4px 0 0}a{color:inherit;text-underline-offset:.25em}#net{color:var(--mute-deep)}#info{white-space:pre-line;overflow-wrap:anywhere;border-top:1px solid var(--rule-deep);margin-top:8px;padding-top:8px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}label{display:grid;color:var(--mute-deep);font-size:13px}select{width:100%;min-height:44px;padding:0 8px;border:1px solid var(--rule-deep);border-radius:4px;background:var(--deep-2);color:var(--on-deep);font:500 16px var(--face)}select:disabled{opacity:.6}
+:focus-visible{outline:3px solid var(--mark);outline-offset:2px}
+.cesium-viewer-bottom{right:0}.cesium-widget-credits{font-size:11px;padding:2px 8px;background:color-mix(in oklch,var(--deep) 85%,transparent)}
+</style></head><body>
+<div id="map"></div>
+<section id="panel"><h1>CesiumJSで見る静岡市中心部</h1><p id="net">点群を開いています</p>
+<div class="row"><label>色<select id="color" disabled><option value="rgb">写真の色</option><option value="class">分類</option></select></label>
+<label>細かさ<select id="sse" disabled><option value="4">軽い</option><option value="2.5">標準</option><option value="1.5">細かい</option></select></label></div>
+<p id="info" aria-live="polite">点を選ぶと、元の座標と属性を表示します</p><p><a href="../">SRPの説明に戻る</a></p></section>
+<script>window.CESIUM_BASE_URL = 'vendor/cesium/';</script><script src="vendor/cesium/Cesium.js"></script>
+<script type="module">
+import { SrpSource, japanPlane } from './vendor/lib/cesium/srp-cesium.mjs';
+// 地図は高さを持たず、楕円体の上に貼られる。点群の地面（標高およそ GROUND m）を地図に合わせるため、その分だけ下げて置く。クリックで出る標高は元の値
+const DATA = '../shizuoka-center.srp', GROUND = 19, $ = id => document.getElementById(id), phone = Math.min(innerWidth, innerHeight) < 560 || (navigator.deviceMemory || 8) < 4;
+const CLASS = { 0: '未処理', 1: '未分類', 2: '地表', 3: '低い植生', 4: '中くらいの植生', 5: '高い植生', 6: '建物', 7: '低いノイズ', 9: '水面', 17: '橋' };
+const viewer = new Cesium.Viewer('map', { baseLayer: false, baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false, navigationHelpButton: false, timeline: false, animation: false, infoBox: false, selectionIndicator: false, fullscreenButton: false, msaaSamples: 1 }), { scene } = viewer;
+scene.globe.baseColor = Cesium.Color.fromCssColorString('#2b3a47'); scene.screenSpaceCameraController.minimumZoomDistance = 5;
+const map = new Cesium.UrlTemplateImageryProvider({ url: 'https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png', maximumLevel: 18, credit: new Cesium.Credit('<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル（標準地図）</a>', true) }); Object.assign(viewer.imageryLayers.addImageryProvider(map), { brightness: .5, saturation: .5 }); map.errorEvent.addEventListener(() => {}); // 地図が読めなくても、点群は見られる
+fetch(DATA.replace('.srp', '.json')).then(r => r.json()).then(j => viewer.creditDisplay.addStaticCredit(new Cesium.Credit(j.credit, false))).catch(() => {});
+viewer.creditDisplay.addStaticCredit(new Cesium.Credit('<a href="https://registry.opendata.aws/virtual_shizuoka/" target="_blank" rel="noopener">VIRTUAL SHIZUOKA</a>（静岡県、CC BY 4.0）をSRPに変換', true));
+const PAINT = { varyings: { v_class: Cesium.VaryingType.FLOAT }, vertexShaderText: 'void vertexMain(VertexInput vsInput, inout czm_modelVertexOutput vsOutput) { v_class = vsInput.attributes.class_intensity.x; }',
+  fragmentShaderText: 'void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) { float c = floor(v_class + .5); material.diffuse = c == 2. ? vec3(.35, .2, .1) : c >= 3. && c <= 5. ? vec3(.05, .4, .1) : c == 6. ? vec3(.7, .2, .06) : c == 9. ? vec3(.05, .2, .6) : vec3(.4); }' };
+let srp = null, tileset = null, turn = 0; $('sse').value = phone ? '4' : '2.5';
+async function show(first) { // 分類は別のタイルになるので、色を変えたら開き直す
+  const mine = ++turn, byClass = $('color').value === 'class'; $('color').disabled = $('sse').disabled = true; let next;
+  try { next = await SrpSource.open(DATA, { Cesium, project: japanPlane(8), geoid: -GROUND, attributes: byClass }); const t = await next.tileset({ maximumScreenSpaceError: +$('sse').value, cacheBytes: phone ? 128e6 : 512e6, maximumCacheOverflowBytes: phone ? 64e6 : 256e6 }); if (mine !== turn) { t.destroy(); return next.destroy(); }
+    if (byClass) t.customShader = new Cesium.CustomShader(PAINT); t.tileFailed.addEventListener(e => { $('info').textContent = `読み込めない部分がありました（${e.message}）`; }); if (tileset) { scene.primitives.remove(tileset); srp.destroy(); } srp = next; tileset = t; scene.primitives.add(t); Object.assign(window, { viewer, srp, tileset }); // 開発者ツールで試すため
+    if (first) viewer.camera.flyToBoundingSphere(t.boundingSphere, { duration: 0, offset: new Cesium.HeadingPitchRange(.35, -.6, phone ? 1900 : 1000) });
+  } catch (x) { next?.destroy(); $('net').textContent = `点群を開けませんでした（${x.message}）`; } finally { $('color').disabled = $('sse').disabled = false; } }
+$('color').onchange = () => show(false); $('sse').onchange = () => { if (tileset) tileset.maximumScreenSpaceError = +$('sse').value; };
+setInterval(() => { if (tileset) $('net').textContent = `${Math.round(tileset.statistics.numberOfPointsSelected / 1e4).toLocaleString('ja-JP')}万点を表示、通信 ${(srp.io.bytes / 1e6).toFixed(1)} MB${tileset.tilesLoaded ? '' : '、読み込み中'}`; }, 400);
+let asked = 0; viewer.screenSpaceEventHandler.setInputAction(async ({ position }) => { if (!srp) return; const n = ++asked, say = t => { if (n === asked) $('info').textContent = t; }; say('読んでいます');
+  try { const hit = await srp.pick(viewer.camera.getPickRay(position)); if (!hit) return say('ここには点がありません'); const a = hit.attributes, [x, y, z] = hit.xyz.map(v => v.toFixed(2)); say(`東 ${x}  北 ${y}  標高 ${z} m\n${CLASS[a.class] || '分類 ' + a.class}、強度 ${a.intensity}、リターン ${a.returnNumber}/${a.numberOfReturns}\nコース ${a.source}、GPS時刻 ${a.gps?.toFixed(4) ?? 'なし'}`); } catch (x) { say(`属性を読めませんでした（${x.message}）`); } }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+viewer.screenSpaceEventHandler.removeInputAction(Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
+show(true);
+</script></body></html>
