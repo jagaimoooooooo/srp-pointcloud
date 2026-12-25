@@ -12,7 +12,7 @@ import lazrs
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from to_format7 import read_head, read_points, to_format7
+from to_format7 import read_head, read_points, to_format7, wkt_only
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 PUBLIC = os.path.join(ROOT, 'viewer')
@@ -136,7 +136,7 @@ if __name__ == '__main__':
         head, vlrs, pf, rl, _ = read_head(a.source)
         if pf & 63 in (2, 3):
             print('point format', pf & 63, '-> 7 (scripts/to_format7.py)')
-            head, out = to_format7(*read_points(a.source))
+            head, out = to_format7(*read_points(a.source), a.source)
             src = os.path.join(tmp, 'demo.las')
             with open(src, 'wb') as f:
                 f.write(head)
@@ -146,7 +146,7 @@ if __name__ == '__main__':
             assert pf & 63 == 7 and rl == RL, f'point format {pf & 63} ({rl} bytes): needs 2, 3 or 7 without extra bytes'
             src = os.path.join(tmp, 'demo.laz' if pf & 128 else 'demo.las')
             shutil.copy(a.source, src)
-        crs = [v for v in vlrs if v[0] == b'LASF_Projection']
+        crs = wkt_only(vlrs, None if pf & 63 in (2, 3) else a.source)  # format 2 and 3: to_format7 has warned already
         node('lib/node/convert.mjs', src, os.path.join(tmp, 'demo.srp'), '--no-overlap', '--dump=' + tmp)
         J, rec = json.load(open(os.path.join(tmp, 'nodes.json'))), np.fromfile(os.path.join(tmp, 'rec.bin'), np.uint8).reshape(-1, RL)
         morton_order(J, rec)

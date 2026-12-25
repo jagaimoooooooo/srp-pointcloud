@@ -6,7 +6,8 @@ COPC holds only the point formats 6 to 8, so the comparison demo needs format 7.
 - classification flags (synthetic, key-point, withheld): the top 3 bits of the classification byte -> bits 0 to 2 of the flag byte
 - scan direction and edge of flight line: bits 6 and 7 of the return byte -> bits 6 and 7 of the flag byte
 - format 2 has no GPS time: it becomes 0
-Extra bytes and the extra-bytes VLR are not carried over; other VLRs and the EVLRs are dropped as well, except the CRS (GeoKeys or WKT).
+Extra bytes and the extra-bytes VLR are not carried over; other VLRs and the EVLRs are dropped as well, except a WKT CRS (VLR or EVLR 2112),
+which becomes a VLR. A CRS in GeoTIFF keys only is dropped with a warning: format 7 allows WKT alone, and this script does not convert one into the other.
 """
 import struct, sys
 import lazrs
@@ -31,7 +32,23 @@ def read_head(path):
         user, rid, ln, desc = struct.unpack_from('<16sHH32s', b, at + 2)
         vlrs.append((user.rstrip(b'\0'), rid, desc, b[at + 54:at + 54 + ln]))
         at += 54 + ln
+    if b[25] >= 4 and hs >= 375:  # LAS 1.4 writers may keep the WKT in an EVLR: small ones join the list
+        at, ne = struct.unpack_from('<QI', b, 235)
+        with open(path, 'rb') as f:
+            for _ in range(ne if at else 0):
+                f.seek(at)
+                user, rid, ln, desc = struct.unpack('<16sHQ32s', f.read(60)[2:])
+                if ln < 65536:
+                    vlrs.append((user.rstrip(b'\0'), rid, desc, f.read(ln)))
+                at += 60 + ln
     return b[:hs], vlrs, pf, rl, n
+
+
+def wkt_only(vlrs, path=None):
+    """The CRS for LAS 1.4 with point format 6 or more: the WKT VLR (2112). GeoTIFF keys are not allowed there, and are not converted"""
+    if path is not None and any(u == b'LASF_Projection' and r in (34735, 34736, 34737) for u, r, *_ in vlrs) and not any(u == b'LASF_Projection' and r == 2112 for u, r, *_ in vlrs):
+        print(f'warning: {path}: the CRS is only in GeoTIFF keys, which point format 7 cannot carry. The output has no CRS', file=sys.stderr)
+    return [v for v in vlrs if v[0] == b'LASF_Projection' and v[1] == 2112]
 
 
 def read_points(path):
@@ -50,7 +67,7 @@ def read_points(path):
     return head, vlrs, pf & 63, rec.reshape(n, rl)
 
 
-def to_format7(head, vlrs, pf, rec):
+def to_format7(head, vlrs, pf, rec, path='the input'):
     assert pf in (2, 3), f'point format {pf}: only 2 and 3 are handled'
     n = len(rec)
     out = np.zeros((n, RL7), np.uint8)
@@ -67,7 +84,7 @@ def to_format7(head, vlrs, pf, rec):
         out[:, 22:30], out[:, 30:36] = rec[:, 20:28], rec[:, 28:34]
     else:
         out[:, 30:36] = rec[:, 20:26]
-    crs = [v for v in vlrs if v[0] == b'LASF_Projection']
+    crs = wkt_only(vlrs, path)
     ret = out[:, 14] & 15
     by_return = [int(np.count_nonzero(ret == r)) for r in range(1, 16)]
     H = bytearray(375)
@@ -87,7 +104,7 @@ if __name__ == '__main__':
     if len(sys.argv) != 3:
         sys.exit(__doc__)
     head, vlrs, pf, rec = read_points(sys.argv[1])
-    H, out = to_format7(head, vlrs, pf, rec)
+    H, out = to_format7(head, vlrs, pf, rec, sys.argv[1])
     with open(sys.argv[2], 'wb') as f:
         f.write(H)
         f.write(out.tobytes())
