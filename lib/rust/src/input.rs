@@ -1,0 +1,339 @@
+//! Steps 1 and 2: where the points are in every input, then all records sorted by tile. A record in the temporary files carries two more
+//! bytes: the number of its input file, and the step at which the thinning took it (255 = not yet).
+use crate::util::*;
+use laz::laszip::{ChunkTable, LazVlr};
+use laz::record::{LayeredPointRecordDecompressor, RecordDecompressor, SequentialPointRecordDecompressor};
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{Cursor, Seek, SeekFrom};
+
+/// A run of points in an input file
+#[derive(Clone, Copy)]
+pub struct Chunk {
+    points: usize,
+    at: u64,
+    bytes: usize,
+}
+
+pub struct Input {
+    pub path: String,
+    pub file: File,
+    pub survey: usize,
+    pub pf: u8,
+    /// bytes of one record
+    pub rl: usize,
+    pub count: usize,
+    pub scale: [f64; 3],
+    pub offset: [f64; 3],
+    pub min: [f64; 3],
+    pub max: [f64; 3],
+    /// everything in front of the points
+    pub head: Vec<u8>,
+    /// everything behind them that belongs to the file (EVLRs or waveforms)
+    pub tail: Vec<u8>,
+    pub wkt: Option<String>,
+    laz: Option<LazVlr>,
+    chunks: Vec<Chunk>,
+    /// onto the grid of the first file: x * k + d
+    pub k: [i64; 3],
+    pub d: [i64; 3],
+}
+
+impl Input {
+    pub fn open(path: &str, survey: usize) -> Res<Input> {
+        Self::read(path, survey).map_err(|e| format!("{path}: {e}").into())
+    }
+    fn read(path: &str, survey: usize) -> Res<Input> {
+        let file = File::open(path)?;
+        let size = file.metadata()?.len();
+        let h = slice(&file, 0, size.min(375))?;
+        if h.len() < 227 || &h[..4] != b"LASF" {
+            return Err("not a LAS or LAZ file".into());
+        }
+        let minor = h[25];
+        if minor == 4 && h.len() < 375 {
+            return Err("the header is cut off".into());
+        }
+        let (start, pf, rl) = (u32_at(&h, 96) as u64, h[104] & 63, u16_at(&h, 105) as usize);
+        let count = if minor == 4 { u64_at(&h, 247) as usize } else { u32_at(&h, 107) as usize };
+        if start < 227 || start > size {
+            return Err("the points start outside of the file".into());
+        }
+        if pf > 10 || rl < RECORD[pf as usize] {
+            return Err(format!("point format {pf} with {rl} bytes is not supported").into());
+        }
+        let head = slice(&file, 0, start)?;
+        let evlrs = if minor == 4 && u32_at(&h, 243) > 0 { u64_at(&h, 235) } else { 0 };
+        let wave = if minor == 3 && h.len() >= 235 { u64_at(&h, 227) } else { 0 };
+        let tail = if evlrs > 0 {
+            slice(&file, evlrs, size)?
+        } else if wave > 0 && wave < size {
+            slice(&file, wave, size)?
+        } else {
+            vec![]
+        };
+        // VLRs: coordinate system, LASzip, COPC
+        let (mut wkt, mut laz, mut copc) = (None, None, None);
+        let mut o = u16_at(&head, 94) as usize;
+        for _ in 0..u32_at(&head, 100) {
+            if o + 54 > head.len() {
+                break;
+            }
+            let (user, id, len) = (&head[o + 2..o + 18], u16_at(&head, o + 18), u16_at(&head, o + 20) as usize);
+            let data = &head[(o + 54).min(head.len())..(o + 54 + len).min(head.len())];
+            if user.starts_with(b"LASF_Projection") && id == 2112 {
+                wkt = Some(String::from_utf8_lossy(data).trim_end_matches('\0').to_string());
+            } else if user.starts_with(b"laszip encoded") && id == 22204 {
+                laz = Some(LazVlr::from_buffer(data)?);
+            } else if user.starts_with(b"copc\0") && id == 1 && data.len() >= 160 {
+                copc = Some((u64_at(data, 40), u64_at(data, 48)));
+            }
+            o += 54 + len;
+        }
+        if h[104] & 128 == 0 {
+            laz = None;
+        } else if laz.is_none() {
+            return Err("compressed, but there is no LASzip record".into());
+        }
+        let mut chunks = vec![];
+        if let Some(v) = &laz {
+            if v.items_size() != rl as u64 {
+                return Err("the LASzip record does not fit the record length".into());
+            }
+            if let Some(root) = copc {
+                chunks = copc_chunks(&file, size, root)?;
+            } else {
+                let mut f = file.try_clone()?;
+                f.seek(SeekFrom::Start(start))?;
+                // a few very old writers leave it out
+                let table = ChunkTable::read_from(&mut f, v).map_err(|e| format!("no usable table of LAZ chunks ({e}). The Node.js converter can read such a file"))?;
+                let mut at = start + 8;
+                let mut left = count;
+                for c in &table {
+                    let points = if v.uses_variable_size_chunks() { c.point_count as usize } else { (v.chunk_size() as usize).min(left) };
+                    if points > 0 && points <= left && at + c.byte_count <= size {
+                        chunks.push(Chunk { points, at, bytes: c.byte_count as usize });
+                        left -= points;
+                    }
+                    at += c.byte_count;
+                }
+            }
+            if chunks.iter().map(|c| c.points).sum::<usize>() != count {
+                return Err("the header and the list of LAZ chunks disagree about the number of points".into());
+            }
+        } else {
+            if start + (count * rl) as u64 > size {
+                return Err("file ends before the last point".into());
+            }
+            let mut i = 0;
+            while i < count {
+                let points = (count - i).min(50000);
+                chunks.push(Chunk { points, at: start + (i * rl) as u64, bytes: points * rl });
+                i += points;
+            }
+        }
+        let f3 = |o: usize, step: usize| [0, 1, 2].map(|a| f64_at(&h, o + step * a));
+        Ok(Input { path: path.into(), survey, pf, rl, count, scale: f3(131, 8), offset: f3(155, 8), max: f3(179, 16), min: f3(187, 16), head, tail, wkt, laz, chunks, k: [1; 3], d: [0; 3], file })
+    }
+    /// Moves this input onto the integer grid of the first one, or refuses if that would round anything
+    pub fn align(&mut self, scale: [f64; 3], offset: [f64; 3]) -> Res<()> {
+        for a in 0..3 {
+            let (k, d) = (self.scale[a] / scale[a], (self.offset[a] - offset[a]) / scale[a]);
+            let (k1, d1) = (round(k), round(d));
+            if k1 == 0.0 || !((k - k1).abs() <= 1e-9) || !((d - d1).abs() <= 1e-4) {
+                return Err(format!("{}: its coordinate grid does not fit the first file exactly (scale x{k}, shift {d}); converting would round coordinates", self.path).into());
+            }
+            (self.k[a], self.d[a]) = (k1 as i64, d1 as i64);
+        }
+        Ok(())
+    }
+}
+
+/// Bytes of a record without extra bytes, by point format
+pub const RECORD: [usize; 11] = [20, 28, 26, 34, 57, 63, 30, 36, 38, 59, 67];
+
+fn copc_chunks(file: &File, size: u64, root: (u64, u64)) -> Res<Vec<Chunk>> {
+    let (mut pages, mut out, mut seen) = (vec![root], vec![], 0u64);
+    while let Some((at, len)) = pages.pop() {
+        seen += len;
+        if at + len > size || seen > size {
+            return Err("the COPC hierarchy points outside of the file".into());
+        }
+        for e in slice(file, at, at + len)?.chunks_exact(32) {
+            let (at, bytes, points) = (u64_at(e, 16), i32_at(e, 24), i32_at(e, 28));
+            if points < 0 {
+                pages.push((at, bytes as u64));
+            } else if points > 0 {
+                if bytes < 0 || at + bytes as u64 > size {
+                    return Err("a COPC node lies outside of the file".into());
+                }
+                out.push(Chunk { points: points as usize, at, bytes: bytes as usize });
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// What the sorting needs to know about all inputs
+pub struct Sort<'a> {
+    pub inputs: &'a [Input],
+    pub rl: usize,
+    /// lower corner and log2 of the side of a tile, tiles per axis
+    pub min: [i64; 3],
+    pub side: u32,
+    pub grid: i64,
+    pub rgb: Option<usize>,
+    pub gps: Option<usize>,
+    /// keep the time of every nth point
+    pub every: usize,
+    pub clip: Option<[f64; 4]>,
+}
+pub struct Job {
+    file: usize,
+    chunks: Vec<Chunk>,
+    pub at: usize,
+    pub n: usize,
+}
+pub struct Bin {
+    pub at: usize,
+    pub n: usize,
+    /// tile, first record, records
+    pub runs: Vec<(u32, u32, u32)>,
+    pub lo: [i64; 3],
+    pub hi: [i64; 3],
+    pub color_bits: u16,
+    pub intensity_bits: u16,
+    pub times: Vec<f64>,
+}
+
+/// Groups the chunks into jobs of up to 200,000 points
+pub fn jobs(inputs: &[Input]) -> Vec<Job> {
+    let (mut out, mut at): (Vec<Job>, usize) = (vec![], 0);
+    for (file, q) in inputs.iter().enumerate() {
+        for &c in &q.chunks {
+            match out.last_mut() {
+                Some(j) if j.file == file && j.n + c.points <= 200_000 => {
+                    j.chunks.push(c);
+                    j.n += c.points;
+                }
+                _ => out.push(Job { file, chunks: vec![c], at, n: c.points }),
+            }
+            at += c.points;
+        }
+    }
+    out
+}
+
+impl Sort<'_> {
+    fn unpack(&self, job: &Job) -> Res<Vec<u8>> {
+        let q = &self.inputs[job.file];
+        let mut raw = vec![0u8; job.n * self.rl];
+        let mut o = 0;
+        for c in &job.chunks {
+            let out = &mut raw[o..o + c.points * self.rl];
+            o += out.len();
+            let Some(v) = &q.laz else {
+                read_at(&q.file, out, c.at)?;
+                continue;
+            };
+            let src = Cursor::new(slice(&q.file, c.at, c.at + c.bytes as u64)?);
+            let bad = |e: String| format!("{}: damaged LAZ data ({e})", q.path);
+            if q.pf > 5 {
+                let mut d = LayeredPointRecordDecompressor::new(src);
+                d.set_fields_from(v.items()).map_err(|e| bad(e.to_string()))?;
+                d.decompress_many(out).map_err(|e| bad(e.to_string()))?;
+            } else {
+                let mut d = SequentialPointRecordDecompressor::new(src);
+                d.set_fields_from(v.items()).map_err(|e| bad(e.to_string()))?;
+                d.decompress_many(out).map_err(|e| bad(e.to_string()))?;
+            }
+        }
+        Ok(raw)
+    }
+    /// Unpacks a few chunks, moves them onto the common grid and sorts them by tile. They keep their place in the file, so nobody has to wait
+    pub fn bin(&self, job: &Job, to: &Store) -> Res<Bin> {
+        let (rl, w, q) = (self.rl, self.rl + 2, &self.inputs[job.file]);
+        let mut raw = self.unpack(job)?;
+        let moved = q.k != [1; 3] || q.d != [0; 3];
+        let mut b = Bin { at: job.at, n: 0, runs: vec![], lo: [i64::MAX; 3], hi: [i64::MIN; 3], color_bits: 0, intensity_bits: 0, times: vec![] };
+        const OUT: u32 = u32::MAX;
+        let mut tile = vec![OUT; job.n];
+        let mut count: HashMap<u32, u32> = HashMap::new();
+        let mut last: (u32, u32) = (OUT, 0); // most points lie in the same tile as the one before
+        for (i, r) in raw.chunks_exact_mut(rl).enumerate() {
+            let mut v = [0i64; 3];
+            for a in 0..3 {
+                v[a] = i32_at(r, 4 * a) as i64;
+                if moved {
+                    v[a] = v[a] * q.k[a] + q.d[a];
+                    let x = i32::try_from(v[a]).map_err(|_| format!("{}: coordinates leave the 32-bit range of the first file", q.path))?;
+                    r[4 * a..4 * a + 4].copy_from_slice(&x.to_le_bytes());
+                }
+            }
+            if let Some(c) = self.clip {
+                let (x, y) = (v[0] as f64, v[1] as f64);
+                if !(x >= c[0] && y >= c[1] && x < c[2] && y < c[3]) {
+                    continue;
+                }
+            }
+            b.n += 1;
+            let mut t = 0;
+            for a in (0..3).rev() {
+                b.lo[a] = b.lo[a].min(v[a]);
+                b.hi[a] = b.hi[a].max(v[a]);
+                t = t * self.grid + ((v[a] - self.min[a]) >> self.side).clamp(0, self.grid - 1);
+            }
+            let t = t as u32;
+            tile[i] = t;
+            if t != last.0 {
+                if last.1 > 0 {
+                    *count.entry(last.0).or_default() += last.1;
+                }
+                last = (t, 0);
+            }
+            last.1 += 1;
+            if let Some(c) = self.rgb {
+                b.color_bits |= u16_at(r, c) | u16_at(r, c + 2) | u16_at(r, c + 4);
+            }
+            b.intensity_bits |= u16_at(r, 12);
+            if let Some(g) = self.gps {
+                if (job.at + i) % self.every == 0 {
+                    let v = f64_at(r, g);
+                    if v.is_finite() {
+                        b.times.push(v);
+                    }
+                }
+            }
+        }
+        if last.1 > 0 {
+            *count.entry(last.0).or_default() += last.1;
+        }
+        let mut keys: Vec<u32> = count.keys().copied().collect();
+        keys.sort_unstable();
+        let (mut place, mut s) = (HashMap::new(), 0);
+        for t in keys {
+            let n = count[&t];
+            place.insert(t, b.runs.len());
+            b.runs.push((t, s, n));
+            s += n;
+        }
+        let mut next: Vec<usize> = b.runs.iter().map(|r| r.1 as usize).collect();
+        let mut out = vec![0u8; b.n * w];
+        let mut last = (OUT, 0);
+        for (r, &t) in raw.chunks_exact(rl).zip(&tile) {
+            if t == OUT {
+                continue;
+            }
+            if t != last.0 {
+                last = (t, place[&t]);
+            }
+            let p = next[last.1] * w;
+            next[last.1] += 1;
+            out[p..p + rl].copy_from_slice(r);
+            out[p + rl] = job.file as u8;
+            out[p + rl + 1] = 255;
+        }
+        to.write((job.at * w) as u64, &out)?;
+        Ok(b)
+    }
+}
