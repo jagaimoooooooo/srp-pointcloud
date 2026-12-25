@@ -12,3 +12,4 @@ viewer/tiles-*-[0-9].bin
 *.laz
 .venv/
 viewer/updated.json
+viewer/cesium/vendor/
