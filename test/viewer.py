@@ -5,6 +5,7 @@ from playwright.async_api import async_playwright
 from browser import PUBLIC, open_demo, serve
 
 TOOLS = os.path.join(PUBLIC, '..', 'lib', 'node')
+HOME = 'shizuoka-08ND8704.srp'
 
 
 async def split_index(p, errors):
@@ -13,11 +14,11 @@ async def split_index(p, errors):
     with tempfile.TemporaryDirectory(prefix='srp-view-') as T:
         tool = lambda name, *a: subprocess.run(['node', '--max-old-space-size=6000', os.path.join(TOOLS, name + '.mjs'), *a], check=True, capture_output=True)
         site, las = os.path.join(T, 'site'), os.path.join(T, 'a.las')
-        shutil.copytree(PUBLIC, site, ignore=shutil.ignore_patterns('demo-*.bin', 'tiles-*.bin'))
+        shutil.copytree(PUBLIC, site, ignore=shutil.ignore_patterns('demo-*.bin', 'tiles-*.bin', '*.srp'))
         tool('restore', os.path.join(PUBLIC, 'demo-srp.bin'), las)
         for page in (4096, 20):
             tool('convert', las, os.path.join(site, 'demo-srp.bin'), '--no-overlap', f'--page={page}')
-            browser, view = await open_demo(p, serve(site), 1280, 800, errors)
+            browser, view = await open_demo(p, serve(site) + '?compare', 1280, 800, errors)
             await view.select_option('#preset', 'light')
             await view.select_option('#copies', '1')
             await view.wait_for_timeout(600)
@@ -32,7 +33,7 @@ async def main():
     errors, bad = [], []
     async with async_playwright() as p:
         for ranged in (True, False):
-            browser, page = await open_demo(p, serve(ranged=ranged), 1280, 800, errors)
+            browser, page = await open_demo(p, serve(ranged=ranged) + '?compare', 1280, 800, errors)
             await page.select_option('#preset', 'light')
             await page.wait_for_timeout(600)
             await page.evaluate("fly(false);cam.dist=430;cam.pitch=.65;cam.yaw=-.8;cam.x=cam.y=0")
@@ -47,6 +48,18 @@ async def main():
             if 'GPS' not in info:
                 bad.append('click')
             await browser.close()
+        if os.path.isfile(os.path.join(PUBLIC, HOME)):  # the page without a query: the Shizuoka sample alone
+            browser, page = await open_demo(p, serve(), 1280, 800, errors)
+            await page.wait_for_timeout(600)
+            await page.evaluate("fly(false);cam.dist=300;cam.pitch=.9;cam.yaw=-.8;cam.x=cam.y=0")
+            await page.wait_for_timeout(9000)
+            home = await page.evaluate("({keys:Object.keys(eng),shown:eng.srp.shown,want:eng.srp.want,credit:!document.getElementById('credit').hidden})")
+            print('Shizuoka alone', home, sep='\n  ')
+            if not (home['keys'] == ['srp'] and home['shown'] == home['want'] > 0 and home['credit']):
+                bad.append('Shizuoka')
+            await browser.close()
+        else:
+            print('Shizuoka alone: skipped,', HOME, 'is not in viewer/')
         one, many = await split_index(p, errors)
         print('index in one page', one, 'in many', many, sep='\n  ')
         if not (one['pages'] == 0 < many['pages'] and one['shown'] == one['want'] == many['shown'] == many['want'] > 0):

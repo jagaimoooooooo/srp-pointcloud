@@ -14,7 +14,7 @@ async def main(a):
     async with async_playwright() as p:
         for net in a.net:
             errors = []
-            browser, page = await open_demo(p, serve(a.site, ranged=False) + a.query, 900, 700, errors)
+            browser, page = await open_demo(p, serve(a.site, ranged=False) + '?compare' + a.query.replace('?', '&', 1), 900, 700, errors)
             if not await page.evaluate("v=>[...document.getElementById('net').options].some(o=>o.value===v)", net):
                 sys.exit(f'the page has no line "{net}"')
             await page.evaluate("document.querySelector('#stage').style.height='200px'")
@@ -38,6 +38,6 @@ q = argparse.ArgumentParser()
 q.add_argument('--net', nargs='+', default=['5,100', '100,20', '1000,5'])
 q.add_argument('--tiles', default='meshopt', choices=['meshopt', 'plain'])
 q.add_argument('--site', default=PUBLIC)
-q.add_argument('--query', default='', help='appended to the page URL, e.g. ?fine=whole')
+q.add_argument('--query', default='', help='added to the page URL after ?compare, e.g. ?fine=whole')
 q.add_argument('--out')
 asyncio.run(main(q.parse_args()))
