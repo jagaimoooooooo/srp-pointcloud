@@ -1,8 +1,8 @@
 """Demo data of the site: the same points in the same octree as SRP, COPC and 3D Tiles 1.1 (plain and meshopt).
 
 usage: python3 tools/build_demo.py [--source cut.copc.laz] [--out dir]
---source  a COPC file with point format 7 and colour (default: the current site/public/demo-copc.bin)
---out     where the files go (default: site/public)
+--source  a COPC file with point format 7 and colour (default: the current engine/demo-copc.bin)
+--out     where the files go (default: engine)
 The converter thins the points in the order of the input, so another order of the same points gives a slightly different tree.
 """
 import argparse, json, os, shutil, struct, subprocess, tempfile
@@ -10,7 +10,7 @@ import lazrs
 import numpy as np
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
-PUBLIC = os.path.join(ROOT, 'site', 'public')
+PUBLIC = os.path.join(ROOT, 'engine')
 RL = 36  # record length of point format 7
 
 
@@ -116,7 +116,7 @@ if __name__ == '__main__':
         shutil.copy(a.source, src)
         head = open(src, 'rb').read(1736)
         assert head[:4] == b'LASF' and struct.unpack_from('<I', head, 96)[0] == 1736 and head[104] & 63 == 7, 'needs a COPC file with point format 7 and no further VLRs before the points'
-        node('src/convert.mjs', src, os.path.join(tmp, 'demo.srp'), '--no-overlap', '--dump=' + tmp)
+        node('format/convert.mjs', src, os.path.join(tmp, 'demo.srp'), '--no-overlap', '--dump=' + tmp)
         J, rec = json.load(open(os.path.join(tmp, 'nodes.json'))), np.fromfile(os.path.join(tmp, 'rec.bin'), np.uint8).reshape(-1, RL)
         morton_order(J, rec)
         rec.tofile(os.path.join(tmp, 'rec.bin'))

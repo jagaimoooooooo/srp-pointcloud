@@ -4,7 +4,7 @@ Set CHROME to the path of the browser if Playwright has not installed one.
 """
 import functools, http.server, os, re, shutil, threading
 
-PUBLIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'site', 'public')
+PUBLIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'engine')
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):

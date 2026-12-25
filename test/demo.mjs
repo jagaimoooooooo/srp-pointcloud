@@ -1,6 +1,6 @@
 // the demo data hold the same points in all formats: every record of demo-srp.bin must be in demo-copc.bin, byte for byte, and the checksums must fit
-import fs from 'fs'; import crypto from 'crypto'; import { Copc } from 'copc'; import * as F from '../src/format.mjs'; import { open, records } from '../src/tools.mjs';
-const dir = new URL('../site/public/', import.meta.url).pathname, srp = dir + 'demo-srp.bin', copc = dir + 'demo-copc.bin'; if (!fs.existsSync(srp)) { console.log('no demo data, skipped'); process.exit(0); }
+import fs from 'fs'; import crypto from 'crypto'; import { fileURLToPath } from 'url'; import { Copc } from 'copc'; import * as F from '../format/format.mjs'; import { open, records } from '../format/tools.mjs';
+const dir = fileURLToPath(new URL('../engine/', import.meta.url)), srp = dir + 'demo-srp.bin', copc = dir + 'demo-copc.bin'; if (!fs.existsSync(srp)) { console.log('no demo data, skipped'); process.exit(0); }
 const digest = (all, RL) => { const w = []; for (let o = 0; o < all.length; o += RL) w.push(all.subarray(o, o + RL)); w.sort(Buffer.compare); const h = crypto.createHash('sha256'); for (const r of w) h.update(r); return h.digest('hex'); };
 const [s] = await open(srp), a = []; let bad = 0; for (const [i, nd] of s.nodes.entries()) { const { rec } = await records(s, nd); if (F.crc32(rec) !== s.crcs[i]) bad++; a.push(rec); }
 const cp = await Copc.create(copc), b = [], pages = [cp.info.rootHierarchyPage]; while (pages.length) { const h = await Copc.loadHierarchyPage(copc, pages.pop()); pages.push(...Object.values(h.pages)); for (const n of Object.values(h.nodes)) if (n.pointCount) b.push(Buffer.from(await Copc.loadPointDataBuffer(copc, cp.header, n))); }
