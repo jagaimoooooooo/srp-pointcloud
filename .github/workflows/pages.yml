@@ -47,7 +47,7 @@ jobs:
       - name: 既定の表示と比較デモの点群を、公開されているLAZから作る
         if: steps.data.outputs.cache-hit != 'true'
         run: |
-          npm ci --omit=dev
+          npm ci --ignore-scripts # 比較デモの3D Tilesに、開発用の meshoptimizer を使う
           npm run build:center -- --laz="$RUNNER_TEMP/laz"
           python -m venv .venv
           .venv/bin/pip install numpy==2.5.3 lazrs==0.9.0 # COPCの中身がlazrsの版で変わりうるので、SHA-256を取ったときの版に固定する
