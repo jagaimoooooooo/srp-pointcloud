@@ -1,6 +1,6 @@
 # 引き継ぎ書
 
-2026-12-25時点。最初に `CLAUDE.md`、次にこのファイルを読む。
+2026-12-25時点。最初に `.claude/CLAUDE.md`、次にこのファイルを読む。
 
 ## 目的
 
@@ -14,26 +14,30 @@
 
 ## 構成
 
-| 場所 | 中身 | 元の場所（bundle） |
-| --- | --- | --- |
-| `format/` | 仕様 `SPEC.md`、読み書き `format.mjs`、変換・追記・検査・復元、復号器 `codec.c` | `src/`、`docs/format.md` |
-| `engine/` | ビューワーと比較デモ。そのまま静的サーバーに置ける | `site/public/` |
-| `scripts/` | `build.mjs`（`engine/format.js` と `srp-codec.bin` を作る）、`serve.mjs` | `site/` |
-| `docs/` | 設計、計測、要件、文献、[評価指標](metrics.md)、この引き継ぎ書 | 同じ |
-| `test/`、`bench/`、`tools/`、`research/` | 試験、計測、デモデータ作り、当時の実験 | 同じ |
+いまの構成は [README.md](../README.md#構成) にある。2026-12-25に、役割ごとに分け直した。古い記録やコミットを読むときの対応は次のとおり。
 
-`engine/format.js` と `engine/srp-codec.bin` は生成物。`format/` を直したら `npm run build:site`。
+| いまの場所 | 直前の場所 | bundle |
+| --- | --- | --- |
+| `format/SPEC.md` | 同じ | `docs/format.md` |
+| `lib/core/`（`format.mjs`、`codec.c`、`codec.wasm`、`build.sh`） | `format/` | `src/` |
+| `lib/node/`（変換、追記、検査、復元） | `format/` | `src/` |
+| `viewer/` | `engine/` | `site/public/` |
+| `scripts/` | `scripts/`、`tools/` | `site/`、`tools/` |
+| `.claude/CLAUDE.md` | `CLAUDE.md` | |
+| `examples/` | なし | |
+
+`viewer/format.js` と `viewer/srp-codec.bin` は生成物。`lib/core/` を直したら `npm run build:site`。
 
 ## このPC（Windows）で確かめたこと
 
 2026-12-25、`npm run setup` で環境を作ってから確かめた。
 
-- デモの点群5つが、`tools/demo-data.sha256` のSHA-256と一致した
+- デモの点群5つが、`scripts/demo-data.sha256` のSHA-256と一致した
 - `npm run test:node`：試験6件と、デモデータ218万点の照合（SRPとCOPCの全レコードが一致、壊れた塊は0）
 - `test/roundtrip.py`：全件合格。ただし、1回だけ「layers」の4件が落ちた（3回中1回）。再現していない。`output.md` の「残っている制限」を参照
 - `npm run test:viewer`：3形式の表示と点の選択、索引を分割したSRPの表示。エラーなし。手元のChromeを使った
-- `npm run build:codec`：`format/codec.wasm` が、コミット済みのものとバイト単位で同じに作り直せた
-- `npm start` で `engine/` が配信され、範囲取得が206で返る
+- `npm run build:codec`：`lib/core/codec.wasm` が、コミット済みのものとバイト単位で同じに作り直せた
+- `npm start` で `viewer/` が配信され、範囲取得が206で返る
 - 公開したPagesでも、点群が範囲取得に206で返る
 
 まだ確かめていないこと：
@@ -46,10 +50,10 @@
 Gitには入っていない。GitHub Releasesのタグ `demo-data-v0.6` から取ってくる。
 
 ```sh
-gh release download demo-data-v0.6 --dir engine
+gh release download demo-data-v0.6 --dir viewer
 ```
 
-照合用のSHA-256は `tools/demo-data.sha256`。`main` にpushすると、`.github/workflows/pages.yml` が点群を取ってきて、`engine/` と一緒にGitHub Pagesへ載せる。
+照合用のSHA-256は `scripts/demo-data.sha256`。`main` にpushすると、`.github/workflows/pages.yml` が点群を取ってきて、`viewer/` と一緒にGitHub Pagesへ載せる。
 
 ## 開発環境
 
@@ -65,6 +69,7 @@ npm run setup    # npm ci と、.venv に requirements-dev.txt（numpy、lazrs�
 ## 並行して作業するとき
 
 本人は複数のClaudeセッションで同じリポジトリを進めることがある。コミットの前に必ず `git fetch` して、`origin/main` と `claude/*` ブランチに新しいコミットが無いか見る。あれば先に取り込む。
+
 ## 計測値を引用するときの注意
 
 - 「5 Mbpsで1.14秒」は初回表示の時間ではない。自動飛行の後に視点を5回移し、必要な点の98%がそろうまでの平均

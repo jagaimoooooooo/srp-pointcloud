@@ -1,10 +1,10 @@
-# engine/ を GitHub Pages に載せる。デモの点群は Git に入れず、Releases（タグ demo-data-v0.6）から取ってきて一緒に載せる
+# viewer/ を GitHub Pages に載せる。デモの点群は Git に入れず、Releases（タグ demo-data-v0.6）から取ってきて一緒に載せる
 name: pages
 
 on:
   push:
     branches: [main]
-    paths: ['engine/**', 'tools/demo-data.sha256', '.github/workflows/pages.yml']
+    paths: ['viewer/**', 'scripts/demo-data.sha256', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -31,16 +31,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download "$DEMO_DATA_TAG" --dir engine --pattern '*.bin'
-          (cd engine && sha256sum --check ../tools/demo-data.sha256)
+          gh release download "$DEMO_DATA_TAG" --dir viewer --pattern '*.bin'
+          (cd viewer && sha256sum --check ../scripts/demo-data.sha256)
       - name: 試作ツールの zip を作る（ページの「試作ツールを入手する」）
         run: |
-          node tools/package.mjs
-          cp dist/srp-prototype.zip engine/srp-tools.zip
-          rm engine/README.md
+          node scripts/package.mjs
+          cp dist/srp-prototype.zip viewer/srp-tools.zip
+          rm viewer/README.md
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: engine
+          path: viewer
       - id: deployment
         uses: actions/deploy-pages@v4

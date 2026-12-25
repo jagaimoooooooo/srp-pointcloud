@@ -13,6 +13,17 @@ SRPは、Webビューワー向けの1ファイル点群形式です。経緯は 
 - 数値は測ってから書く。条件と、劣る点も一緒に書く
 - **改良の良し悪しは `docs/metrics.md` の指標で決める。** 必須条件が1つでも落ちた変更は捨てる
 
+## 置き場所
+
+| 足すもの | 場所 |
+| --- | --- |
+| 形式の仕様 | `format/` |
+| ブラウザでも動く共有コード（依存なし） | `lib/core/`。`lib/node/` や `viewer/` を読み込まない |
+| Node.jsだけで動く変換などのツール | `lib/node/` |
+| Three.jsなど、表示先ごとの部品 | `lib/<名前>/` |
+| `lib/` の使い方の例 | `examples/`。点群は入れない |
+| ビルド、配布、デモデータ作り | `scripts/` |
+
 ## 進め方
 
 - 回答と文書は日本語。短く書く
@@ -23,14 +34,14 @@ SRPは、Webビューワー向けの1ファイル点群形式です。経緯は 
 
 | 変えたもの | やること |
 | --- | --- |
-| `format/codec.c` | `npm run build:codec && npm run build:site`、`npm test` |
-| `format/format.mjs` | `npm run build:site`、`npm test` |
+| `lib/core/codec.c` | `npm run build:codec && npm run build:site`、`npm test` |
+| `lib/core/format.mjs` | `npm run build:site`、`npm test` |
 | ファイルの並びや符号化 | 上に加えて `npm run build:demo`、`npm run bench`、`format/SPEC.md`、`docs/benchmarks.md`、`CHANGELOG.md`。互換性が切れるなら版を上げる |
-| `engine/` | `npm run test:viewer`、幅1280と390で表示を確認 |
+| `viewer/` | `npm run test:viewer`、幅1280と390で表示を確認 |
 
 - 確認済みの実データ：分類済みのAutzen、元のAutzen、lone-star、ellipsoid（PDALなどの公開サンプル。大きいのでリポジトリには入れていない）
-- `format/` と `engine/` のコードは1行が長い書き方。整形だけの変更はしない
-- `engine/format.js` と `engine/srp-codec.bin` は生成物。直接編集しない
-- デモの点群（約80 MB、5ファイル）はGitに入れない。GitHub Releasesのタグ `demo-data-v0.6` に置き、`gh release download demo-data-v0.6 --dir engine` で取ってくる。作り直したら新しいタグで上げ、`tools/demo-data.sha256` と `.github/workflows/pages.yml` のタグを直す
-- `main` にpushすると、`engine/` がGitHub Pagesに載る（`.github/workflows/pages.yml`）。pushは毎回本人に確認する
+- `lib/` と `viewer/` のコードは1行が長い書き方。整形だけの変更はしない
+- `viewer/format.js` と `viewer/srp-codec.bin` は生成物。直接編集しない
+- デモの点群（約80 MB、5ファイル）はGitに入れない。GitHub Releasesのタグ `demo-data-v0.6` に置き、`gh release download demo-data-v0.6 --dir viewer` で取ってくる。作り直したら新しいタグで上げ、`scripts/demo-data.sha256` と `.github/workflows/pages.yml` のタグを直す
+- `main` にpushすると、`viewer/` がGitHub Pagesに載る（`.github/workflows/pages.yml`）。pushは毎回本人に確認する
 - サイトの文章と見た目は、AIらしい定型表現を避けるHallmarkの指針に合わせている

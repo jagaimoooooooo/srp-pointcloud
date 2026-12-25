@@ -4,7 +4,7 @@ import asyncio, os, shutil, subprocess, sys, tempfile
 from playwright.async_api import async_playwright
 from browser import PUBLIC, open_demo, serve
 
-TOOLS = os.path.join(PUBLIC, '..', 'format')
+TOOLS = os.path.join(PUBLIC, '..', 'lib', 'node')
 
 
 async def split_index(p, errors):

@@ -5,7 +5,7 @@ Set CHROME to the path of the browser if Playwright has not installed one.
 import functools, http.server, os, re, shutil, threading
 
 WINDOWS_CHROME = [os.path.expandvars(p) for p in (r'%ProgramFiles%\Google\Chrome\Application\chrome.exe', r'%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe', r'%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe')]
-PUBLIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'engine')
+PUBLIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'viewer')
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):

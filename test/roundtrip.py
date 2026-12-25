@@ -6,7 +6,7 @@ appended surveys, a flipped byte and a file that is cut off. usage: python3 test
 import os, struct, subprocess, sys, tempfile
 import numpy as np
 
-SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'format')
+SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'lib', 'node')
 LEN = [20, 28, 26, 34, 57, 63, 30, 36, 38, 59, 67]  # record length of every point format
 EXTRA = [0, 5, 0, 3, 0, 2, 4, 0, 0, 1, 0]  # extra bytes added in the test
 failed = []

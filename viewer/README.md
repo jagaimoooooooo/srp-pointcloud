@@ -1,4 +1,4 @@
-# engine：ビューワーエンジンと公式サイト
+# viewer：ビューワーと公式サイト
 
 このフォルダーの中身を、そのまま静的サーバーに置けば動きます（`README.md` は除いてかまいません）。
 
@@ -16,7 +16,7 @@
 | `index.html` | 説明、図、計測結果。1ファイルで完結 |
 | `app.js` | 3形式共通の読み込みと描画（WebGL2） |
 | `worker.js` | 展開。COPCはlaz-perf、3D Tilesはmeshopt、SRPはsrp-codec |
-| `format.js`、`srp-codec.bin` | `format/` から作る（直接編集しない）。リポジトリで `npm run build:site` |
+| `format.js`、`srp-codec.bin` | `lib/core/` から作る（直接編集しない）。リポジトリで `npm run build:site` |
 | `demo-*.bin`、`tiles-*` | デモの点群。`npm run build:demo` で作り直せる |
 
 `.bin` は、拡張子を選ばず配信できるように付けた名前です。中身は順に、SRP（demo-srp.bin）、COPC（demo-copc.bin）、glbをつないだもの（tiles-*.bin）、WebAssembly（laz-perf.bin、srp-codec.bin）です。

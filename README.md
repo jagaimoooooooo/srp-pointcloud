@@ -48,12 +48,14 @@ npm run site                                                 # 公式サイト�
 
 | 場所 | 内容 |
 | --- | --- |
-| `format/` | 拡張子 `.srp` の形式。[仕様](format/SPEC.md)、読み書き、変換、追記、検査、復元（圧縮はCから作ったWebAssembly） |
-| `engine/` | ビューワーエンジン。公式サイトと、COPC・3D Tiles・SRPの比較デモ。そのまま静的サーバーに置ける |
-| `scripts/` | `engine/` の生成物を作る `build.mjs`、範囲取得に対応した開発サーバー `serve.mjs` |
+| `format/` | 形式の定義。[仕様書](format/SPEC.md) |
+| `lib/` | [共有ライブラリ](lib/README.md)。`core/` は読み書きと圧縮（ブラウザ・Node共用、依存なし）、`node/` は変換、追記、検査、復元 |
+| `viewer/` | [ビューワー](viewer/README.md)。公式サイトと、COPC・3D Tiles・SRPの比較デモ。そのまま静的サーバーに置ける |
+| `examples/` | 使用例の置き場所（まだ空） |
 | `test/` | 往復試験、デモデータの照合、ブラウザでの表示確認 |
 | `bench/` | 計測ツールと結果 |
-| `tools/` | デモデータの作成、配布用zipの作成 |
+| `scripts/` | `viewer/` の生成物、デモデータ、配布用zipの作成と、範囲取得に対応した開発サーバー |
+| `.claude/` | Claude用の[開発の約束](.claude/CLAUDE.md) |
 | `docs/` | 設計書、計測、要件、調べた文献、[引き継ぎ書](docs/handoff.md) |
 | `research/` | 採用を決めるまでの実験コード（当時のまま） |
 | `output.md` | 判断が必要な点と、次の改良案 |
@@ -63,13 +65,13 @@ npm run site                                                 # 公式サイト�
 
 ```sh
 npm run setup                          # npm ci と、.venv に requirements-dev.txt（試験、計測、WebAssemblyのビルドに使う）
-gh release download demo-data-v0.6 --dir engine   # デモの点群（約80 MB）
+gh release download demo-data-v0.6 --dir viewer   # デモの点群（約80 MB）
 npm test                               # 全LAS形式の往復試験とデモデータの照合（Windowsでも動く）
 npm run test:viewer                    # ブラウザで3形式を表示（Chromeが必要）
 npm run bench                          # 模擬回線での計測
-npm run build:codec && npm run build:site   # format/codec.c や format/format.mjs を変えた後
+npm run build:codec && npm run build:site   # lib/core/ を変えた後
 ```
 
 ## ライセンス
 
-このリポジトリのコードのライセンスは未定です。同梱しているlaz-perf（Apache License 2.0）とmeshoptimizer（MIT License）の条文は `engine/licenses/` にあります。デモの点群は、PDALの公開サンプルAutzen Stadiumから切り出したものです。公開する前に、サンプルデータの利用条件を確認してください。
+このリポジトリのコードのライセンスは未定です。同梱しているlaz-perf（Apache License 2.0）とmeshoptimizer（MIT License）の条文は `viewer/licenses/` にあります。デモの点群は、PDALの公開サンプルAutzen Stadiumから切り出したものです。公開する前に、サンプルデータの利用条件を確認してください。

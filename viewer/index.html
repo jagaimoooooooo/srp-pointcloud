@@ -111,11 +111,11 @@ figure{margin:0}.shot{background:var(--deep);border-radius:4px;overflow:clip}.sh
 <p class="note">時期の違う計測も1ファイルに入ります。追記しても、すでにある点は書き換えません。LASの点形式0から10のすべてで、変換して復元した結果が元と一致しました。</p></div></section>
 <style>#use{padding-block:var(--s9) var(--s8)}.codes{display:grid;gap:var(--s4);margin-top:var(--s2)}.codes div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s3);align-items:center;border-top:1px solid var(--rule);padding-block:var(--s4)}.codes h3{grid-column:1/-1}.codes pre{margin:0;overflow-x:auto;font:500 15px/1.6 var(--code)}.codes .btn{min-height:44px}#dl[hidden]{display:none}#dl{margin-top:var(--s5)}</style>
 <section id="use"><div class="w two"><div><h2>変換、追記、復元</h2><p>試作ツールはNode.jsで動きます。入力はLAS、LAZ、COPCです。</p><p id="dl" hidden><a class="btn" href="srp-tools.zip" download>試作ツールを入手する</a></p></div><div class="codes">
-<div><h3>1つの計測を変換する</h3><pre>node convert.mjs survey.laz survey.srp</pre><button class="btn" type="button">コピー</button></div>
-<div><h3>時期の違う計測をまとめる</h3><pre>node convert.mjs 2019=old.laz 2024=new.laz city.srp</pre><button class="btn" type="button">コピー</button></div>
-<div><h3>後から計測を足す</h3><pre>node append.mjs city.srp 2026.laz</pre><button class="btn" type="button">コピー</button></div>
-<div><h3>壊れていないか調べる</h3><pre>node verify.mjs city.srp</pre><button class="btn" type="button">コピー</button></div>
-<div><h3>元のLASに戻す</h3><pre>node restore.mjs survey.srp survey.las</pre><button class="btn" type="button">コピー</button></div></div></div></section>
+<div><h3>1つの計測を変換する</h3><pre>npm run convert -- survey.laz survey.srp</pre><button class="btn" type="button">コピー</button></div>
+<div><h3>時期の違う計測をまとめる</h3><pre>npm run convert -- 2019=old.laz 2024=new.laz city.srp</pre><button class="btn" type="button">コピー</button></div>
+<div><h3>後から計測を足す</h3><pre>npm run append -- city.srp 2026.laz</pre><button class="btn" type="button">コピー</button></div>
+<div><h3>壊れていないか調べる</h3><pre>npm run verify -- city.srp</pre><button class="btn" type="button">コピー</button></div>
+<div><h3>元のLASに戻す</h3><pre>npm run restore -- survey.srp survey.las</pre><button class="btn" type="button">コピー</button></div></div></div></section>
 <style>#limits{border-top:1px solid var(--rule);padding-block:var(--s8) var(--s9)}#limits ul{list-style:none;margin:0;padding:0}#limits li{padding-block:var(--s4);border-top:1px solid var(--rule)}#limits li:first-child{border-top:0;padding-top:0}#limits b{display:block;font-size:19px}footer{background:var(--deep);color:var(--on-deep);padding-block:var(--s7);font-size:15px}footer .w{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:var(--s5)}footer strong{font-size:40px;font-weight:900;line-height:1}footer p+p{margin-top:var(--s2)}@media(max-width:700px){footer .w{grid-template-columns:minmax(0,1fr)}}</style>
 <section id="limits"><div class="w two"><h2>向いていないこと</h2><ul><li><b>ほかのソフトで開く</b>対応しているのは、このサイトの読み取り処理だけです。原本はLAZかCOPCで残してください。</li><li><b>いちばん小さくする</b>大きさはCOPCとほぼ同じです。4つのデータで試すと、5%小さい場合から10%大きい場合までありました。</li><li><b>属性をまとめて集計する</b>全点の属性を読む処理は、COPCの方が向いています。</li><li><b>長く保存する</b>仕様は草案で、版1.0までに互換性が切れることがあります。</li></ul></div></section>
 </main>
