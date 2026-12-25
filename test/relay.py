@@ -4,6 +4,7 @@ import json, os, struct, subprocess, sys, tempfile, threading
 import lazrs
 import numpy as np
 from browser import serve
+from las import make as las, pack
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LEN = {6: 30, 7: 36, 8: 38}
@@ -70,5 +71,18 @@ with tempfile.TemporaryDirectory(prefix='srp-relay-') as T:
         f.write(b'LASF' + b'\0' * 500)
     with open(os.path.join(T, 'cases.json'), 'w') as f:
         json.dump(out, f)
+    P = os.path.join(T, 'plain')
+    os.mkdir(P)
+    plain = {}
+    for name, pf, extra, sizes in (('las0', 0, 0, 0), ('las3', 3, 3, 0), ('las7', 7, 0, 0), ('laz1', 1, 0, None), ('laz3', 3, 0, [9000, 21000, 1, 39999]), ('laz7', 7, 2, None)):
+        src, dst = os.path.join(T, name + '.las'), os.path.join(P, name + ('.las' if sizes == 0 else '.laz'))
+        rec = las(src, pf, extra, 40 + pf + len(plain))
+        os.rename(src, dst) if sizes == 0 else (pack(src, dst, pf, extra, sizes), os.remove(src))
+        rec.tofile(os.path.join(T, name + '.rec'))
+        plain[name] = {'pf': pf, 'RL': rec.shape[1]}
+    with open(os.path.join(P, 'las3.las'), 'rb') as f, open(os.path.join(P, 'short.las'), 'wb') as g:
+        g.write(f.read()[:100000])
+    with open(os.path.join(T, 'plain.json'), 'w') as f:
+        json.dump(plain, f)
     web = serve(T).replace('index.html', 'seven.copc.laz')
     sys.exit(subprocess.run(['node', os.path.join(HERE, 'relay.mjs'), T, web]).returncode)

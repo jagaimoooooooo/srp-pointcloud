@@ -16,7 +16,7 @@
 | `index.html` | 静岡駅周辺の点群（`shizuoka-08ND8704.srp`、VIRTUAL SHIZUOKA、CC BY 4.0）をSRPだけで。このファイルが無ければ、下の比較になる |
 | `?compare` | Autzen Stadiumの点群（PDALの公開サンプル、CC BY 4.0）を、COPC、3D Tiles、SRPで同時に。`npm run bench` と `npm run test:viewer` はこちらを使う |
 | `?srp=<ファイル名>` | 同じフォルダーのSRPファイル1つ。隣に `<名前>.json`（`title` と、出典のHTMLの `credit`）を置くと、説明と出典を差し替える |
-| `?relay=<id>`、`?file=<id>` | 中継サーバー（`npm run relay`）が配信しているCOPCと `.srp`。サーバーの一覧ページから開く |
+| `?relay=<id>`、`?file=<id>`、`?open=<id>` | 中継サーバー（`npm run relay`）が配信しているCOPC、`.srp`、LASかLAZ。サーバーの一覧ページから開く |
 
 静岡のファイルはタグ `shizuoka-data-v0.7`、Autzenのファイルはタグ `demo-data-v0.7` のReleasesにあります。
 

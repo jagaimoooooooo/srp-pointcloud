@@ -30,14 +30,14 @@ npm run restore -- city.srp 2026.las 2                   # 3つ目の入力だ�
 | `lib/node/convert.mjs`、`prepare.mjs`、`node-coder.mjs` | 変換。LAZの展開と間引き（`prepare.mjs`）、塊ごとの圧縮（`node-coder.mjs`）は複数のコアで行う |
 | `lib/node/append.mjs` | 追記。すでにある点と索引は書き換えない |
 | `lib/node/verify.mjs`、`restore.mjs`、`tools.mjs` | 検査と復元 |
-| `lib/node/relay.mjs`、`relay-source.mjs`、`relay-worker.mjs`、`relay.html` | 中継サーバー。HTTPとキャッシュ、点群を探して読む処理、塊の変換、一覧のページ |
+| `lib/node/relay.mjs`、`relay-source.mjs`、`relay-las.mjs`、`relay-worker.mjs`、`relay.html` | 中継サーバー。HTTPとキャッシュ、点群を探して読む処理、LASとLAZの段階表示、塊の変換、一覧のページ |
 
 ## 中継サーバー
 
 COPCを変換せずに置いたまま、ビューワーが求めた塊だけをその場でSRPの符号に変えて返します。使い方は、地図タイルのサーバー [Martin](https://maplibre.org/martin/) にならいました。リポジトリの中で実行してください（配布用のzipには入っていません）。
 
 ```sh
-npm run relay -- ./pointclouds                              # フォルダーの中のCOPCと .srp を配信
+npm run relay -- ./pointclouds                              # フォルダーの中のCOPC、LAS、LAZ、.srp を配信
 npm run relay -- a.copc.laz https://example.com/b.copc.laz  # ファイルとURL
 npm run relay -- s3://bucket/key.copc.laz                   # 公開されているS3
 ```
@@ -49,6 +49,7 @@ npm run relay -- s3://bucket/key.copc.laz                   # 公開されてい
 | `--listen=127.0.0.1:3000` | 待ち受けるアドレスとポート。初期値では、ほかのPCからはつながらない |
 | `--cache-size=512` | 変換した塊を覚えておくメモリ（MB）。0で使わない |
 | `--threads=4` | 使うCPUコアの数。指定しなければ自動で、最大8 |
+| `--cache-dir=フォルダー` | 変換したLASとLAZの置き場所。指定しなければ `~/.cache/srp-relay` |
 | `--recursive` | 下のフォルダーも探す |
 | `--cors` | ほかのサイトのページからの読み込みを許す |
 
@@ -66,8 +67,28 @@ npm run relay -- s3://bucket/key.copc.laz                   # 公開されてい
 | 同、最も遅い場所 | 386 | 581 |
 | 同じ塊をもう一度 | 12 | 11 |
 
-- 扱えるのはCOPCと `.srp` だけです。ふつうのLASとLAZは、先に `npm run convert` で変換してください。見つけても飛ばし、理由を表示します
-- X、Y、Zの刻みが違うCOPCは扱えません
+### LASとLAZ
+
+ふつうのLASとLAZには、点の場所の索引がありません。そのため、最初に開いたときだけ、次の順に見せながら裏で変換します。変換したファイルは残し、2回目からはそれを使います。
+
+| 見えるもの | Autzen（LAZ、56 MB、1,065万点） | 静岡の1タイル（LAS、779 MB、2,292万点） |
+| --- | --- | --- |
+| 仮の表示：ファイルのあちこちから読んだ20万点 | 0.6秒 | 0.6秒 |
+| 全体から等間隔に選んだ20万点（LAZだけ） | 4.8秒 | なし |
+| すべての点。細部まで拡大できる | 10.2秒 | 18.6秒 |
+| 変換が終わり、`.srp` に切り替わる | 22.5秒 | 52.3秒 |
+
+同じ4コアの環境で、点群を開いてからの時間です。仮の表示は5回の中央値、ほかは各1回です。S3にあるAutzenのLAZでは、仮の表示まで1.2秒でした。ファイルは一度読んだ後なので、読み取りの遅いディスクではもっとかかります。
+
+- LAZの仮の表示は、縞のように欠けます。LAZは塊の先頭からしか展開できず、塊ごとに最初の点だけを使うためです。全体を64 × 64の升に分けると、点が入る升は約76%でした（LASの同じ読み方では約95%）
+- 変換には、1点あたり約150バイトの空きメモリが要ります。足りなければ仮の表示だけになります。数億点には対応していません
+- 変換は1件ずつです。URLのファイルは、変換の前に全体を取ってきます
+- 変換したファイルは自動では消えません。不要になったら `--cache-dir` のフォルダーごと消してください。元のファイルが変わると作り直し、古い方を消します
+- 重なったコースは分けません（`--no-overlap` と同じ）
+
+### 制限
+
+- X、Y、Zの刻みが違うLAS、LAZ、COPCは扱えません
 - 認証が必要なS3は読めません
 - 1つの塊を途中までは読めません。塊ごとの通信量は、変換済みの `.srp` より多くなることがあります
 - 点群を足したり差し替えたりしたら、起動し直してください

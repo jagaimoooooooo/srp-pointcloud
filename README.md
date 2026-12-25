@@ -25,7 +25,7 @@ npm run convert -- 2019=old.laz 2024=new.laz city.srp        # 時期ごとの�
 npm run append  -- city.srp 2026.laz                         # 後から計測を足す
 npm run verify  -- city.srp                                  # 全点を検査
 npm run restore -- survey.srp restored.las                   # LASへ戻す
-npm run relay   -- ./pointclouds                             # COPCを変換せずに配信（中継サーバー）
+npm run relay   -- ./pointclouds                             # COPC、LAS、LAZをそのまま配信（中継サーバー）
 npm run site                                                 # 公式サイトとデモを http://localhost:8080/ で開く
 ```
 
