@@ -1,0 +1,47 @@
+# CesiumJS用の部品
+
+配布されているままのCesiumJSで `.srp` を表示します。ファイルを範囲読みし、ブラウザの中で3D Tilesの点群タイルに直してCesiumに渡します。事前の変換も、Service Workerも要りません。
+
+```js
+import { SrpSource, japanPlane } from './lib/cesium/srp-cesium.mjs';
+
+const srp = await SrpSource.open('city.srp', { Cesium, project: japanPlane(8), geoid: 42 });
+const tileset = await srp.tileset({ maximumScreenSpaceError: 1.5 });
+viewer.scene.primitives.add(tileset);
+
+const hit = await srp.pick(viewer.camera.getPickRay(position)); // hit.xyz、hit.attributes
+```
+
+`lib/core/` と `lib/cesium/` を、この並びのまま配信します。サーバーは範囲取得（Range）に対応している必要があります。
+
+## SrpSource.open(url, 指定)
+
+| 指定 | 内容 |
+| --- | --- |
+| `Cesium` | CesiumJSの名前空間 |
+| `project` | ファイルの座標 `[東, 北]` を `[経度, 緯度]`（度）に直す関数。日本の平面直角座標系は `japanPlane(系の番号)`。ほかの座標系はproj4などで作る |
+| `geoid` | 標高に足すジオイド高（m）。数か、`(経度, 緯度) => m` の関数。省くと0 |
+| `exact` | 精密座標も読む。省くと `true` |
+| `attributes` | `true` で、分類と強度をタイルに入れる。CustomShaderから `vsInput.attributes.class_intensity` で使う。1塊が1タイルになり、通信は増える |
+| `layers` | 表示するレイヤーの名前の配列。省くと全部 |
+
+- `tileset(指定)`：`Cesium3DTileset` を作る。指定はCesiumのものと同じ。`maximumScreenSpaceError` は、点の間隔が画面で何画素になるまで読むか
+- `pick(ray)`：視線に最も手前で当たる点の、元の座標、地球上の位置、レイヤー、全属性。無ければ `null`。それまでに読んだ塊から探す
+- `destroy()`：Workerと通信を止める。`scene.primitives.remove(tileset)` の後に呼ぶ
+
+## 仕組み
+
+- Cesiumの `Resource` を継承し、`clone`、`fetchJson`、`fetchArrayBuffer` を差し替える。何をどの順に読むかは、Cesiumが決める
+- 1つの段（塊の中の一区切り）を1タイルにする。塊の途中の段で止められる
+- 分割された索引は、Cesiumが必要としたときに外部タイルセットとして読む
+- 座標は、元の整数のままGPUへ渡し、塊ごとの1次式で地球上に置く。曲がりが0.5 mmを超える大きな塊だけは、2次式で計算したメートルの値（float32）を渡す。試験データでの、厳密な換算とのずれは最大0.02 mm
+- 色は、LASのsRGBからglTFの線形の値に直す
+
+## 制限
+
+- 粗い点は、細かい点が出ても大きいまま残る。Cesiumが点の大きさをタイルごとに決めるため
+- リクエストが多い。HTTP/2以上での配信が前提
+- 座標系とジオイド高は、ファイルから自動では決めない
+- 確認したのはCesiumJS 1.148.1だけ。GPUのある端末、スマホの実機、地形との重ね合わせは未確認
+
+試験は `npm run test:cesium`。

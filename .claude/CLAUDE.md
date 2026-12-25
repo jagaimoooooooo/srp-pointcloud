@@ -37,6 +37,7 @@ SRPは、Webビューワー向けの1ファイル点群形式です。経緯は 
 | `lib/core/codec.c` | `npm run build:codec && npm run build:site`、`npm test` |
 | `lib/core/format.mjs` | `npm run build:site`、`npm test` |
 | ファイルの並びや符号化、変換 | 上に加えて `npm run build:demo`、`npm run build:center`、`npm run bench`、`format/SPEC.md`、`docs/benchmarks.md`、`CHANGELOG.md`。互換性が切れるなら版を上げる |
+| `lib/cesium/`、CesiumJSの版 | `npm run test:cesium`、`examples/cesium/` を幅1280と390で確認 |
 | `viewer/` | `npm run test:viewer`、幅1280と390で表示を確認 |
 
 - 確認済みの実データ：静岡市中心部の8図郭、6,218万点（VIRTUAL SHIZUOKA、ページの既定の表示）と、そのうちの08ND8704（比較デモと計測）。版0.6までは分類済みのAutzen、元のAutzen、lone-star、ellipsoid（PDALなどの公開サンプル）でも確かめた。どれも大きいのでリポジトリには入れていない

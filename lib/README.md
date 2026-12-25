@@ -4,9 +4,10 @@
 | --- | --- | --- |
 | `core/` | 形式の読み書き `format.mjs`、圧縮と展開 `codec.c`（`codec.wasm`） | なし。ブラウザでもNodeでも動く |
 | `node/` | ファイルを開く `tools.mjs`、変換 `convert.mjs`、追記 `append.mjs`、検査 `verify.mjs`、復元 `restore.mjs` | `core/` とNode.js、LAZを読む `copc` |
+| `cesium/` | CesiumJSで表示する部品 `srp-cesium.mjs`（[説明](cesium/README.md)） | `core/`。CesiumJSは使う側が渡す |
 
 - `core/` から `node/` や `viewer/` を読み込まない。ブラウザで動かなくなるため
-- Three.jsやCesiumJS用の部品を作るときは、`lib/three/` のように隣へ足し、`core/` だけを使う
+- Three.jsなど、ほかの表示先の部品を作るときは、`lib/three/` のように隣へ足し、`core/` だけを使う
 - `core/` を変えたら `npm run build:site`。`viewer/format.js` と `viewer/srp-codec.bin` を作り直す
 
 ほかのコードからは、`package.json` の `exports` にある名前で読み込みます。
@@ -15,4 +16,5 @@
 | --- | --- |
 | `srp-point-cloud` | `core/format.mjs` |
 | `srp-point-cloud/codec.wasm` | `core/codec.wasm` |
+| `srp-point-cloud/cesium` | `cesium/srp-cesium.mjs` |
 | `srp-point-cloud/node` | `node/tools.mjs` |

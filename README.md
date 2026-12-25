@@ -49,9 +49,9 @@ npm run site                                                 # 公式サイト�
 | 場所 | 内容 |
 | --- | --- |
 | `format/` | 形式の定義。[仕様書](format/SPEC.md) |
-| `lib/` | [共有ライブラリ](lib/README.md)。`core/` は読み書きと圧縮（ブラウザ・Node共用、依存なし）、`node/` は変換、追記、検査、復元 |
+| `lib/` | [共有ライブラリ](lib/README.md)。`core/` は読み書きと圧縮（ブラウザ・Node共用、依存なし）、`node/` は変換、追記、検査、復元、`cesium/` はCesiumJSで表示する部品 |
 | `viewer/` | [ビューワー](viewer/README.md)。公式サイトと、COPC・3D Tiles・SRPの比較デモ。そのまま静的サーバーに置ける |
-| `examples/` | 使用例の置き場所（まだ空） |
+| `examples/` | [使用例](examples/README.md)。CesiumJSでの表示 |
 | `test/` | 往復試験、デモデータの照合、ブラウザでの表示確認 |
 | `bench/` | 計測ツールと結果 |
 | `scripts/` | `viewer/` の生成物、デモデータ、配布用zipの作成と、範囲取得に対応した開発サーバー |
