@@ -58,7 +58,7 @@ target/release/srp-convert input.laz output.srp
 
 - 出力は、直接実行とwasmで1バイトも違わない
 - 今の `codec.c` では、Node上のwasmは28.4秒
-- wasmの大きさは814 KB（gzipで289 KB）。表示に使う `codec.wasm` は59 KB（同20 KB）なので、ビューワーの読み込みはこちらのままにする
+- wasmの大きさは776 KB（gzipで280 KB、版0.9）。表示に使う `codec.wasm` は63 KB（同22 KB）なので、ビューワーの読み込みはこちらのままにする
 - Node標準の `node:wasi`（22.24）では途中で落ちた。原因は調べていない。計測には、ファイルの読み書きだけを受け持つ小さな自作の部品を使った
 - relaxed SIMDは使わない。機種で結果が変わりうるので、予測が合わなくなる
 
