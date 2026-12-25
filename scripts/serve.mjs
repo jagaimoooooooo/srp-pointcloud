@@ -1,7 +1,7 @@
-// 範囲取得（Range）に対応した確認用サーバー: node serve.mjs [port]。隣に public/ があればそれを（配布用zip）、無ければ ../viewer/ を配信する
+// 範囲取得（Range）に対応した確認用サーバー: node serve.mjs [port] [フォルダー]。フォルダーを省くと、隣に public/ があればそれを（配布用zip）、無ければ ../viewer/ を配信する
 import http from 'http'; import fs from 'fs'; import path from 'path';
-const near = path.join(import.meta.dirname, 'public'), root = fs.existsSync(near) ? near : path.join(import.meta.dirname, '..', 'viewer'), port = +process.argv[2] || 8080;
-const type = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webp': 'image/webp', '.txt': 'text/plain; charset=utf-8', '.zip': 'application/zip' };
+const near = path.join(import.meta.dirname, 'public'), root = process.argv[3] ? path.resolve(process.argv[3]) : fs.existsSync(near) ? near : path.join(import.meta.dirname, '..', 'viewer'), port = +process.argv[2] || 8080;
+const type = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.wasm': 'application/wasm', '.json': 'application/json', '.webp': 'image/webp', '.txt': 'text/plain; charset=utf-8', '.zip': 'application/zip' };
 http.createServer((q, r) => {
   let p; try { p = path.normalize(decodeURIComponent(new URL(q.url, 'http://x').pathname)); } catch { r.writeHead(400).end(); return; }
   const f = path.join(root, /[\\/]$/.test(p) ? p + 'index.html' : p), s = f.startsWith(root + path.sep) && fs.statSync(f, { throwIfNoEntry: false });

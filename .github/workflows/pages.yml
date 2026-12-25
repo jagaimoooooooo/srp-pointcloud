@@ -6,9 +6,9 @@ name: pages
 on:
   push:
     branches: [main]
-    paths: ['viewer/**', 'scripts/demo-data.sha256', 'scripts/build_center.mjs', '.github/workflows/pages.yml']
+    paths: ['viewer/**', 'lib/cesium/**', 'scripts/demo-data.sha256', 'scripts/build_center.mjs', 'scripts/build_cesium.mjs', '.github/workflows/pages.yml']
   pull_request:
-    paths: ['scripts/demo-data.sha256', 'scripts/build_center.mjs', 'lib/**', '.github/workflows/pages.yml']
+    paths: ['viewer/cesium/**', 'scripts/demo-data.sha256', 'scripts/build_center.mjs', 'scripts/build_cesium.mjs', 'lib/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -57,6 +57,10 @@ jobs:
           node scripts/package.mjs
           cp dist/srp-prototype.zip viewer/srp-tools.zip
           rm -r dist viewer/README.md
+      - name: CesiumJSで見るページ（viewer/cesium/）の部品をそろえる
+        run: |
+          npm ci --ignore-scripts
+          npm run build:cesium
           du -sm viewer # Pagesのサイトは1 GBまで
       - if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
