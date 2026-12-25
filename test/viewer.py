@@ -47,7 +47,12 @@ async def main():
             state =await page.evaluate("Object.fromEntries(Object.keys(eng).map(k=>[k,{shown:eng[k].shown,want:eng[k].want,MB:+(eng[k].bytes/1e6).toFixed(2),requests:eng[k].reqs}]))")
             box = await page.evaluate("(()=>{const r=document.getElementById('v-srp').getBoundingClientRect();return[r.left+r.width*.5,r.top+r.height*.45]})()")
             await page.mouse.click(*box)
-            await page.wait_for_timeout(6000)
+            t0 = await page.evaluate('performance.now()')
+            try:  # without a GPU the main thread is busy drawing, and a click may take more than the old fixed 6 s
+                await page.wait_for_function("document.getElementById('info').innerText.includes('GPS時刻 ')", timeout=30000, polling=250)
+            except Exception:
+                pass
+            print(f"click answered after {(await page.evaluate('performance.now()') - t0) / 1e3:.1f} s")
             info = (await page.inner_text('#info')).replace('\n', ' ')
             print(('range requests' if ranged else 'simulated line') + f', complete after {secs} s', state, info, sep='\n  ')
             bad += [k for k, v in state.items() if not v['shown'] or v['shown'] < v['want']]
