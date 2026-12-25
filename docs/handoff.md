@@ -30,21 +30,20 @@
 
 ## このPC（Windows）で確かめたこと
 
-- デモの点群5つが、`output.md` に記録されていたSHA-256と一致した
-- `node --test test/format.test.mjs`：6件合格
-- `node test/demo.mjs`：218万点で、SRPとCOPCの全レコードが一致。壊れた塊は0。デバッグ情報を外した復号器（41,734バイト）で確認した
-- `python test/roundtrip.py`：全件合格（点形式0〜10、レイヤー、追記、壊れたファイルの検出）
+2026-12-25、`npm run setup` で環境を作ってから確かめた。
+
+- デモの点群5つが、`scripts/demo-data.sha256` のSHA-256と一致した
+- `npm run test:node`：試験6件と、デモデータ218万点の照合（SRPとCOPCの全レコードが一致、壊れた塊は0）
+- `test/roundtrip.py`：全件合格。ただし、1回だけ「layers」の4件が落ちた（3回中1回）。再現していない。`output.md` の「残っている制限」を参照
+- `npm run test:viewer`：3形式の表示と点の選択、索引を分割したSRPの表示。エラーなし。手元のChromeを使った
+- `npm run build:codec`：`lib/core/codec.wasm` が、コミット済みのものとバイト単位で同じに作り直せた
 - `npm start` で `viewer/` が配信され、範囲取得が206で返る
+- 公開したPagesでも、点群が範囲取得に206で返る
 
-クラウド環境（Linux、GPUなし）で確かめたこと：
+まだ確かめていないこと：
 
-- `test/viewer.py`：3形式の表示と点の選択。索引を分割したSRPも、分割しない場合と同じ点数を表示する
-- 数千万点以上の実データで索引が分割された場合の表示は、まだ試していない
-
-このPCでまだ確かめていないこと：
-
-- ブラウザでの3D表示と計測（`npm run test:viewer`、`npm run bench`）。Playwright と Chrome の用意が要る
-- 復号器のビルド（`npm run build:codec`）。zig が入っていない
+- `npm run bench`（模擬回線での計測）。版0.6の基準値を、このPCで測り直す必要がある（`docs/metrics.md`）
+- 数千万点以上の実データで索引が分割された場合の表示
 
 ## デモの点群
 
@@ -52,13 +51,24 @@ Gitには入っていない。GitHub Releasesのタグ `demo-data-v0.6` から�
 
 ```sh
 gh release download demo-data-v0.6 --dir viewer
-```n
+```
+
 照合用のSHA-256は `scripts/demo-data.sha256`。`main` にpushすると、`.github/workflows/pages.yml` が点群を取ってきて、`viewer/` と一緒にGitHub Pagesへ載せる。
 
-## Windowsでの注意
+## 開発環境
 
-- `package.json` は `python3` を呼ぶが、このPCには `python` しかない。`npm test` の代わりに、`npm run test:node` と `python test/roundtrip.py` を実行する
+```sh
+npm run setup    # npm ci と、.venv に requirements-dev.txt（numpy、lazrs、playwright、ziglang）
+```
+
+- Pythonのスクリプトは `scripts/py.mjs` を通して動かす。`.venv` があればそれを、無ければ `python3`、`python`、`py -3` の順に使う。Windowsに `python3` が無くても `npm test` が動く
+- ブラウザの試験と計測は、手元のChromeを使う。見つからなければ、環境変数 `CHROME` にパスを入れる
+- `gh`（GitHub CLI）は、このPCでは `%LOCALAPPDATA%\Programs\gh-cli\bin\gh.exe` に入れた（管理者権限なし）。ユーザーのPATHに足してある
 - 組み替えのときに、Windowsで起きていた不具合を2つ直した。`test/demo.mjs` がデータを見つけられず黙って飛ばしていた件と、`serve.mjs` でトップページが404になる件
+
+## 並行して作業するとき
+
+本人は複数のClaudeセッションで同じリポジトリを進めることがある。コミットの前に必ず `git fetch` して、`origin/main` と `claude/*` ブランチに新しいコミットが無いか見る。あれば先に取り込む。
 
 ## 計測値を引用するときの注意
 

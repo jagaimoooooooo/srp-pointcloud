@@ -10,3 +10,4 @@ viewer/tiles-*-[0-9].bin
 *.srp
 *.las
 *.laz
+.venv/

@@ -64,8 +64,9 @@ npm run site                                                 # 公式サイト�
 ## 開発
 
 ```sh
-pip install -r requirements-dev.txt    # 試験、計測、WebAssemblyのビルドに使う
-npm test                               # 全LAS形式の往復試験とデモデータの照合
+npm run setup                          # npm ci と、.venv に requirements-dev.txt（試験、計測、WebAssemblyのビルドに使う）
+gh release download demo-data-v0.6 --dir viewer   # デモの点群（約80 MB）
+npm test                               # 全LAS形式の往復試験とデモデータの照合（Windowsでも動く）
 npm run test:viewer                    # ブラウザで3形式を表示（Chromeが必要）
 npm run bench                          # 模擬回線での計測
 npm run build:codec && npm run build:site   # lib/core/ を変えた後
