@@ -20,7 +20,7 @@ SRPは、Webビューワー向けの1ファイル点群形式です。経緯は 
 | 形式の仕様 | `format/` |
 | ブラウザでも動く共有コード（依存なし） | `lib/core/`。`lib/node/` や `viewer/` を読み込まない |
 | Node.jsだけで動く変換などのツール | `lib/node/` |
-| Rustで書いた変換ツール（試作） | `lib/rust/` |
+| Rustで書いた変換ツール | `lib/rust/` |
 | Three.jsなど、表示先ごとの部品 | `lib/<名前>/` |
 | `lib/` の使い方の例 | `examples/`。点群は入れない |
 | ビルド、配布、デモデータ作り | `scripts/` |

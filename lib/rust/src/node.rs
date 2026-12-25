@@ -363,8 +363,8 @@ impl Coder {
         // scan period: the gap that long gaps are whole multiples of. A few candidates are coded for real and the smallest kept
         let cands = if periods.is_empty() { vec![] } else { scan_periods(&ks, periods.iter().copied().fold(f64::INFINITY, f64::min)) };
         let (mut low, mut keep, mut line) = (f64::INFINITY, (vec![], vec![]), 0.0);
-        for l in std::iter::once(0.0).chain(cands.iter().copied()) {
-            let (tok, raw) = self.codec.path(pt, &order, &t, unit, period, l);
+        for (i, l) in std::iter::once(0.0).chain(cands.iter().copied()).enumerate() {
+            let (tok, raw) = self.codec.path(i > 0, pt, &order, &t, unit, period, l);
             let bits = if cands.is_empty() {
                 0.0
             } else {
