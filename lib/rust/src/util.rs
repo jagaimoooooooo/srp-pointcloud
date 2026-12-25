@@ -13,6 +13,13 @@ pub fn read_at(f: &File, mut buf: &mut [u8], mut at: u64) -> io::Result<()> {
         let n = std::os::unix::fs::FileExt::read_at(f, buf, at)?;
         #[cfg(windows)]
         let n = std::os::windows::fs::FileExt::seek_read(f, buf, at)?;
+        #[cfg(target_family = "wasm")]
+        let n = {
+            use io::{Read, Seek};
+            let mut f = f;
+            f.seek(io::SeekFrom::Start(at))?; // one thread only, so nobody moves the file in between
+            f.read(buf)?
+        };
         if n == 0 {
             return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "file ends too early"));
         }
@@ -28,6 +35,13 @@ pub fn write_at(f: &File, mut buf: &[u8], mut at: u64) -> io::Result<()> {
         let n = std::os::unix::fs::FileExt::write_at(f, buf, at)?;
         #[cfg(windows)]
         let n = std::os::windows::fs::FileExt::seek_write(f, buf, at)?;
+        #[cfg(target_family = "wasm")]
+        let n = {
+            use io::{Seek, Write};
+            let mut f = f;
+            f.seek(io::SeekFrom::Start(at))?;
+            f.write(buf)?
+        };
         buf = &buf[n..];
         at += n as u64;
     }
@@ -44,9 +58,11 @@ pub fn slice(f: &File, from: u64, to: u64) -> io::Result<Vec<u8>> {
 pub struct Temp(PathBuf);
 impl Temp {
     pub fn new(out: &Path) -> Res<Temp> {
+        // WebAssembly has no process numbers
+        let id = if cfg!(target_family = "wasm") { 0 } else { std::process::id() };
         for i in 0..1000 {
             let mut name = out.file_name().ok_or("the output needs a file name")?.to_os_string();
-            name.push(format!(".tmp-{}-{i}", std::process::id()));
+            name.push(format!(".tmp-{id}-{i}"));
             let dir = out.with_file_name(name);
             match fs::create_dir(&dir) {
                 Ok(()) => return Ok(Temp(dir)),
@@ -104,6 +120,9 @@ impl Store {
 /// Runs `job` for every item, on as many threads as there are contexts. Each thread takes the next free item, so a slow one holds up nobody.
 /// The results are in the order of the items.
 pub fn each<C: Send, T: Sync, R: Send>(ctx: &mut [C], items: &[T], job: impl Fn(&mut C, &T) -> Res<R> + Sync) -> Res<Vec<R>> {
+    if let [c] = ctx {
+        return items.iter().map(|q| job(c, q)).collect(); // also where there are no threads
+    }
     let next = AtomicUsize::new(0);
     let done: Mutex<Vec<(usize, R)>> = Mutex::new(Vec::with_capacity(items.len()));
     let failed: Mutex<Option<Box<dyn std::error::Error + Send + Sync>>> = Mutex::new(None);

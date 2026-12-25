@@ -41,3 +41,22 @@ target/release/srp-convert input.laz output.srp
 ## 仕組み
 
 `build.rs` が `codec.c` を読み、作業用の大域変数をスレッドごとに分けてからコンパイルする。`codec.c` の大域変数が増えたり変わったりすると、ビルドを止めて知らせる。WebAssemblyのSIMD命令は `native/wasm_simd128.h` で置き換える。
+
+## wasmと実行環境（2026-12-26）
+
+同じソースを `wasm32-wasip1` 向けにもビルドできる。静岡08ND8704（763万点）を1コアで変換した結果。どれも1回だけの計測で、直接実行だけは31.3秒と35.1秒の2回。
+
+| 動かし方 | 時間 | メモリ |
+| --- | --- | --- |
+| 直接実行（x86-64） | 31〜35秒 | 98 MB |
+| wasm、Node 22 | 41.7秒 | 167 MB（うちwasm 93 MB） |
+| wasm、Chromium のWorker、ファイルはメモリ | 43.0秒 | wasm 93 MB + ファイル 579 MB |
+| wasm、Chromium のWorker、ファイルはOPFS | 43.2秒 | wasm 93 MB |
+| 今のNode版（JavaScript + `codec.wasm`） | 60.3秒 | 451 MB |
+
+- 出力は、直接実行とwasmで1バイトも違わない
+- `tokPath` の数え直しをなくすと、Node上のwasmは28.4秒になる（`codec.c` には未反映）
+- wasmの大きさは814 KB（gzipで289 KB）。表示に使う `codec.wasm` は59 KB（同20 KB）なので、ビューワーの読み込みはこちらのままにする
+- wasm版は1スレッドだけ。複数コアは未実装で、測っていない
+- Node標準の `node:wasi`（22.24）では途中で落ちた。原因は調べていない。計測には、ファイルの読み書きだけを受け持つ小さな自作の部品を使った
+- relaxed SIMDは使わない。機種で結果が変わりうるので、予測が合わなくなる

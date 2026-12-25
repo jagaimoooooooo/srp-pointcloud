@@ -103,7 +103,7 @@ impl Input {
             if let Some(root) = copc {
                 chunks = copc_chunks(&file, size, root)?;
             } else {
-                let mut f = file.try_clone()?;
+                let mut f = &file;
                 f.seek(SeekFrom::Start(start))?;
                 // a few very old writers leave it out
                 let table = ChunkTable::read_from(&mut f, v).map_err(|e| format!("no usable table of LAZ chunks ({e}). The Node.js converter can read such a file"))?;
@@ -122,13 +122,13 @@ impl Input {
                 return Err("the header and the list of LAZ chunks disagree about the number of points".into());
             }
         } else {
-            if start + (count * rl) as u64 > size {
+            if start + count as u64 * rl as u64 > size {
                 return Err("file ends before the last point".into());
             }
             let mut i = 0;
             while i < count {
                 let points = (count - i).min(50000);
-                chunks.push(Chunk { points, at: start + (i * rl) as u64, bytes: points * rl });
+                chunks.push(Chunk { points, at: start + i as u64 * rl as u64, bytes: points * rl });
                 i += points;
             }
         }
@@ -333,7 +333,7 @@ impl Sort<'_> {
             out[p + rl] = job.file as u8;
             out[p + rl + 1] = 255;
         }
-        to.write((job.at * w) as u64, &out)?;
+        to.write(job.at as u64 * w as u64, &out)?;
         Ok(b)
     }
 }

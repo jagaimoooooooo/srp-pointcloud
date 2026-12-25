@@ -88,7 +88,7 @@ impl Thin<'_> {
         let mut b = vec![0u8; q.n * w];
         let mut o = 0;
         for &(at, n) in &q.runs {
-            self.runs.read_into((at * w) as u64, &mut b[o..o + n * w])?;
+            self.runs.read_into(at as u64 * w as u64, &mut b[o..o + n * w])?;
             o += n * w;
         }
         Ok(b)
@@ -231,7 +231,7 @@ impl Thin<'_> {
             edges.push((tree, edge));
             trees.push(Part { tree, m, at: q.base + from, hist, nodes });
         }
-        self.sorted.write((q.base * w) as u64, &out)?;
+        self.sorted.write(q.base as u64 * w as u64, &out)?;
         Ok((edges, trees))
     }
     fn build(&self, at: &impl Fn(u32, usize) -> i64, step: &[u8], (d, x, y, z): (u32, i64, i64, i64), idx: Vec<u32>, nodes: &mut Vec<Sub>, recs: &mut Vec<Vec<u32>>) -> usize {

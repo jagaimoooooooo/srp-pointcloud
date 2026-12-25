@@ -123,6 +123,7 @@ fn convert(o: Options) -> Res<()> {
     let gps = if !old { Some(22) } else if pf != 0 && pf != 2 { Some(20) } else { None };
 
     let temp = std::sync::Arc::new(Temp::new(&o.out)?);
+    #[cfg(not(target_family = "wasm"))]
     {
         let temp = std::sync::Arc::downgrade(&temp);
         ctrlc::set_handler(move || {
@@ -283,7 +284,7 @@ fn convert(o: Options) -> Res<()> {
     if let Some(at) = gps {
         let windows = clock::windows(bins.iter_mut().flat_map(|b| std::mem::take(&mut b.times)).collect(), every);
         let times = each(&mut idle, &bins, |_, b| {
-            let rec = runs.read((b.at * w) as u64, b.n * w)?;
+            let rec = runs.read(b.at as u64 * w as u64, b.n * w)?;
             Ok(rec.chunks_exact(w).map(|r| f64_at(r, at)).filter(|&v| clock::inside(&windows, v)).collect::<Vec<f64>>())
         })?;
         found = clock::find(times.concat());
@@ -303,7 +304,7 @@ fn convert(o: Options) -> Res<()> {
         let mut rec = vec![0u8; nd.n * w];
         let mut o = 0;
         for &(at, n) in &nd.parts {
-            sorted.read_into((at * w) as u64, &mut rec[o..o + n * w])?;
+            sorted.read_into(at as u64 * w as u64, &mut rec[o..o + n * w])?;
             o += n * w;
         }
         c.prep(&coding, nd, &rec, &spill)

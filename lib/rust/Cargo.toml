@@ -6,10 +6,12 @@ description = "LAS / LAZ / COPC を .srp に変換する（Rust版の試作）"
 publish = false
 
 [dependencies]
-ctrlc = { version = "3.4", features = ["termination"] }
 crc32fast = "1.5"
 laz = { version = "0.14", default-features = false }
 libdeflater = "1.27"
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+ctrlc = { version = "3.4", features = ["termination"] }
 
 [build-dependencies]
 cc = "1"

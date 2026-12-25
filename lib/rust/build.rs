@@ -37,10 +37,16 @@ fn main() {
     fs::write(&out, head + &code).unwrap();
     let mut b = cc::Build::new();
     // no fused multiply-add: the predictions must be the same on every machine
-    b.file(&out).include(root.join("native")).opt_level(3).flag("-ffp-contract=off").flag("-fno-strict-aliasing").warnings(false);
+    let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
+    if arch == "wasm32" {
+        b.flag("-msimd128").flag("-mbulk-memory"); // the compiler's own wasm_simd128.h
+    } else {
+        b.include(root.join("native"));
+    }
+    b.file(&out).opt_level(3).flag("-ffp-contract=off").flag("-fno-strict-aliasing").warnings(false);
     if env::var("SRP_PLAIN").is_ok() {
         b.define("SRP_PLAIN", None);
-    } else if env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64") {
+    } else if arch == "x86_64" {
         b.flag("-msse4.1");
     }
     b.compile("srpcodec");
