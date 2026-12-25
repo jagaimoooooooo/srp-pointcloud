@@ -1,0 +1,7 @@
+// test/demo.mjs for any SRP file made from viewer/demo-copc.bin: every record must be in demo-copc.bin, byte for byte
+import crypto from 'crypto'; import { fileURLToPath } from 'url'; import { Copc } from 'copc'; import * as F from '../../lib/core/format.mjs'; import { open, records } from '../../lib/node/tools.mjs';
+const copc = fileURLToPath(new URL('../../viewer/demo-copc.bin', import.meta.url)), srp = process.argv[2];
+const digest = (all, RL) => { const w = []; for (let o = 0; o < all.length; o += RL) w.push(all.subarray(o, o + RL)); w.sort(Buffer.compare); const h = crypto.createHash('sha256'); for (const r of w) h.update(r); return h.digest('hex'); };
+const [s] = await open(srp), a = []; let bad = 0; for (const [i, nd] of s.nodes.entries()) { const { rec } = await records(s, nd); if (F.crc32(rec) !== s.crcs[i]) bad++; a.push(rec); }
+const cp = await Copc.create(copc), b = [], pages = [cp.info.rootHierarchyPage]; while (pages.length) { const h = await Copc.loadHierarchyPage(copc, pages.pop()); pages.push(...Object.values(h.pages)); for (const n of Object.values(h.nodes)) if (n.pointCount) b.push(Buffer.from(await Copc.loadPointDataBuffer(copc, cp.header, n))); }
+const RL = s.h.info.recordLength, ok = !bad && digest(Buffer.concat(a), RL) === digest(Buffer.concat(b), RL); console.log(`demo-check: ${s.h.points} points, SRP and COPC ${ok ? 'hold identical records' : 'DIFFER'}, ${bad} damaged nodes`); process.exitCode = ok ? 0 : 1;
