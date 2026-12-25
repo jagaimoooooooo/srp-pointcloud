@@ -1,0 +1,42 @@
+"""Runs the measurement of the site ("1形式ずつ計測する") on simulated lines and prints one JSON line per run.
+
+usage: python3 bench/viewer.py [--net 5,100 100,20 1000,5] [--tiles meshopt|plain] [--site dir] [--out file.jsonl]
+net = Mbps,round trip in ms. One run takes about a minute. full: seconds until all detail is there, base: until the whole view is
+covered, mb: traffic, ms: seconds of decoding, mem: MB, req: requests, fps: drawing without a GPU.
+"""
+import argparse, asyncio, json, os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'test'))
+from playwright.async_api import async_playwright
+from browser import PUBLIC, open_demo, serve
+
+
+async def main(a):
+    async with async_playwright() as p:
+        for net in a.net:
+            errors = []
+            browser, page = await open_demo(p, serve(a.site, ranged=False), 900, 700, errors)
+            if not await page.evaluate("v=>[...document.getElementById('net').options].some(o=>o.value===v)", net):
+                sys.exit(f'the page has no line "{net}"')
+            await page.evaluate("document.querySelector('#stage').style.height='200px'")
+            await page.select_option('#preset', 'light')
+            await page.select_option('#tmode', a.tiles)
+            await page.wait_for_timeout(2500)
+            await page.select_option('#net', net)
+            await page.wait_for_timeout(800)
+            await page.evaluate("fly(false);document.getElementById('run').click()")
+            await page.wait_for_function('window.lastResult', timeout=600000)
+            r = await page.evaluate('window.lastResult')
+            line = json.dumps({'net': net, 'tiles_content': a.tiles, 'results': {k: {q: round(x, 2) for q, x in v.items()} for k, v in r.items()}, **({'errors': errors} if errors else {})})
+            print(line, flush=True)
+            if a.out:
+                with open(a.out, 'a') as f:
+                    f.write(line + '\n')
+            await browser.close()
+
+
+q = argparse.ArgumentParser()
+q.add_argument('--net', nargs='+', default=['5,100', '100,20', '1000,5'])
+q.add_argument('--tiles', default='meshopt', choices=['meshopt', 'plain'])
+q.add_argument('--site', default=PUBLIC)
+q.add_argument('--out')
+asyncio.run(main(q.parse_args()))
