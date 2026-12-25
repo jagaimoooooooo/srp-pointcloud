@@ -3,8 +3,9 @@
 Covers extra bytes, waveform packets, exact duplicates, dense spots, tiny files, layers, split index pages,
 appended surveys, a flipped byte and a file that is cut off. usage: python3 test/roundtrip.py
 """
-import os, struct, subprocess, sys, tempfile
+import json, os, pathlib, struct, subprocess, sys, tempfile
 import numpy as np
+import lazrs
 
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'lib', 'node')
 LEN = [20, 28, 26, 34, 57, 63, 30, 36, 38, 59, 67]  # record length of every point format
@@ -58,6 +59,27 @@ def make(path, pf, extra, seed, n=70000, shift=0):
     return rec
 
 
+def pack(src, dst, pf, extra, sizes):
+    """LAS -> LAZ. sizes: points per chunk, or None for the usual 50,000"""
+    b = load(src)
+    head, rec = bytearray(b[:struct.unpack_from('<I', b, 96)[0]]), body(b)
+    vlr = lazrs.LazVlr.new_for_compression(pf, extra, sizes is not None)
+    data = vlr.record_data()
+    data = data.tobytes() if hasattr(data, 'tobytes') else bytes(data)
+    head[104] |= 128
+    struct.pack_into('<II', head, 96, len(head) + 54 + len(data), 1)
+    with open(dst, 'wb') as f:
+        f.write(bytes(head) + struct.pack('<H16sHH32s', 0, b'laszip encoded', 22204, len(data), b'') + data)
+        c = lazrs.LasZipCompressor(f, vlr)
+        at = 0
+        for n in sizes or [len(rec)]:
+            c.compress_many(rec[at:at + n].reshape(-1))
+            at += n
+            if sizes and at < len(rec):
+                c.finish_current_chunk()
+        c.done()
+
+
 def body(b):
     off, = struct.unpack_from('<I', b, 96)
     size, = struct.unpack_from('<H', b, 105)
@@ -97,6 +119,18 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         check(f'format {pf} restore', same(rec, body(b)))
         head = 375 if pf > 5 else 235 if pf in (4, 5) else 227
         check(f'format {pf} header and waveforms', a[:head] == b[:head] and a[head + rec.size:] == b[head + rec.size:])
+
+    for pf in (0, 3, 6, 7):  # LAZ, chunks of fixed and of varying size: the chunk table must be read right
+        for sizes in (None, [1, 299, 5000, 40000, 700, 24000]):
+            rec = make(p('a.las'), pf, 0, 40 + pf)
+            pack(p('a.las'), p('a.laz'), pf, 0, sizes)
+            c = run('convert', p('a.laz'), p('a.srp'))
+            run('restore', p('a.srp'), p('b.las'))
+            check(f'LAZ format {pf}, {"varying" if sizes else "fixed"} chunks', c.returncode == 0 and same(rec, body(load(p('b.las')))), c.stderr[-300:])
+            with open(p('b.las'), 'wb'):
+                pass
+            r = subprocess.run(['node', '--input-type=module', '-e', f"import fs from 'fs'; import {{ Las }} from 'copc'; import {{ lazChunks }} from {json.dumps(pathlib.Path(SRC, 'prepare.mjs').resolve().as_uri())}; const p = {json.dumps(p('a.laz'))}, b = fs.readFileSync(p), H = Las.Header.parse(b); console.log(JSON.stringify(lazChunks(p, b.subarray(0, H.pointDataOffset), H, fs.openSync(p, 'r'))?.map(c => c[0]) || null))"], capture_output=True, text=True, cwd=os.path.join(SRC, '..', '..'))
+            check(f'LAZ format {pf} chunk table', r.returncode == 0 and json.loads(r.stdout) == (sizes or [50000, 20000]), (r.stdout + r.stderr)[-300:])
 
     A, B, C = make(p('e1.las'), 7, 0, 1), make(p('e2.las'), 7, 0, 2, 50000, 3000), make(p('e3.las'), 7, 0, 3, 900, 9000)
     run('convert', '2019=' + p('e1.las'), '2024=' + p('e2.las') + ',' + p('e3.las'), p('l.srp'), '--page=1')

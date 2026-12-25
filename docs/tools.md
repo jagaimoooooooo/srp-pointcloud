@@ -27,7 +27,7 @@ npm run restore -- city.srp 2026.las 2                   # 3つ目の入力だ�
 | --- | --- |
 | `lib/core/format.mjs` | ヘッダー、索引、展開、段ごとの点間隔（Nodeとブラウザ共用） |
 | `lib/core/codec.c`、`codec.wasm` | 間引き、圧縮、展開。`npm run build:codec` で再ビルド（`pip install ziglang` が必要） |
-| `lib/node/convert.mjs`、`node-coder.mjs` | 変換。塊ごとの圧縮は複数のコアで行う |
+| `lib/node/convert.mjs`、`prepare.mjs`、`node-coder.mjs` | 変換。LAZの展開と間引き（`prepare.mjs`）、塊ごとの圧縮（`node-coder.mjs`）は複数のコアで行う |
 | `lib/node/append.mjs` | 追記。すでにある点と索引は書き換えない |
 | `lib/node/verify.mjs`、`restore.mjs`、`tools.mjs` | 検査と復元 |
 
@@ -35,5 +35,5 @@ npm run restore -- city.srp 2026.las 2                   # 3つ目の入力だ�
 - 1回に変換できる入力は256ファイルまでです。それより多いときは、先にまとめるか、残りを `append.mjs` で足してください。
 - `--box` で切り出したファイルをLASへ戻すと、ヘッダーの点数と範囲は切り出した後の値になります。
 - 複数の入力は、点形式が同じで、座標の刻みが整数倍で合う場合だけまとめられます。丸めが必要な組み合わせは中止します。追記では、点形式や刻みが違っていてもかまいません。
-- すべてメモリ上で処理します。1,065万点の変換は2コアで約1分です。数億点には対応していません。
+- すべてメモリ上で処理します。1,065万点の変換は4コアで約20秒です。数億点には対応していません。
 - 版0.5以前のファイルは開けません。元のLASから変換し直してください。
