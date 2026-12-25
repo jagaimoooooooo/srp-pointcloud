@@ -2,5 +2,5 @@
 import fs from 'fs';
 const at = p => new URL(p, import.meta.url), src = fs.readFileSync(at('../lib/core/format.mjs'), 'utf8');
 const names = [...src.matchAll(/^export (?:async )?(?:const|function) (\w+)/gm)].map(m => m[1]), first = /^export const (MAGIC.*?);/m.exec(src)[1]; for (const m of first.matchAll(/(\w+) = /g)) names.push(m[1]);
-const out = `// SRP v0.7 draft reader (same code as the converter uses)\nself.SRP = (() => {\n${src.replace(/^export /gm, '')}return { ${[...new Set(names)].sort().join(', ')} };\n})();\n`;
+const out = `// SRP v0.8 draft reader (same code as the converter uses)\nself.SRP = (() => {\n${src.replace(/^export /gm, '')}return { ${[...new Set(names)].sort().join(', ')} };\n})();\n`;
 fs.writeFileSync(at('../viewer/format.js'), out); fs.copyFileSync(at('../lib/core/codec.wasm'), at('../viewer/srp-codec.bin')); console.log('viewer/format.js, viewer/srp-codec.bin');
