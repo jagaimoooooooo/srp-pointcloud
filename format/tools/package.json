@@ -1,3 +1,0 @@
-{"name":"srp-prototype","version":"0.6.0","type":"module","private":true,
- "scripts":{"convert":"node --max-old-space-size=6000 convert.mjs","append":"node --max-old-space-size=6000 append.mjs","verify":"node verify.mjs","restore":"node restore.mjs","build":"sh build.sh"},
- "dependencies":{"copc":"0.0.9"}}

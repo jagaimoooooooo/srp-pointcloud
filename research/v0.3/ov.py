@@ -1,0 +1,15 @@
+import numpy as np
+dt=np.dtype([('x','<i4'),('y','<i4'),('z','<i4'),('i','<u2'),('ret','u1'),('flg','u1'),('cls','u1'),('ud','u1'),('ang','<i2'),('src','<u2'),('gps','<f8'),('r','<u2'),('g','<u2'),('b','<u2')])
+a=np.fromfile('nodes.raw',dtype=dt)
+s,c=np.unique(a['src'],return_counts=True);print(dict(zip(s.tolist(),c.tolist())))
+print('ang by src',{int(k):(float(a['ang'][a['src']==k].min()*.006),float(a['ang'][a['src']==k].max()*.006)) for k in s})
+x=a['x'].astype(np.int64)-a['x'].min();y=a['y'].astype(np.int64)-a['y'].min();z=a['z'].astype(np.int64)-a['z'].min()
+si=(a['src']-7326).astype(np.int64)
+for sh in (9,10):
+    cell=((x>>sh)<<26|(y>>sh)<<13|(z>>sh))
+    k=np.unique(cell<<4|si); cc,n=np.unique(k>>4,return_counts=True)
+    multi=cc[n>1]; inm=np.isin(cell,multi)
+    c2=((x>>sh)<<13|(y>>sh)); k2=np.unique(c2<<4|si); cc2,n2=np.unique(k2>>4,return_counts=True)
+    print('cell ft',2**sh/100,'3D multi cells %.1f%%'%(100*len(multi)/len(cc)),'pts in multi %.1f%%'%(100*inm.mean()),'2D multi area %.1f%%'%(100*(n2>1).mean()))
+p=x<<40|y<<20|z; u=np.unique(p); print('exact dup xyz',len(p)-len(u))
+print('flags',np.unique(a['flg'],return_counts=True))

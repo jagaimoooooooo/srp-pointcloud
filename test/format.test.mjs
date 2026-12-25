@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 // format.js はブラウザとWorkerで使う普通のスクリプトなので、self を用意して読み込む
 globalThis.self = globalThis;
-(0, eval)(await readFile(new URL('../format/format.js', import.meta.url), 'utf8'));
+(0, eval)(await readFile(new URL('../engine/format.js', import.meta.url), 'utf8'));
 const { SRP } = globalThis;
 
 test('CRC32は標準の検査値と一致する', () => {
@@ -46,6 +46,6 @@ test('SRPでないファイルと、対応していない版は読まない', ()
 });
 
 test('WebAssemblyの復号器を初期化できる', async () => {
-  const K = await SRP.createCodec(await readFile(new URL('../format/srp-codec.bin', import.meta.url)));
+  const K = await SRP.createCodec(await readFile(new URL('../engine/srp-codec.bin', import.meta.url)));
   assert.equal(typeof K.decode, 'function');
 });

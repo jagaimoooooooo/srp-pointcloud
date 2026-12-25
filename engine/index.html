@@ -109,8 +109,8 @@ figure{margin:0}.shot{background:var(--deep);border-radius:4px;overflow:clip}.sh
 <tr><td>検査と復元</td><td>塊ごとのCRC32、元のヘッダーとVLR</td><td>検査、LASへの復元</td></tr>
 <tr><td>追記した計測</td><td>後から足した計測。同じ構造をもう1組つなげる</td><td>その計測を表示するとき</td></tr></tbody></table>
 <p class="note">時期の違う計測も1ファイルに入ります。追記しても、すでにある点は書き換えません。LASの点形式0から10のすべてで、変換して復元した結果が元と一致しました。</p></div></section>
-<style>#use{padding-block:var(--s9) var(--s8)}.codes{display:grid;gap:var(--s4);margin-top:var(--s2)}.codes div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s3);align-items:center;border-top:1px solid var(--rule);padding-block:var(--s4)}.codes h3{grid-column:1/-1}.codes pre{margin:0;overflow-x:auto;font:500 15px/1.6 var(--code)}.codes .btn{min-height:44px}#dl{margin-top:var(--s5)}</style>
-<section id="use"><div class="w two"><div><h2>変換、追記、復元</h2><p>試作ツールはNode.jsで動きます。入力はLAS、LAZ、COPCです。</p><p id="dl"><a class="btn" href="https://github.com/jagaimoooooooo/srp-pointcloud/tree/main/format/tools">試作ツールを見る</a></p></div><div class="codes">
+<style>#use{padding-block:var(--s9) var(--s8)}.codes{display:grid;gap:var(--s4);margin-top:var(--s2)}.codes div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s3);align-items:center;border-top:1px solid var(--rule);padding-block:var(--s4)}.codes h3{grid-column:1/-1}.codes pre{margin:0;overflow-x:auto;font:500 15px/1.6 var(--code)}.codes .btn{min-height:44px}#dl[hidden]{display:none}#dl{margin-top:var(--s5)}</style>
+<section id="use"><div class="w two"><div><h2>変換、追記、復元</h2><p>試作ツールはNode.jsで動きます。入力はLAS、LAZ、COPCです。</p><p id="dl" hidden><a class="btn" href="srp-tools.zip" download>試作ツールを入手する</a></p></div><div class="codes">
 <div><h3>1つの計測を変換する</h3><pre>node convert.mjs survey.laz survey.srp</pre><button class="btn" type="button">コピー</button></div>
 <div><h3>時期の違う計測をまとめる</h3><pre>node convert.mjs 2019=old.laz 2024=new.laz city.srp</pre><button class="btn" type="button">コピー</button></div>
 <div><h3>後から計測を足す</h3><pre>node append.mjs city.srp 2026.laz</pre><button class="btn" type="button">コピー</button></div>
@@ -125,7 +125,8 @@ figure{margin:0}.shot{background:var(--deep);border-radius:4px;overflow:clip}.sh
 const map = (el, r) => { el.innerHTML = r.map(([a, b]) => `<i style="left:${a / F * 100}%;width:${Math.max(.25, (b - a) / F * 100)}%"></i>`).join('') + edge.map(e => `<u style="left:${e / F * 100}%"></u>`).join(''); };
 map($('hero-map'), R.hero); const step = () => { const v = +$('step').value, click = v === 4, [d, b, p, n] = S[Math.min(v, 3)], r = click ? [...R.d4, ...R.click] : R[n], bytes = click ? b + R.click.reduce((s, x) => s + x[1] - x[0], 0) : b; $('s-d').textContent = click ? '点を選択' : d >= 1000 ? (d / 1000).toLocaleString('ja-JP') + ' km' : d + ' m'; $('s-b').textContent = (bytes / 1e6).toFixed(2) + ' MB'; $('s-p').textContent = Math.round(p / 1e4) + '万点'; $('s-r').textContent = (bytes / F * 100).toFixed(1) + '%'; $('s-img').src = `img/${n}.webp`; map($('s-map'), r); }; $('step').oninput = step; step(); for (const [, , , n] of S) new Image().src = `img/${n}.webp`;
 for (const b of document.querySelectorAll('.codes button')) b.onclick = async () => { try { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = 'コピー済み'; } catch { b.textContent = '選択してください'; getSelection().selectAllChildren(b.previousElementSibling); } setTimeout(() => { b.textContent = 'コピー'; }, 1600); };
+if (!/claude/.test(location.hostname)) fetch('srp-tools.zip', { method: 'HEAD' }).then(r => { $('dl').hidden = !r.ok; }).catch(() => {});
 self.REFERENCE = {"conditions": "参考値です。9区画の1,967万点、模擬5 Mbps、往復100 ms、3D Tilesはmeshopt圧縮。GPUのないクラウド環境で1回測りました。デモの「1形式ずつ計測する」で、あなたの端末の値に置き換わります。", "results": {"copc": {"full": 4.02, "base": 0.82, "mb": 19.59, "ms": 2.55, "mem": 10.7, "req": 261, "fps": 45.6}, "tiles": {"full": 2.89, "base": 0.57, "mb": 16.04, "ms": 0.05, "mem": 8.52, "req": 292, "fps": 45.7}, "srp": {"full": 1.14, "base": 0.38, "mb": 8.32, "ms": 0.45, "mem": 7.72, "req": 470, "fps": 47.86}}}; }
 </script>
-<script src="../format/format.js"></script><script src="app.js"></script>
+<script src="format.js"></script><script src="app.js"></script>
 </body></html>

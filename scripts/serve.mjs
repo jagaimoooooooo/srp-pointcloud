@@ -1,35 +1,12 @@
-// 開発用の静的サーバー。HTTPの範囲取得(Range)に対応する。使い方: node scripts/serve.mjs [port]
-import { createServer } from 'node:http';
-import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
-import { extname, join, normalize, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const root = fileURLToPath(new URL('..', import.meta.url));
-const port = Number(process.argv[2] ?? 8080);
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webp': 'image/webp', '.md': 'text/markdown; charset=utf-8' };
-
-createServer(async (req, res) => {
-  try {
-    const { pathname } = new URL(req.url, 'http://localhost');
-    if (pathname === '/') { res.writeHead(302, { Location: '/engine/' }).end(); return; }
-    const rel = normalize(decodeURIComponent(pathname)).replace(/^[/\\]+/, '');
-    if (rel.split(sep).some(p => p.startsWith('.'))) { res.writeHead(404).end(); return; }
-    let file = join(root, rel);
-    if (pathname.endsWith('/')) file = join(file, 'index.html');
-    const { size } = await stat(file).then(s => s.isFile() ? s : Promise.reject(new Error('not a file')));
-    const head = { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream', 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' };
-    const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '');
-    let from = 0, to = size - 1, status = 200;
-    if (range) {
-      from = Number(range[1]);
-      to = range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
-      if (from > to) { res.writeHead(416, { 'Content-Range': `bytes */${size}` }).end(); return; }
-      status = 206;
-      head['Content-Range'] = `bytes ${from}-${to}/${size}`;
-    }
-    head['Content-Length'] = size ? to - from + 1 : 0;
-    res.writeHead(status, head);
-    if (req.method === 'HEAD' || !size) res.end(); else createReadStream(file, { start: from, end: to }).pipe(res);
-  } catch { res.writeHead(404).end('not found'); }
-}).listen(port, '127.0.0.1', () => console.log(`http://localhost:${port}/engine/`));
+// 範囲取得（Range）に対応した確認用サーバー: node serve.mjs [port]。隣に public/ があればそれを（配布用zip）、無ければ ../engine/ を配信する
+import http from 'http'; import fs from 'fs'; import path from 'path';
+const near = path.join(import.meta.dirname, 'public'), root = fs.existsSync(near) ? near : path.join(import.meta.dirname, '..', 'engine'), port = +process.argv[2] || 8080;
+const type = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webp': 'image/webp', '.txt': 'text/plain; charset=utf-8', '.zip': 'application/zip' };
+http.createServer((q, r) => {
+  let p; try { p = path.normalize(decodeURIComponent(new URL(q.url, 'http://x').pathname)); } catch { r.writeHead(400).end(); return; }
+  const f = path.join(root, /[\\/]$/.test(p) ? p + 'index.html' : p), s = f.startsWith(root + path.sep) && fs.statSync(f, { throwIfNoEntry: false });
+  if (!s || !s.isFile()) { r.writeHead(404).end(); return; }
+  const h = { 'Content-Type': type[path.extname(f)] || 'application/octet-stream', 'Accept-Ranges': 'bytes' }, m = /^bytes=(\d+)-(\d*)$/.exec(q.headers.range || '');
+  let a = 0, b = s.size - 1; if (m) { a = +m[1]; if (m[2]) b = Math.min(b, +m[2]); if (a > b) { r.writeHead(416, { 'Content-Range': `bytes */${s.size}` }).end(); return; } h['Content-Range'] = `bytes ${a}-${b}/${s.size}`; }
+  h['Content-Length'] = b - a + 1; r.writeHead(m ? 206 : 200, h); if (q.method === 'HEAD') r.end(); else fs.createReadStream(f, { start: a, end: b }).pipe(r);
+}).listen(port, '127.0.0.1', () => console.log(`http://localhost:${port}/`));

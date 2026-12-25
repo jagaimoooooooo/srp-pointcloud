@@ -1,9 +1,12 @@
 node_modules/
+dist/
+__pycache__/
+*.pyc
 .DS_Store
-# 大きなサンプル点群（計 約80 MB）。履歴に残ると消せないため、置き場所を決めるまでコミットしない（output.md を参照）
+
+# デモの点群（約80 MB）はGitHub Releasesに置く。Pagesへはワークフローが取ってきて載せる
 engine/demo-*.bin
-engine/tiles-*.bin
-site/
+engine/tiles-*-[0-9].bin
 *.srp
 *.las
 *.laz

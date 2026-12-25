@@ -1,0 +1,5 @@
+# test, demo data and benchmark only. The converter and the viewer need Node.js alone
+numpy
+lazrs
+playwright
+ziglang

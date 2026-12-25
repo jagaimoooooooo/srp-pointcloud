@@ -1,0 +1,24 @@
+# engine：ビューワーエンジンと公式サイト
+
+このフォルダーの中身を、そのまま静的サーバーに置けば動きます（`README.md` は除いてかまいません）。
+
+- 手元で確認：リポジトリで `npm start`（配布用zipでは `node serve.mjs`）を実行し、表示されたURLを開く（Node.js 20.11以上）
+- サーバーの条件：HTTPの範囲取得（Range）に対応し、`.bin` を圧縮せずに返すこと
+- 範囲取得に対応していると、デモは実際の回線で必要な部分だけを読みます。対応していなければ、全体を読んでから模擬回線で動かします
+- HTTP/2以上での配信をおすすめします。SRPはリクエスト数が多いためです
+
+ライセンスは `licenses/` にあります。点群はPDALの公開サンプルAutzen Stadiumから切り出したものです。公開前に、サンプルデータの利用条件を確認してください。
+
+## 開発
+
+| ファイル | 内容 |
+| --- | --- |
+| `index.html` | 説明、図、計測結果。1ファイルで完結 |
+| `app.js` | 3形式共通の読み込みと描画（WebGL2） |
+| `worker.js` | 展開。COPCはlaz-perf、3D Tilesはmeshopt、SRPはsrp-codec |
+| `format.js`、`srp-codec.bin` | `format/` から作る（直接編集しない）。リポジトリで `npm run build:site` |
+| `demo-*.bin`、`tiles-*` | デモの点群。`npm run build:demo` で作り直せる |
+
+`.bin` は、拡張子を選ばず配信できるように付けた名前です。中身は順に、SRP（demo-srp.bin）、COPC（demo-copc.bin）、glbをつないだもの（tiles-*.bin）、WebAssembly（laz-perf.bin、srp-codec.bin）です。
+
+デモデータを作り直したら、`index.html` にある読み取り範囲（`const F`、`edge`）と計測結果（`self.REFERENCE`）も更新します。版0.6のときに使ったスクリプトは `research/v0.6/shots.py` と `fill6.py` です。

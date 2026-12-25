@@ -1,0 +1,5 @@
+// what every part of an SRP file costs, in bytes per point. usage: node bench/columns.mjs file.srp
+import { open } from '../format/tools.mjs';
+for (const { f, h, nodes } of await open(process.argv[2])) { const c = {}, add = (k, v) => { c[k] = (c[k] || 0) + v; }; let cubic = 0;
+  for (const nd of nodes) { cubic += nd.cub; add('display', nd.segLen.reduce((a, b) => a + b, 0)); add('exact low bits', nd.fineLen); add('intensity, class', nd.styleLen); const b = f.subarray(nd.cold, nd.cold + nd.coldLen); if (!b.length) continue; const l = b.readUInt32LE(4); add('gps time and order', l); h.info.fields.filter(q => q.region === 'cold' && !(b[0] & 1 && q.name === 'gps')).forEach((q, i) => add(q.name, b.readUIntLE(8 + l + 4 * i + 1, 3))); }
+  console.log(`${h.points} points, ${nodes.length} nodes (${cubic} cubic), clock tick ${h.info.time.unit}, ${(h.fileLen / h.points).toFixed(3)} bytes per point in all`); console.table(Object.fromEntries(Object.entries(c).map(([k, v]) => [k, +(v / h.points).toFixed(4)]))); }
