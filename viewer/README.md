@@ -14,11 +14,11 @@
 | URL | 表示 |
 | --- | --- |
 | `index.html` | 静岡駅周辺の点群（`shizuoka-08ND8704.srp`、VIRTUAL SHIZUOKA、CC BY 4.0）をSRPだけで。このファイルが無ければ、下の比較になる |
-| `?compare` | Autzen Stadiumの点群（PDALの公開サンプル、CC BY 4.0）を、COPC、3D Tiles、SRPで同時に。`npm run bench` と `npm run test:viewer` はこちらを使う |
+| `?compare` | 同じ静岡の点群（形式7に移したもの）を、COPC、3D Tiles、SRPで同時に。`npm run bench` と `npm run test:viewer` はこちらを使う |
 | `?srp=<ファイル名>` | 同じフォルダーのSRPファイル1つ。隣に `<名前>.json`（`title` と、出典のHTMLの `credit`）を置くと、説明と出典を差し替える |
 | `?relay=<id>`、`?file=<id>`、`?open=<id>` | 中継サーバー（`npm run relay`）が配信しているCOPC、`.srp`、LASかLAZ。サーバーの一覧ページから開く |
 
-静岡のファイルはタグ `shizuoka-data-v0.7`、Autzenのファイルはタグ `demo-data-v0.7` のReleasesにあります。
+点群はどちらも、タグ `shizuoka-data-v0.8` のReleasesにあります（`gh release download shizuoka-data-v0.8 --dir viewer`）。
 
 ## 開発
 
@@ -28,8 +28,8 @@
 | `app.js` | 3形式共通の読み込みと描画（WebGL2） |
 | `worker.js` | 展開。COPCはlaz-perf、3D Tilesはmeshopt、SRPはsrp-codec |
 | `format.js`、`srp-codec.bin` | `lib/core/` から作る（直接編集しない）。リポジトリで `npm run build:site` |
-| `demo-*.bin`、`tiles-*` | デモの点群。`npm run build:demo` で作り直せる |
+| `demo-*.bin`、`tiles-*` | 比較デモの点群。`npm run build:demo -- --source 08ND8704_org.laz` で、静岡の元のLAZから作り直せる |
 
 `.bin` は、拡張子を選ばず配信できるように付けた名前です。中身は順に、SRP（demo-srp.bin）、COPC（demo-copc.bin）、glbをつないだもの（tiles-*.bin）、WebAssembly（laz-perf.bin、srp-codec.bin）です。
 
-デモデータを作り直したら、`index.html` にある読み取り範囲（`const F`、`edge`）と計測結果（`self.REFERENCE`）も更新します。版0.6のときに使ったスクリプトは `research/v0.6/shots.py` と `fill6.py` です。
+デモデータを作り直したら、`index.html` にある読み取り範囲と図（`python research/v0.7/ranges.py --write --shots`）と、計測結果（`self.REFERENCE`、`npm run bench`）も更新します。

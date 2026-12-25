@@ -1,0 +1,7 @@
+// histogram of time gaps between consecutive points (time order within a node), 5..35 ms, 10 us bins: is there one scan period for the whole file?
+const [, , repo, file, stride = '5'] = process.argv, R = repo.replace(/\\/g, '/'), { open, records } = await import(`file:///${R}/lib/node/tools.mjs`);
+const p = (await open(file))[0], RL = p.h.info.recordLength, g = p.h.info.fields.find(f => f.name === 'gps'), h = new Map(), bySrc = new Map();
+for (const nd of p.nodes.filter((q, i) => q.n > 1 && i % +stride === 0)) { const { rec } = await records(p, nd), n = nd.n, T = Array.from({ length: n }, (_, j) => [rec.readDoubleLE(j * RL + g.offset), rec.readUInt16LE(j * RL + 18)]).sort((a, b) => a[0] - b[0]);
+  for (let j = 1; j < n; j++) { const d = (T[j][0] - T[j - 1][0]) * 1e6; if (d > 5000 && d < 35000) { const b = Math.round(d / 10); h.set(b, (h.get(b) || 0) + 1); if (d > 5000 && d < 12000) { const s = T[j][1]; if (!bySrc.has(s)) bySrc.set(s, []); bySrc.get(s).push(Math.round(d)); } } } }
+console.log('top 10 us bins (us: count):', [...h.entries()].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([b, c]) => `${b * 10}:${c}`).join(' '));
+const med = v => v.sort((a, b) => a - b)[v.length >> 1]; for (const [s, v] of [...bySrc.entries()].filter(e => e[1].length > 300)) { const hh = new Map(); for (const d of v) { const b = Math.round(d / 5) * 5; hh.set(b, (hh.get(b) || 0) + 1); } console.log('s' + s, v.length, [...hh.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([b, c]) => b + ':' + c).join(' ')); }
