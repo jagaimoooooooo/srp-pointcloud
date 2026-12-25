@@ -1,0 +1,4 @@
+{
+  "title": "静岡駅周辺の400 m × 300 m、763万点。1つのファイルから、画面に必要な部分だけを読んで表示しています。",
+  "credit": "点群は<a href=\"https://registry.opendata.aws/virtual_shizuoka/\">VIRTUAL SHIZUOKA 静岡県 3次元点群データ</a>（静岡県、<a href=\"https://creativecommons.org/licenses/by/4.0/deed.ja\">CC BY 4.0</a>）の2021年度 航空レーザー測量、図郭08ND8704（JGD2024版）を、SRPに変換したものです。Virtual Shizuoka, 3D Point Cloud Data was accessed on 2026-12-25 from https://registry.opendata.aws/virtual_shizuoka."
+}
