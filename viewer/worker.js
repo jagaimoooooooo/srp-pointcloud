@@ -16,7 +16,7 @@ const jobs = {
     return { pos: r.pos, rgba: r.rgba, kept: held, again: st ? 0 : m.count.slice(0, m.from).reduce((x, y) => x + y, 0) };
   },
   // exact low bits, in the order the points went to the GPU
-  async fine(m) { const l = SRP.decodeFine(m.buf, m.n, m.lb), low = new Uint32Array(m.n); for (let i = 0; i < m.n; i++) { const q = 3 * i; low[i] = SRP.packLow(l[q], l[q + 1], l[q + 2], m.lb); } return { low }; },
+  async fine(m) { const n = m.n, cap = Math.max(m.cap || n, n), l = SRP.decodeFine(m.buf, n, m.lb), low = new Uint32Array(cap); for (let i = 0; i < n; i++) { const q = 3 * i; low[i] = SRP.packLow(l[q], l[q + 1], l[q + 2], m.lb); } if (cap > n) { const h = Math.floor((2 ** m.lb - 1) / 2); low.fill(SRP.packLow(h, h, h, m.lb), n); } return { low, cap, k: n }; },
   // COPC: LAZ chunk (point format 7) through laz-perf, positions as float32 relative to the node
   async copc(m) {
     const b = m.parts[0], n = m.n, p = laz._malloc(b.length), d = laz._malloc(36), pos = new Float32Array(3 * n), rgba = new Uint8Array(4 * n), dec = new laz.ChunkDecoder(); laz.HEAPU8.set(b, p); dec.open(7, 36, p); let H = laz.HEAPU8, I = laz.HEAP32;

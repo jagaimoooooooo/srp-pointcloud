@@ -11,3 +11,4 @@ viewer/tiles-*-[0-9].bin
 *.las
 *.laz
 .venv/
+viewer/updated.json
