@@ -1,0 +1,259 @@
+// SRP v0.6 draft codec: thinning, display points, near-neighbour attributes, points in time order. Lossless. Build: see build.sh
+// Display points of a node come in segments. Block A of a segment says where the new points sit among the known ones (a count for every gap,
+// then the place inside the gap). Block B has height and colour, predicted from the three nearest points that are already there.
+#include <wasm_simd128.h>
+typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef unsigned long long u64; typedef signed char i8; typedef long long i64;
+#define PB 11
+#define TOT (1u << PB)
+#define LOW (1u << 16)
+#define NSYM 64
+#define EX(name) __attribute__((export_name(#name))) name
+#define IN static inline __attribute__((always_inline))
+IN int width(u32 v) { return v ? 32 - __builtin_clz(v) : 0; }
+IN int width64(u64 v) { return v ? 64 - __builtin_clzll(v) : 0; }
+IN int max(int a, int b) { return a > b ? a : b; }
+IN int min(int a, int b) { return a < b ? a : b; }
+static u8 MAG[256]; static u32 WGT[4096], PBASE[64], CBASE[64], S2[1024], S3[1024]; static u8 PBITS[64], CBITS[64]; static int ready;
+void EX(init)(void) { if (ready) return; ready = 1;
+  for (int v = 0; v < 256; v++) { int d = (i8)v; if (d < 0) d = -d; MAG[v] = d == 0 ? 0 : d < 3 ? 1 : d < 6 ? 2 : d < 12 ? 3 : d < 24 ? 4 : d < 48 ? 5 : 6; }
+  for (u32 d = 0; d < 4096; d++) WGT[d] = 65536 / (2 * d + 1);
+  for (int i = 0; i < 1024; i++) for (int b = 0; b < 10; b++) if (i >> b & 1) { S2[i] |= 1u << 2 * b; S3[i] |= 1u << 3 * b; }
+  for (int t = 0; t < 64; t++) { int k = t >> 1, r = k > 2 ? k - 2 : 0; PBITS[t] = r; PBASE[t] = k < 2 ? k : (u32)(2 | (t & 1)) << r; int q = t >= 12 ? (t - 12) / 4 + 1 : 0; CBITS[t] = q; CBASE[t] = t < 12 ? t : (u32)(4 | (t & 3)) << q; } }
+IN u32 weight(u32 d) { if (d < 4096) return WGT[d]; u32 w = 65536 / (2 * d + 1); return w ? w : 1; }
+
+// contexts of the display model. Planar nodes: key = 20 bits (a, b), height h apart. Cubic nodes: key = 30 bits (a, b, h)
+enum { FIRST = 0, INGAP = 31, GAPS = 62, CUBIC = 155, HGT = 310, HGT0 = 337, COL = 338, COL0 = 422 };
+// contexts of the attribute model
+enum { RANK = 0, SAME = 18, MULT = 20, REST = 30, FINE_ = 34, INTY = 40, CLS = 70 };
+
+// ---- bits and tokens
+static u64 bb; static int bn; static u8 *bp;
+static void put(u32 v, int k) { bb |= (u64)v << bn; bn += k; while (bn >= 8) { *bp++ = (u8)bb; bb >>= 8; bn -= 8; } }
+static void put64(u64 v, int k) { if (k > 24) { put((u32)(v & 0xffffff), 24); put64(v >> 24, k - 24); } else put((u32)v & ((1u << k) - 1), k); }
+static void openRaw(u8 *raw) { bb = 0; bn = 0; bp = raw; }
+static int closeRaw(u8 *raw) { if (bn) *bp++ = (u8)bb; return (int)(bp - raw); }
+static u16 posTok(u32 dl, int ctx) { int w = width(dl), t = w * 2 + (w > 1 ? dl >> (w - 2) & 1 : 0); if (w > 2) put64(dl & ((1u << (w - 2)) - 1), w - 2); return (u16)(ctx << 6 | t); }
+static u16 numTok(u32 z, int ctx) { if (z < 12) return (u16)(ctx << 6 | z); int k = width(z) - 1; put(z & ((1u << (k - 2)) - 1), k - 2); return (u16)(ctx << 6 | (12 + (k - 3) * 4 + (z >> (k - 2) & 3))); }
+IN u32 zig(int s) { return (u32)s << 1 ^ (u32)(s >> 31); } IN int zag(u32 z) { return (int)(z >> 1) ^ -(int)(z & 1); }
+
+// ---- looking around. pt: points of a node in stored order. The points of earlier segments are kept row by row in a small grid,
+// so the cells around a point are a few short runs in memory; of the segment that is being coded the last OWN points are looked at too
+typedef struct { short a, b, h, _; u32 c; } Pt; // c: g, r - g, b - g
+#ifndef OWN
+#define OWN 8   // points of the own segment looked at, when the node has earlier segments. 0: the points of a segment do not depend on each other
+#endif
+#ifndef OWN0
+#define OWN0 8  // the same in the first segment of a node, where nothing else is known
+#endif
+#ifndef NN
+#define NN 3    // neighbours of a height and colour prediction
+#endif
+#ifndef NNS
+#define NNS NN  // neighbours of an intensity prediction (class: the first three of them)
+#endif
+#define NMAX (NN > NNS ? NN : NNS)
+#ifndef EXACT
+#define EXACT 0 // 1: widen the look around until no point outside can be nearer than the last neighbour
+#endif
+#ifndef COLH
+#define COLH 1  // 1: colour weights measure in 3D with the height of the point itself, 0: in (a, b) only for planar nodes
+#endif
+#define SLOTS 65536
+#ifndef MASKB
+#define MASKB 1
+#endif
+static int *CS, *CI; static Pt *CP; static int GS, GB, KN; // start of every cell, stored index and copy of the points in grid order
+static void grid(const Pt *pt, int q, int *cs, Pt *cp, int *ci) { CS = cs; CP = cp; CI = ci; KN = q; GS = GB = 3; while (GS + GB < 20 && (1 << (20 - GS - GB)) > q) if (GB > GS) GS++; else GB++; const int S = 10 - GS, n = 1 << (20 - GS - GB); for (int i = 0; i <= n + 1; i++) cs[i] = 0;
+#define CELL_(p) (((p).b >> GB << S) + ((p).a >> GS))
+  for (int i = 0; i < q; i++) cs[CELL_(pt[i]) + 2]++; for (int i = 2; i <= n + 1; i++) cs[i] += cs[i - 1]; for (int i = 0; i < q; i++) { int k = cs[CELL_(pt[i]) + 1]++; cp[k] = pt[i]; ci[k] = i; } }
+typedef struct { int n; const Pt *p[NMAX]; int i[NMAX]; u32 d[NMAX]; } Near;
+// NN nearest points; distance at most 65535, ties go to the one that comes first in the grid, then in the segment. Cubic nodes measure in 3D,
+// planar ones in (a, b). The grid is looked at in squares of 3, 5, 9 .. cells around the point, until they hold NN points (EXACT: until no
+// point outside can be nearer). Four candidates at a time: key = distance << 16 | slot, a small min/max network keeps the NN smallest of
+// every lane. Slots: grid points from the first one of the square on, own points at the top
+IN v128_t dist4(const Pt *p, v128_t o, const int cub) { v128_t x = wasm_v128_load64_lane(&p[1], wasm_v128_load64_zero(&p[0]), 1), y = wasm_v128_load64_lane(&p[3], wasm_v128_load64_zero(&p[2]), 1); x = wasm_i16x8_sub(x, o); y = wasm_i16x8_sub(y, o); x = wasm_i32x4_dot_i16x8(x, x); y = wasm_i32x4_dot_i16x8(y, y); v128_t d = wasm_i32x4_shuffle(x, y, 0, 2, 4, 6); return cub ? wasm_i32x4_add(d, wasm_i32x4_shuffle(x, y, 1, 3, 5, 7)) : d; }
+static const u32 LANES[4][4] = {{0, 0, 0, 0}, {0, ~0u, ~0u, ~0u}, {0, 0, ~0u, ~0u}, {0, 0, 0, ~0u}};
+IN u32 dist1(const Pt *p, int a, int b, int h, const int cub) { int x = p->a - a, y = p->b - b, z = cub ? p->h - h : 0; return (u32)min(x * x + y * y + z * z, 65535); }
+// squared distance below which nothing outside the square x0..x1, y0..y1 can be
+IN u32 inside(int a, int b, int x0, int x1, int y0, int y1, int W, int V) { int g = 1 << 20; if (x0 > 0) g = min(g, a - (x0 << GS)); if (x1 < W - 1) g = min(g, ((x1 + 1) << GS) - a); if (y0 > 0) g = min(g, b - (y0 << GB)); if (y1 < V - 1) g = min(g, ((y1 + 1) << GB) - b); return g >= 256 ? 65536 : (u32)(g * g); }
+IN void keep(u64 *m, u64 v, const int nn) { if (v >= m[nn - 1]) return; int k = nn - 1; while (k && m[k - 1] > v) { m[k] = m[k - 1]; k--; } m[k] = v; }
+// same result with 64-bit keys, for squares with more than SLOTS points
+static Near nearWide(const Pt *pt, int i, int a, int b, int h, int own, const int cub, const int nn) { const int S = 10 - GS, W = 1 << S, V = 1 << (10 - GB), ca = a >> GS, cb = b >> GB; u64 m[NMAX], k0[NMAX]; Near r;
+  for (int q = 0; q < nn; q++) m[q] = ~0ull; for (int k = own; k < i; k++) keep(m, (u64)dist1(&pt[k], a, b, h, cub) << 32 | (u32)(0x80000000u + k), nn); for (int q = 0; q < nn; q++) k0[q] = m[q];
+  for (int R = 1; ; R *= 2) { int x0 = max(ca - R, 0), x1 = min(ca + R, W - 1), y0 = max(cb - R, 0), y1 = min(cb + R, V - 1), seen = 0; for (int q = 0; q < nn; q++) m[q] = k0[q];
+    for (int y = y0; y <= y1; y++) { int k = CS[(y << S) + x0], e = CS[(y << S) + x1 + 1]; seen += e - k; for (; k < e; k++) keep(m, (u64)dist1(&CP[k], a, b, h, cub) << 32 | (u32)k, nn); }
+    if (!x0 && !y0 && x1 == W - 1 && y1 == V - 1) break;
+    if (EXACT ? m[nn - 1] != ~0ull && (u32)(m[nn - 1] >> 32) < inside(a, b, x0, x1, y0, y1, W, V) : seen >= nn) break; }
+  r.n = 0; for (int q = 0; q < nn && m[q] != ~0ull; q++, r.n++) { u32 s = (u32)m[q]; r.d[q] = (u32)(m[q] >> 32); if (s >= 0x80000000u) { r.i[q] = s - 0x80000000u; r.p[q] = &pt[r.i[q]]; } else { r.p[q] = &CP[s]; r.i[q] = CI[s]; } } return r; }
+#define MERGE(a0, a1, a2, b0, b1, b2) { v128_t r0 = wasm_u32x4_min(a0, b0), r1 = wasm_u32x4_min(wasm_u32x4_min(a1, b1), wasm_u32x4_max(a0, b0)), r2 = wasm_u32x4_min(wasm_u32x4_min(a2, b2), wasm_u32x4_min(wasm_u32x4_max(a1, b0), wasm_u32x4_max(a0, b1))); t0 = r0; t1 = r1; t2 = r2; }
+#define SWAP(v, A, B, C, D) wasm_i32x4_shuffle(v, v, A, B, C, D)
+// the nn smallest keys of all lanes, in order
+#define BEST(m) if (nn == 3) { v128_t t0, t1, t2; MERGE(mm[0], mm[1], mm[2], SWAP(mm[0], 2, 3, 0, 1), SWAP(mm[1], 2, 3, 0, 1), SWAP(mm[2], 2, 3, 0, 1)) v128_t s0 = t0, s1 = t1, s2 = t2; MERGE(s0, s1, s2, SWAP(s0, 1, 0, 3, 2), SWAP(s1, 1, 0, 3, 2), SWAP(s2, 1, 0, 3, 2)) m[0] = wasm_i32x4_extract_lane(t0, 0); m[1] = wasm_i32x4_extract_lane(t1, 0); m[2] = wasm_i32x4_extract_lane(t2, 0); } \
+  else { u32 l_[4 * NMAX]; for (int q = 0; q < nn; q++) wasm_v128_store(&l_[4 * q], mm[q]); for (int q = 0; q < nn; q++) m[q] = ~0u; for (int q = 0; q < 4 * nn; q++) { u32 v = l_[q]; if (v >= m[nn - 1]) continue; int k = nn - 1; while (k && m[k - 1] > v) { m[k] = m[k - 1]; k--; } m[k] = v; } }
+IN Near near3(const Pt *pt, int i, int a, int b, int h, int at, const int cub, const int nn) { u32 m[NMAX]; const int S = 10 - GS, W = 1 << S, V = 1 << (10 - GB), ca = a >> GS, cb = b >> GB, own = at ? max(at, i - OWN) : max(0, i - OWN0), no = i - own; int base = 0; Near r;
+  const v128_t none = wasm_i32x4_const_splat(-1), o = wasm_i64x2_splat((long long)((u64)(u32)(a & 0xffff | b << 16) | (u64)(u32)(h & 0xffff) << 32)), cap = wasm_i32x4_const_splat(65535); v128_t mm[NMAX], kk[NMAX];
+#define TRY4(P, slot, left) { v128_t d = wasm_u32x4_min(dist4(P, o, cub), cap), v = wasm_v128_or(wasm_i32x4_shl(d, 16), wasm_i32x4_add(wasm_i32x4_splat(slot), wasm_i32x4_const(0, 1, 2, 3))); if (MASKB) v = wasm_v128_or(v, wasm_v128_load(LANES[(left) < 4 ? (left) : 0])); else if ((left) < 4) v = wasm_v128_or(v, wasm_v128_load(LANES[left])); for (int q_ = 0; q_ < nn - 1; q_++) { v128_t u = wasm_u32x4_max(v, mm[q_]); mm[q_] = wasm_u32x4_min(v, mm[q_]); v = u; } mm[nn - 1] = wasm_u32x4_min(v, mm[nn - 1]); }
+  for (int q = 0; q < nn; q++) mm[q] = none;
+  for (int k = own; k < i; k += 4) TRY4(&pt[k], SLOTS - (i - k), i - k)
+  if (KN) { for (int q = 0; q < nn; q++) kk[q] = mm[q]; for (int R = 1; ; R *= 2) { int x0 = max(ca - R, 0), x1 = min(ca + R, W - 1), y0 = max(cb - R, 0), y1 = min(cb + R, V - 1); base = CS[(y0 << S) + x0]; if (CS[(y1 << S) + x1 + 1] - base > SLOTS - 64) return nearWide(pt, i, a, b, h, own, cub, nn);
+      for (int q = 0; q < nn; q++) mm[q] = kk[q]; int seen = 0; for (int y = y0; y <= y1; y++) { int k = CS[(y << S) + x0], e = CS[(y << S) + x1 + 1]; seen += e - k; for (; k < e; k += 4) TRY4(&CP[k], k - base, e - k) }
+      if (!x0 && !y0 && x1 == W - 1 && y1 == V - 1) break;
+#if EXACT
+      BEST(m) if (m[nn - 1] != ~0u && (m[nn - 1] >> 16) < inside(a, b, x0, x1, y0, y1, W, V)) break;
+#else
+      if (seen >= nn) break;
+#endif
+    } }
+  BEST(m)
+  r.n = 0; for (int k = 0; k < nn && m[k] != ~0u; k++, r.n++) { int s = m[k] & 0xffff; r.d[k] = m[k] >> 16; if (s >= SLOTS - no) { r.i[k] = i - (SLOTS - s); r.p[k] = &pt[r.i[k]]; } else { r.p[k] = &CP[base + s]; r.i[k] = CI[base + s]; } } return r; }
+IN int spreadClass(int d) { return min(width(d), 8); }
+IN int predH(const Near *r, int *ctx) { if (!r->n) { *ctx = HGT0; return 512; } u32 s = 0, w = 0; int lo = 1 << 20, hi = 0; for (int k = 0; k < r->n; k++) { u32 q = weight(r->d[k]); int v = r->p[k]->h; s += q * v; w += q; lo = min(lo, v); hi = max(hi, v); } *ctx = HGT + spreadClass(hi - lo) * 3 + (r->d[0] < 20 ? 0 : r->d[0] < 167 ? 1 : 2); return (int)((double)(2 * s + w) / (double)(2 * w)); }
+typedef struct { u8 p[3], x[3]; int base; } Col;
+// mean of the neighbours, weighted by 65536 / (2 d + 1), rounded to nearest; r - g and b - g are shifted to 0..255 first
+IN Col predC(const Near *r, int a, int b, int h, const int cub) { Col o; if (!r->n) { o.p[0] = 128; o.p[1] = o.p[2] = 0; o.x[0] = o.x[1] = o.x[2] = 0; o.base = -1; return o; } u32 w = 0, dm = ~0u; v128_t s = wasm_i32x4_const_splat(0), lo = wasm_i32x4_const_splat(255), hi = s;
+  for (int k = 0; k < r->n; k++) { const Pt *q = r->p[k]; int x = q->a - a, y = q->b - b, z = COLH || cub ? q->h - h : 0; u32 d = x * x + y * y + z * z, g = weight(d); if (d < dm) dm = d; w += g; v128_t v = wasm_u32x4_extend_low_u16x8(wasm_u16x8_extend_low_u8x16(wasm_i32x4_splat((int)(q->c ^ 0x808000u)))); v = wasm_v128_and(v, wasm_i32x4_const(255, 255, 255, 0)); s = wasm_i32x4_add(s, wasm_i32x4_mul(v, wasm_i32x4_splat((int)g))); lo = wasm_i32x4_min(lo, v); hi = wasm_i32x4_max(hi, v); }
+  v128_t num = wasm_i32x4_add(wasm_i32x4_shl(s, 1), wasm_i32x4_splat((int)w)), den = wasm_f64x2_splat((double)(2 * w)), q0 = wasm_f64x2_div(wasm_f64x2_convert_low_i32x4(num), den), q1 = wasm_f64x2_div(wasm_f64x2_convert_low_i32x4(wasm_i32x4_shuffle(num, num, 2, 3, 2, 3)), den); v128_t i0 = wasm_i32x4_trunc_sat_f64x2_zero(q0), i1 = wasm_i32x4_trunc_sat_f64x2_zero(q1), df = wasm_i32x4_min(wasm_i32x4_sub(hi, lo), wasm_i32x4_const_splat(127));
+  o.p[0] = wasm_i32x4_extract_lane(i0, 0); o.p[1] = wasm_i32x4_extract_lane(i0, 1) ^ 128; o.p[2] = wasm_i32x4_extract_lane(i1, 0) ^ 128; o.x[0] = MAG[wasm_i32x4_extract_lane(df, 0)]; o.x[1] = MAG[wasm_i32x4_extract_lane(df, 1)]; o.x[2] = MAG[wasm_i32x4_extract_lane(df, 2)]; o.base = COL + (dm < 8 ? 0 : dm < 30 ? 21 : dm < 120 ? 42 : 63); return o; }
+
+// ---- encoder: tokens of one segment. K: 30-bit sort keys, planar = morton2(a, b) << 10 | h, cubic = morton3(a, b, h)
+u32 EX(sortKey)(int a, int b, int h, int cub) { return cub ? S3[a] | S3[b] << 1 | S3[h] << 2 : (S2[a] | S2[b] << 1) << 10 | h; }
+#define KEY(k) (cub ? (k) : (k) >> 10)
+int EX(tokA)(int cub, int q, const u32 *M, int m, const u32 *K, u16 *tok, u8 *raw, int *count) { openRaw(raw); const u16 *t0 = tok; const int o = cub ? CUBIC : 0; const u32 END = (1u << (cub ? 30 : 20)) - 1;
+  if (!q) { u32 pm = 0; int w1 = 12, w2 = 12; for (int i = 0; i < m; i++) { u32 dl = KEY(K[i]) - pm; pm += dl; *tok++ = posTok(dl, o + FIRST + ((w1 + w2 + 1) >> 1)); w2 = w1; w1 = width(dl); } }
+  else { int j = 0, pv = 0; for (int i = 0; i <= q; i++) { u32 lo = i ? M[i - 1] : 0, hi = i < q ? M[i] : END; int k = 0; while (j < m && (i == q || KEY(K[j]) < hi)) { k++; j++; } int c = o + GAPS + width(hi - lo) * 3 + min(pv, 2); pv = k; if (k < 63) *tok++ = (u16)(c << 6 | k); else { *tok++ = (u16)(c << 6 | 63); put(k - 63, 24); } } while ((tok - t0) & 3) *tok++ = (o + GAPS) << 6;
+    j = 0; for (int i = 0; i <= q; i++) { u32 lo = i ? M[i - 1] : 0, hi = i < q ? M[i] : END; while (j < m && (i == q || KEY(K[j]) < hi)) { u32 k = KEY(K[j++]); *tok++ = posTok(k - lo, o + INGAP + width(hi - lo)); lo = k; } } }
+  while ((tok - t0) & 3) *tok++ = (o + (q ? INGAP : FIRST)) << 6; *count = (int)(tok - t0); return closeRaw(raw); }
+void EX(mergeKeys)(int q, const u32 *M, int m, const u32 *P, u32 *M2) { int i = 0, j = 0; while (i < q || j < m) *M2++ = j >= m || (i < q && M[i] <= P[j]) ? M[i++] : P[j++]; }
+// points at..at+m of pt are the new ones; the grid is rebuilt for every segment, its cell size follows the number of points
+int EX(tokB)(int cub, int at, int m, const Pt *pt, int *hd, Pt *cp, int *ci, u16 *tok, u8 *raw) { openRaw(raw); grid(pt, at, hd, cp, ci);
+  for (int i = at; i < at + m; i++) { const Pt *p = &pt[i]; Near r = near3(pt, i, p->a, p->b, p->h, at, cub, NN); int c = HGT0; if (cub) *tok++ = c << 6; else { int v = predH(&r, &c); *tok++ = numTok(zig(p->h - v), c); }
+    Col o = predC(&r, p->a, p->b, p->h, cub); int g = 0; for (int k = 0; k < 3; k++) { i8 e = (i8)((p->c >> 8 * k) - o.p[k]); int x = k ? max(g, o.x[k]) : o.x[0]; *tok++ = numTok(zig(e), o.base < 0 ? COL0 + k : o.base + 7 * k + x); if (!k) { g = MAG[(u8)e]; g = g > 1 ? g : o.x[0] > 0 ? o.x[0] - 1 : 0; } } }
+  return closeRaw(raw); }
+
+// ---- rANS, four states in turn, one static model per file
+void EX(cumulate)(const u16 *freq, u16 *cum, int nctx) { for (int c = 0; c < nctx; c++) { u32 s = 0; for (int k = 0; k < NSYM; k++) { cum[c * NSYM + k] = (u16)s; s += freq[c * NSYM + k]; } } }
+// out: 4 states, word count, words; the raw bits follow. count is a multiple of 4
+int EX(encode)(int count, const u16 *tok, const u16 *freq, const u16 *cum, u16 *scratch, u8 *out) { u32 x[4] = {LOW, LOW, LOW, LOW}; int w = 0;
+  for (int i = count - 1; i >= 0; i--) { u32 t = tok[i], f = freq[t], *q = &x[i & 3]; if (!f) return -1; if (*q >= (((u64)(LOW >> PB) << 16) * f)) { scratch[w++] = (u16)*q; *q >>= 16; } *q = ((*q / f) << PB) + *q % f + cum[t]; }
+  u32 *h = (u32 *)out; for (int k = 0; k < 4; k++) h[k] = x[k]; h[4] = w; u16 *o = (u16 *)(out + 20); for (int k = 0; k < w; k++) o[k] = scratch[w - 1 - k]; return 20 + 2 * w; }
+// T: per context 64 words (frequency, start) and 2048 bytes (symbol of every slot): small enough to stay in the cache
+#define CTX (NSYM + TOT / 4)
+void EX(tables)(const u16 *freq, u32 *T, int nctx) { for (int c = 0; c < nctx; c++) { u32 s = 0, *t = T + c * CTX; u8 *b = (u8 *)(t + NSYM); for (int k = 0; k < NSYM; k++) { u32 f = freq[c * NSYM + k]; t[k] = f | s << 16; for (u32 j = 0; j < f; j++) b[s + j] = (u8)k; s += f; } } }
+IN u64 load64(const u8 *p) { u64 v; __builtin_memcpy(&v, p, 8); return v; }
+// branch-free: renormalisation and raw bits are data dependent, so branches would mispredict all the time
+#define SYM(q, ctx, t) { const u32 *t_ = T + (ctx) * CTX; u32 s_ = q & (TOT - 1); t = ((const u8 *)(t_ + NSYM))[s_]; u32 e = t_[t]; q = (e & 0xffff) * (q >> PB) + s_ - (e >> 16); u32 n_ = q << 16 | *w, l_ = q < LOW; q = l_ ? n_ : q; w += l_; }
+#define FILL() { rp += used >> 3; used &= 7; acc = load64(rp) >> used; }
+#define OPEN(in) const u32 *h_ = (const u32 *)(in); u32 x0 = h_[0], x1 = h_[1], x2 = h_[2], x3 = h_[3], t; const u16 *w = (const u16 *)((in) + 20); const u8 *rp = (in) + 20 + 2 * h_[4]; u64 acc; int used = 0;
+IN u32 posVal(u32 t, u64 *a, int *u) { int r = PBITS[t]; u32 v = PBASE[t] + (u32)(*a & ((1ull << r) - 1)); *a >>= r; *u += r; return v; }
+IN u32 numVal(u32 t, u64 *a, int *u) { int r = CBITS[t]; u32 v = CBASE[t] + (u32)(*a & ((1ull << r) - 1)); *a >>= r; *u += r; return v; }
+
+// block A: P gets the keys of the new points in order
+void EX(decA)(int cub, int q, int m, const u8 *in, const u32 *T, const u32 *M, u32 *cnt, u32 *P) { OPEN(in) const int o = cub ? CUBIC : 0; const u32 END = (1u << (cub ? 30 : 20)) - 1;
+  if (!q) { u32 pm = 0; int w1 = 12, w2 = 12;
+#define KEY1(x) if (i < m) { FILL(); SYM(x, o + FIRST + ((w1 + w2 + 1) >> 1), t); w2 = w1; w1 = t >> 1; pm += posVal(t, &acc, &used); P[i++] = pm; }
+    for (int i = 0; i < m;) { KEY1(x0) KEY1(x1) KEY1(x2) KEY1(x3) } return; }
+  { u32 lo = 0, pv = 0;
+#define GAP(x, k) { u32 hi = (k) < q ? M[k] : END; SYM(x, o + GAPS + width(hi - lo) * 3 + min(pv, 2), t); if (t == 63) { FILL(); t += (u32)(acc & 0xffffff); used += 24; } cnt[k] = pv = t; lo = hi; }
+    int i = 0; for (; i + 3 <= q; i += 4) { GAP(x0, i) GAP(x1, i + 1) GAP(x2, i + 2) GAP(x3, i + 3) }
+    int r = i; if (i <= q) { GAP(x0, i) i++; } if (i <= q) { GAP(x1, i) i++; } if (i <= q) { GAP(x2, i) i++; } if (i > r) for (int k = i - r; k < 4; k++) { u32 *x = k == 1 ? &x1 : k == 2 ? &x2 : &x3; SYM(*x, o + GAPS, t); } }
+  u32 xs[4] = {x0, x1, x2, x3}; int n = 0; for (int i = 0; i <= q; i++) { u32 k = cnt[i]; if (!k) continue; u32 lo = i ? M[i - 1] : 0, hi = i < q ? M[i] : END; do { u32 x = xs[n & 3]; FILL(); SYM(x, o + INGAP + width(hi - lo), t); xs[n & 3] = x; lo += posVal(t, &acc, &used); P[n++] = lo; } while (--k); }
+}
+IN u32 comp2(u32 v) { v &= 0x55555555; v = (v ^ v >> 1) & 0x33333333; v = (v ^ v >> 2) & 0x0f0f0f0f; v = (v ^ v >> 4) & 0x00ff00ff; return (v ^ v >> 8) & 0xffff; }
+IN u32 comp3(u32 v) { v &= 0x09249249; v = (v ^ v >> 2) & 0x030c30c3; v = (v ^ v >> 4) & 0x0300f00f; v = (v ^ v >> 8) & 0xff0000ff; return (v ^ v >> 16) & 0x3ff; }
+// block B: adds points at..at+m to pt and writes them for the GPU. ax: the axis of h; pos 10:10:10, rgba 8:8:8:8
+// When the points of a segment only depend on earlier segments, all predictions come first, in any order. They wait in pt (h: height and its
+// context, _: colour contexts, c: colour), then the entropy decoder runs alone
+#ifndef FUSE
+#define FUSE 1
+#endif
+// planar nodes with COLH 0: height and colour weigh the neighbours alike (weight(d) is 1 for every d >= 32768, so the cap of near3 changes
+// nothing), so one set of divisions gives all four means. Same results as predH and predC
+IN void wait_(Pt *p, const Near *r, int a, int b, int h, const int cub) { int c = HGT0, v = 0, bc; Col o;
+  if (FUSE && !cub && !COLH && r->n) { u32 w = 0; int lo = 1 << 20, hi = 0; v128_t s = wasm_i32x4_const_splat(0), cl = wasm_i32x4_const_splat(255), ch = s;
+    for (int k = 0; k < r->n; k++) { const Pt *q = r->p[k]; u32 g = weight(r->d[k]); int y = q->h; w += g; lo = min(lo, y); hi = max(hi, y); v128_t u = wasm_u32x4_extend_low_u16x8(wasm_u16x8_extend_low_u8x16(wasm_i32x4_splat((int)(q->c ^ 0x808000u)))); u = wasm_v128_and(u, wasm_i32x4_const(255, 255, 255, 0)); cl = wasm_i32x4_min(cl, u); ch = wasm_i32x4_max(ch, u); u = wasm_i32x4_replace_lane(u, 3, y); s = wasm_i32x4_add(s, wasm_i32x4_mul(u, wasm_i32x4_splat((int)g))); }
+    v128_t num = wasm_i32x4_add(wasm_i32x4_shl(s, 1), wasm_i32x4_splat((int)w)), den = wasm_f64x2_splat((double)(2 * w)), i0 = wasm_i32x4_trunc_sat_f64x2_zero(wasm_f64x2_div(wasm_f64x2_convert_low_i32x4(num), den)), i1 = wasm_i32x4_trunc_sat_f64x2_zero(wasm_f64x2_div(wasm_f64x2_convert_low_i32x4(wasm_i32x4_shuffle(num, num, 2, 3, 2, 3)), den)), df = wasm_i32x4_min(wasm_i32x4_sub(ch, cl), wasm_i32x4_const_splat(127));
+    const u32 d0 = r->d[0]; v = wasm_i32x4_extract_lane(i1, 1); c = HGT + spreadClass(hi - lo) * 3 + (d0 < 20 ? 0 : d0 < 167 ? 1 : 2); o.p[0] = wasm_i32x4_extract_lane(i0, 0); o.p[1] = wasm_i32x4_extract_lane(i0, 1) ^ 128; o.p[2] = wasm_i32x4_extract_lane(i1, 0) ^ 128; o.x[0] = MAG[wasm_i32x4_extract_lane(df, 0)]; o.x[1] = MAG[wasm_i32x4_extract_lane(df, 1)]; o.x[2] = MAG[wasm_i32x4_extract_lane(df, 2)]; bc = d0 < 8 ? 0 : d0 < 30 ? 1 : d0 < 120 ? 2 : 3; }
+  else { if (!cub) v = predH(r, &c); o = predC(r, a, b, h, cub); bc = o.base < 0 ? 4 : (o.base - COL) / 21; }
+  if (!cub) p->h = (short)(v | (c - HGT) << 10); p->_ = (short)(bc | o.x[0] << 3 | o.x[1] << 6 | o.x[2] << 9); p->c = o.p[0] | o.p[1] << 8 | o.p[2] << 16; }
+IN void decB_(const int cub, int at, int m, const u8 *in, const u32 *T, const u32 *P, Pt *pt, int *hd, Pt *cp, int *ci) { OPEN(in) grid(pt, at, hd, cp, ci);
+  if (!OWN && (!COLH || cub) && at) {
+    for (int i = at; i < at + m; i++) { u32 k = P[i - at]; int a, b, h; if (cub) { a = comp3(k); b = comp3(k >> 1); h = comp3(k >> 2); } else { a = comp2(k); b = comp2(k >> 1); h = 0; } Near r = near3(pt, i, a, b, h, at, cub, NN); pt[i].a = a; pt[i].b = b; pt[i].h = h; wait_(&pt[i], &r, a, b, h, cub); }
+    for (int i = at; i < at + m; i++) { const u32 q = (u16)pt[i].h, w2 = (u16)pt[i]._, pc = pt[i].c, bc = w2 & 7; const int z = bc == 4, base = COL + 21 * (int)bc, m0 = w2 >> 3 & 7, m1 = w2 >> 6 & 7, m2 = w2 >> 9 & 7; int h = pt[i].h, g; u32 e, c; FILL();
+      if (cub) { SYM(x0, HGT0, t); } else { SYM(x0, HGT + (q >> 10), t); h = ((int)(q & 1023) + zag(numVal(t, &acc, &used))) & 1023; }
+      SYM(x1, z ? COL0 : base + m0, t); e = zag(numVal(t, &acc, &used)); c = ((pc & 255) + e) & 255; g = MAG[(u8)e]; g = g > 1 ? g : m0 > 0 ? m0 - 1 : 0;
+      SYM(x2, z ? COL0 + 1 : base + 7 + max(g, m1), t); c |= (((pc >> 8 & 255) + zag(numVal(t, &acc, &used))) & 255) << 8; SYM(x3, z ? COL0 + 2 : base + 14 + max(g, m2), t); c |= (((pc >> 16) + zag(numVal(t, &acc, &used))) & 255) << 16;
+      pt[i].h = h; pt[i]._ = 0; pt[i].c = c; }
+    return; }
+  for (int j = 0; j < m; j++) { u32 k = P[j]; int a, b, h; if (cub) { a = comp3(k); b = comp3(k >> 1); h = comp3(k >> 2); } else { a = comp2(k); b = comp2(k >> 1); h = 0; } int i = at + j; Near r = near3(pt, i, a, b, h, at, cub, NN); FILL();
+    if (cub) { SYM(x0, HGT0, t); } else { int c, v = predH(&r, &c); SYM(x0, c, t); h = (v + zag(numVal(t, &acc, &used))) & 1023; }
+    Col o = predC(&r, a, b, h, cub); int z = o.base < 0; u32 e, c; int g; SYM(x1, z ? COL0 : o.base + o.x[0], t); e = zag(numVal(t, &acc, &used)); c = (o.p[0] + e) & 255; g = MAG[(u8)e]; g = g > 1 ? g : o.x[0] > 0 ? o.x[0] - 1 : 0;
+    SYM(x2, z ? COL0 + 1 : o.base + 7 + max(g, o.x[1]), t); c |= ((o.p[1] + zag(numVal(t, &acc, &used))) & 255) << 8; SYM(x3, z ? COL0 + 2 : o.base + 14 + max(g, o.x[2]), t); c |= ((o.p[2] + zag(numVal(t, &acc, &used))) & 255) << 16;
+    pt[i].a = a; pt[i].b = b; pt[i].h = h; pt[i]._ = 0; pt[i].c = c; } }
+void EX(decB)(int cub, int ax, int at, int m, const u8 *in, const u32 *T, const u32 *P, Pt *pt, int *hd, Pt *cp, int *ci, u32 *pos, u32 *rgba) { if (cub) decB_(1, at, m, in, T, P, pt, hd, cp, ci); else decB_(0, at, m, in, T, P, pt, hd, cp, ci);
+  const int sa = ax == 0 ? 10 : 0, sb = ax == 2 ? 10 : 20, sh = 10 * ax; for (int j = 0; j < m; j++) { const Pt *p = &pt[at + j]; u32 c = p->c, g = c & 255; pos[j] = (u32)p->a << sa | (u32)p->b << sb | (u32)p->h << sh; rgba[j] = ((g + (c >> 8)) & 255) | g << 8 | ((g + (c >> 16)) & 255) << 16 | 0xff000000u; } }
+// fills pt from positions that are already decoded, for the attribute decoders
+void EX(fillPt)(int n, int ax, const u32 *pos, Pt *pt) { const int sa = ax == 0 ? 10 : 0, sb = ax == 2 ? 10 : 20, sh = 10 * ax; for (int j = 0; j < n; j++) { pt[j].a = pos[j] >> sa & 1023; pt[j].b = pos[j] >> sb & 1023; pt[j].h = pos[j] >> sh & 1023; pt[j]._ = 0; pt[j].c = 0; } }
+
+// ---- intensity and class, in stored order, from the same three neighbours
+IN int predI(const u16 *I, const Near *r, const Pt *p, int *ctx) { if (!r->n) { *ctx = INTY + 29; return 0; } u64 s = 0, w = 0; u32 dm = ~0u; int lo = 65536, hi = 0; for (int k = 0; k < r->n; k++) { const Pt *q = r->p[k]; int x = q->a - p->a, y = q->b - p->b, z = q->h - p->h; u32 d = x * x + y * y + z * z, g = weight(d); dm = d < dm ? d : dm; int v = I[r->i[k]]; s += (u64)g * v; w += g; lo = min(lo, v); hi = max(hi, v); } *ctx = INTY + min(width(hi - lo), 8) * 3 + (dm < 20 ? 0 : dm < 167 ? 1 : 2); return (int)((2 * s + w) / (2 * w)); }
+IN int predK(const u8 *C, const Near *r, int *ctx) { if (!r->n) { *ctx = CLS; return 1; } int a = C[r->i[0]], b = r->n > 1 ? C[r->i[1]] : a, c = r->n > 2 ? C[r->i[2]] : b, v = b == c ? b : a, same = (a == v) + (b == v) + (c == v); *ctx = CLS + same + (v == 2 ? 4 : 0); return v; }
+int EX(tokStyle)(int cub, int nseg, const int *cnt, const Pt *pt, const u16 *I, const u8 *C, int *hd, Pt *cp, int *ci, u16 *tok, u8 *raw, int *count) { openRaw(raw); const u16 *t0 = tok; int at = 0;
+  for (int s = 0; s < nseg; s++) { grid(pt, at, hd, cp, ci); for (int b0 = at, e = at + cnt[s]; at < e; at++) { Near r = near3(pt, at, pt[at].a, pt[at].b, pt[at].h, b0, cub, NNS); int c; if (I) { int v = predI(I, &r, &pt[at], &c); *tok++ = numTok(zig((short)(I[at] - v)) & 0xffff, c); } if (C) { int v = predK(C, &r, &c); if (C[at] == v) *tok++ = (u16)(c << 6); else if (C[at] < 62) *tok++ = (u16)(c << 6 | (2 + C[at])); else { *tok++ = (u16)(c << 6 | 1); put(C[at], 8); } } } }
+  while ((tok - t0) & 3) *tok++ = CLS << 6; *count = (int)(tok - t0); return closeRaw(raw); }
+#define NEXT(ctx) { u32 x_ = xs[ti & 3]; FILL(); SYM(x_, ctx, t); xs[ti++ & 3] = x_; }
+void EX(decStyle)(int cub, int nseg, const int *cnt, const u8 *in, const u32 *T, const Pt *pt, u16 *I, u8 *C, int *hd, Pt *cp, int *ci) { OPEN(in) u32 xs[4] = {x0, x1, x2, x3}; int ti = 0, at = 0;
+  for (int s = 0; s < nseg; s++) { grid(pt, at, hd, cp, ci); for (int b0 = at, e = at + cnt[s]; at < e; at++) { Near r = near3(pt, at, pt[at].a, pt[at].b, pt[at].h, b0, cub, NNS); int c; if (I) { int v = predI(I, &r, &pt[at], &c); NEXT(c) I[at] = (u16)(v + zag(numVal(t, &acc, &used))); } if (C) { int v = predK(C, &r, &c); NEXT(c) if (!t) C[at] = v; else if (t > 1) C[at] = t - 2; else { FILL(); C[at] = (u8)acc; used += 8; } } } } }
+
+// ---- time order. The next point in time is named by its rank: how many unused points lie closer to the place where the scan is expected to be.
+// Times are steps of a clock (unit, found by the converter; 0 = steps of the last bit) and a multiple of the pulse period plus a small rest
+static int *HD, *NX, *PV; static void gridAll(int n, const Pt *pt, int *hd, int *nx, int *pv) { HD = hd; NX = nx; PV = pv; GS = 3; while (GS < 9 && (1 << 2 * (10 - GS)) * 2 > n) GS++; int c = 1 << 2 * (10 - GS); for (int i = 0; i < c; i++) hd[i] = -1; for (int i = 0; i < n; i++) { int q = (pt[i].b >> GS << (10 - GS)) + (pt[i].a >> GS); nx[i] = hd[q]; pv[i] = -1 - q; if (hd[q] >= 0) pv[hd[q]] = i; hd[q] = i; } }
+IN void take(int i) { int p = PV[i], n = NX[i]; if (p < 0) HD[-1 - p] = n; else NX[p] = n; if (n >= 0) PV[n] = p; }
+#define REACH 12
+#define DIST(j) ((u64)((pt[j].a - a) * (pt[j].a - a) + (pt[j].b - b) * (pt[j].b - b)) << 32 | (u32)(j))
+static int rankOf(const Pt *pt, int a, int b, int i) { u64 me = DIST(i); u32 d = me >> 32, lim = (u32)(REACH - 1) << GS; if (d >= lim * lim) return -1; int S = 10 - GS, W = 1 << S, q = 0; while ((u32)(q * q) <= d) q++; int r = 0; for (int y = max(b - q, 0) >> GS; y <= min(b + q, 1023) >> GS; y++) for (int x = max(a - q, 0) >> GS; x <= min(a + q, 1023) >> GS; x++) for (int j = HD[(y << S) + x]; j >= 0; j = NX[j]) r += DIST(j) < me; return r < 512 ? r : -1; }
+static int byRank(const Pt *pt, int a, int b, int r, u64 *cand) { int S = 10 - GS, W = 1 << S, ca = a >> GS, cb = b >> GS, n = 0, seen = 0; for (int R = 0; R <= REACH; R++) {
+    for (int y = max(cb - R, 0); y <= min(cb + R, W - 1); y++) { int step = y == cb - R || y == cb + R || !R ? 1 : 2 * R; for (int x = ca - R; x <= ca + R; x += step) if (x >= 0 && x < W) for (int j = HD[(y << S) + x]; j >= 0; j = NX[j]) { u64 v = DIST(j); int k = n < r + 1 ? n++ : v < cand[r] ? r : -1; if (k >= 0) { while (k && cand[k - 1] > v) { cand[k] = cand[k - 1]; k--; } cand[k] = v; } } }
+    // everything closer than the edge of the square looked at so far is known
+    int e = min(min(a - ((ca - R) << GS), b - ((cb - R) << GS)), min(((ca + R + 1) << GS) - a, ((cb + R + 1) << GS) - b)); if (n > r && (u32)(cand[r] >> 32) < (u32)(e * e)) break; } return (int)(u32)cand[r]; }
+IN i64 bitsOf(double v) { i64 b; __builtin_memcpy(&b, &v, 8); return b; } IN double ofBits(i64 b) { double v; __builtin_memcpy(&v, &b, 8); return v; }
+IN i64 roundd(double v) { return (i64)__builtin_floor(v + .5); }
+IN int farClass(double dist, double per) { double m = per > 0 ? dist / per : 0; return per <= 0 ? 0 : 1 + (m < 1 ? 0 : m < 2 ? 1 : m < 3 ? 2 : m < 5 ? 3 : m < 8 ? 4 : m < 14 ? 5 : m < 30 ? 6 : m < 80 ? 7 : 8); }
+static void wide(u64 z, int ctx, u16 **tok) { if (z < 1u << 30) *(*tok)++ = posTok((u32)z, ctx); else { int w = width64(z); *(*tok)++ = (u16)(ctx << 6 | 63); put(w, 7); put64(z, w); } }
+IN u64 zig64(i64 s) { return (u64)s << 1 ^ (u64)(s >> 63); } IN i64 zag64(u64 z) { return (i64)(z >> 1) ^ -(i64)(z & 1); }
+// ord: stored index of every point in time order; time: null if there is none
+int EX(tokPath)(int n, const Pt *pt, const int *ord, const double *time, double unit, double period, int *hd, int *nx, int *pv, u16 *tok, u8 *raw, int *count) { openRaw(raw); const u16 *t0 = tok; gridAll(n, pt, hd, nx, pv); int a = 512, b = 512, pa = 0, pb = 0, c = 17, same = 0, ib = width(n - 1); double per = 0;
+  for (int j = 0; j < n; j++) { int i = ord[j], r = j ? rankOf(pt, a, b, i) : -1; if (r < 0) { *tok++ = (u16)((RANK + c) << 6 | 63); put(i, ib); } else *tok++ = numTok(r, RANK + c); take(i); int x = pt[i].a, y = pt[i].b;
+    if (time) { if (!j) put64(bitsOf(time[0]), 64); else { double t1 = time[j], tp = time[j - 1]; int s = t1 == tp && bitsOf(t1) == bitsOf(tp); *tok++ = (u16)((SAME + same) << 6 | s); same = s; if (!s) { i64 k = unit > 0 ? roundd((t1 - tp) / unit) : bitsOf(t1) - bitsOf(tp); double dist = __builtin_sqrt((double)((x - pa) * (x - pa) + (y - pb) * (y - pb))); i64 m = period > 0 && k > 0 ? roundd((double)k / period) : 0; if (m < 1 && period > 0 && k > 0) m = 1;
+          if (!(period > 0)) { wide(zig64(k), MULT, &tok); m = 0; } else if (m < 1 || m >= 1 << 28) { u64 z = zig64(k); int w = width64(z); *tok++ = (u16)((MULT + farClass(dist, per)) << 6 | 63); put(w, 7); put64(z, w); m = 0; } else { *tok++ = posTok((u32)(m - 1), MULT + farClass(dist, per)); wide(zig64(k - roundd((double)m * period)), REST + (m < 2 ? 0 : m < 4 ? 1 : m < 10 ? 2 : 3), &tok); if (r >= 0) per = per > 0 ? per * .9 + .1 * dist / (double)m : dist / (double)m; }
+          if (unit > 0) wide(zig64(bitsOf(t1) - bitsOf(tp + (double)k * unit)), FINE_ + (m < 1 ? 0 : m < 4 ? 1 : m < 20 ? 2 : 3), &tok); } } }
+    if (r < 0) { a = x; b = y; c = 17; } else { a = min(max(2 * x - pa, 0), 1023); b = min(max(2 * y - pb, 0), 1023); c = min(r, 16); } pa = x; pb = y; }
+  while ((tok - t0) & 3) *tok++ = SAME << 6; *count = (int)(tok - t0); return closeRaw(raw); }
+#define RAW64(v) { FILL(); v = acc & 0xffffffff; used += 32; FILL(); v |= (acc & 0xffffffff) << 32; used += 32; }
+#define LONG(v) { FILL(); int w_ = acc & 127; used += 7; FILL(); v = 0; if (w_ > 32) { v = acc & 0xffffffff; used += 32; FILL(); v |= (acc & ((1ull << (w_ - 32)) - 1)) << 32; used += w_ - 32; } else { v = acc & ((1ull << w_) - 1); used += w_; } }
+#define WIDE(ctx, v) { NEXT(ctx) if (t == 63) LONG(v) else v = posVal(t, &acc, &used); }
+void EX(decPath)(int n, const Pt *pt, const u8 *in, const u32 *T, int timed, double unit, double period, int *hd, int *nx, int *pv, u64 *cand, int *ord, double *time) { OPEN(in) u32 xs[4] = {x0, x1, x2, x3}; int ti = 0; gridAll(n, pt, hd, nx, pv); int a = 512, b = 512, pa = 0, pb = 0, c = 17, same = 0, ib = width(n - 1); double per = 0;
+  for (int j = 0; j < n; j++) { NEXT(RANK + c) int i, r = -1; if (t == 63) { FILL(); i = (int)(acc & ((1ull << ib) - 1)); used += ib; } else { r = numVal(t, &acc, &used); i = byRank(pt, a, b, r, cand); } if (i < 0 || i >= n) return; ord[j] = i; take(i); int x = pt[i].a, y = pt[i].b;
+    if (timed) { if (!j) { u64 v; RAW64(v) time[0] = ofBits((i64)v); } else { double tp = time[j - 1]; NEXT(SAME + same) same = t; if (same) time[j] = tp; else { double dist = __builtin_sqrt((double)((x - pa) * (x - pa) + (y - pb) * (y - pb))); u64 v; i64 m, k; if (!(period > 0)) { WIDE(MULT, v) k = zag64(v); m = 0; } else { NEXT(MULT + farClass(dist, per)) if (t == 63) { LONG(v) k = zag64(v); m = 0; } else { m = 1 + (i64)posVal(t, &acc, &used); WIDE(REST + (m < 2 ? 0 : m < 4 ? 1 : m < 10 ? 2 : 3), v) k = roundd((double)m * period) + zag64(v); if (r >= 0) per = per > 0 ? per * .9 + .1 * dist / (double)m : dist / (double)m; } }
+          if (unit > 0) { WIDE(FINE_ + (m < 1 ? 0 : m < 4 ? 1 : m < 20 ? 2 : 3), v) time[j] = ofBits(bitsOf(tp + (double)k * unit) + zag64(v)); } else time[j] = ofBits(bitsOf(tp) + k); } } }
+    if (r < 0) { a = x; b = y; c = 17; } else { a = min(max(2 * x - pa, 0), 1023); b = min(max(2 * y - pb, 0), 1023); c = min(r, 16); } pa = x; pb = y; } }
+// ---- thinning: point i gets the first step k at which it keeps a distance of r0 * 2^(-k/per) to every point chosen before.
+// I: n * (x, y, z). st: result. Scratch: D n floats, L n, nx n, hd 4^hs, id n, P 3n (all 32 bit). Points left at the end get the last step.
+// neighbouring cells sit close together in the table, so a look around a point stays in the cache
+#define CELL(a, b, c) ((((u32)(a) + (u32)(c) * 40503u) & hm) | (((u32)(b) + (u32)(c) * 30011u) & hm) << hs)
+int EX(thin)(int n, const int *I, int *P, u32 *id, u8 *st, float *D, u32 *L, int *nx, int *hd, int hs, u32 *tile, int tb, int J, double r0, double f, double rmin, int kmax) {
+  // visiting order: random inside small tiles, tile after tile, so that neighbours are close in memory
+  u32 bits = 1; while (bits < 31 && (1u << bits) < (u32)n) bits++; u32 mask = (1u << bits) - 1; for (u32 i = 0; i <= 1u << tb; i++) tile[i] = 0;
+#define TILE(i) ((((u32)I[3 * (i)] >> J) + ((u32)I[3 * (i) + 1] >> J) * 40503u) & ((1u << tb) - 1))
+  for (int i = 0; i < n; i++) tile[TILE(i) + 1]++; for (u32 i = 0; i < 1u << tb; i++) tile[i + 1] += tile[i];
+  for (u32 q = 0; q <= mask; q++) { u32 x = q * 0x2c1b3c6du & mask; x ^= x >> (bits / 2 + 1); x = x * 0x297a2d39u & mask; x ^= x >> (bits / 2 + 1); if (x < (u32)n) id[tile[TILE(x)]++] = x; }
+  for (int j = 0; j < n; j++) { const int *p = I + 3 * id[j]; P[3 * j] = p[0]; P[3 * j + 1] = p[1]; P[3 * j + 2] = p[2]; L[j] = j; } const u32 hm = (1u << hs) - 1;
+  int nl = n, na = 0, k = 0; double r = r0; for (int i = 0; i < n; i++) { D[i] = 1e30f; st[i] = 255; } // chosen points are kept at the end of L
+  for (; k < kmax && nl && r >= rmin; k++, r *= f) { double inv = 1 / r; float r2 = (float)(r * r); for (u32 i = 0; i < 1u << 2 * hs; i++) hd[i] = -1;
+    for (int j = n - na; j < n; j++) { u32 i = L[j], h = CELL((int)(P[3 * i] * inv), (int)(P[3 * i + 1] * inv), (int)(P[3 * i + 2] * inv)); nx[i] = hd[h]; hd[h] = i; }
+    int w = 0, end = nl; for (int j = 0; j < end; j++) { u32 i = L[j]; if (D[i] < r2) { L[w++] = i; continue; } int x = P[3 * i], y = P[3 * i + 1], z = P[3 * i + 2], a = (int)(x * inv), b = (int)(y * inv), c = (int)(z * inv); float best = 1e30f;
+      for (int g = hd[CELL(a, b, c)]; g >= 0; g = nx[g]) { float dx = x - P[3 * g], dy = y - P[3 * g + 1], dz = z - P[3 * g + 2], d = dx * dx + dy * dy + dz * dz; if (d < best) best = d; }
+      if (best >= r2) for (int q = 0; q < 27 && best >= r2; q++) { if (q == 13) continue; for (int g = hd[CELL(a + q % 3 - 1, b + q / 3 % 3 - 1, c + q / 9 - 1)]; g >= 0; g = nx[g]) { float dx = x - P[3 * g], dy = y - P[3 * g + 1], dz = z - P[3 * g + 2], d = dx * dx + dy * dy + dz * dz; if (d < best) best = d; } }
+      if (best < r2) { D[i] = best; L[w++] = i; } else { st[i] = (u8)k; u32 h = CELL(a, b, c); nx[i] = hd[h]; hd[h] = i; na++; } }
+    for (int i = n - 1, e = n - 1; e >= n - na; i--) if (st[i] != 255) L[e--] = i; nl = w; }
+  for (int i = 0; i < n; i++) { L[i] = st[i] == 255 ? k : st[i]; } for (int i = 0; i < n; i++) st[id[i]] = (u8)L[i]; return k + 1;
+}

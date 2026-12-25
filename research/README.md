@@ -22,3 +22,9 @@
 | `codec_grid.c`、`codec_v2.c`、`codec_v3.c` | 近い点の探し方の途中の版。展開を速くする過程 |
 | `prof.mjs`、`speed.mjs`、`col.mjs`、`tick.mjs` | 展開の内訳、版0.5との速度比較、列ごとの大きさ、時計の刻みの検出 |
 | `upd6.py`、`fill6.py`、`shots.py` | サイトを版0.6へ移したスクリプト、画像の撮影 |
+| **v0.7** | |
+| `codec_knobs.c` | 近い点の手がかりをコンパイル時に切り替えられる復号器（同じ段の点を見るか、点の数、探し方、色の距離）。表の変種はすべてこれから作った |
+| `variant.ps1`、`all.ps1`、`wasm.ps1` | 変種ごとにビルドし、デモを変換し、照合と往復試験をする（Windows、PowerShell） |
+| `multi.mjs`、`bench.mjs`、`bench-all.ps1` | 複数の変種を1つのプロセスで交互に測る展開の計測。`bench/decode.mjs` より揺れが小さい |
+| `segstats.mjs`、`demo-check.mjs` | 最初の段にある点の割合、任意のSRPとデモのCOPCの照合 |
+| `flaky.py`、`stress.py` | 往復試験の小さいファイルの変換を何度も（`stress.py` は同時に複数）繰り返す。変換のプロセスがたまに落ちる件の調査。引数で版0.6の `lib/` の写しも指定できる |
