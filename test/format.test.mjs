@@ -1,0 +1,51 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+// format.js はブラウザとWorkerで使う普通のスクリプトなので、self を用意して読み込む
+globalThis.self = globalThis;
+(0, eval)(await readFile(new URL('../format/format.js', import.meta.url), 'utf8'));
+const { SRP } = globalThis;
+
+test('CRC32は標準の検査値と一致する', () => {
+  assert.equal(SRP.crc32(new TextEncoder().encode('123456789')), 0xcbf43926);
+});
+
+test('列の符号化は、幅と方法の全組み合わせで元に戻る', () => {
+  const n = 257;
+  for (const w of [1, 2, 4, 8]) {
+    const col = Uint8Array.from({ length: n * w }, (_, i) => (i * 73 + (i >> 3) * 151) & 255);
+    const group = SRP.grouping(Array.from({ length: n }, (_, i) => i * 7 % 5));
+    for (const method of [0, 1, 2, 3]) assert.deepEqual(SRP.decodeColumn(SRP.encodeColumn(col, n, w, method, group), n, w, method, group), col, `幅${w} 方法${method}`);
+  }
+});
+
+test('精密座標は 3*lb ビットずつ、下位ビットから詰めて並ぶ', () => {
+  for (const lb of [1, 5, 13]) {
+    const v = Array.from({ length: 30 }, (_, i) => (i * 2654435761 >>> 0) % 2 ** lb);
+    let bits = 0n;
+    v.forEach((x, i) => { bits |= BigInt(x) << BigInt(i * lb); });
+    const b = Uint8Array.from({ length: SRP.fineLen(10, lb) }, (_, i) => Number(bits >> BigInt(8 * i) & 255n));
+    assert.deepEqual([...SRP.decodeFine(b, 10, lb)], v, `lb=${lb}`);
+  }
+});
+
+test('ヘッダーの位置は仕様書どおり', () => {
+  const b = new Uint8Array(256), v = new DataView(b.buffer);
+  b.set([0x53, 0x52, 0x50, 0x1a, 0, 6, 2]); v.setBigUint64(8, 1000n, true); v.setBigUint64(16, 3n, true);
+  v.setFloat64(24, 0.01, true); v.setInt32(72, -5, true); b.set([17, 7, 10, 4], 84); v.setBigUint64(88, 256n, true); v.setBigUint64(104, 4096n, true);
+  v.setBigUint64(112, 5000n, true); v.setBigUint64(152, 9000n, true); v.setFloat64(192, 300, true); v.setBigUint64(216, 9000n, true);
+  const h = SRP.readHeader(b);
+  assert.deepEqual([h.points, h.nodes, h.scale[0], h.root[0], h.rootLog2, h.gridLog2, h.hiBits, h.levels, h.dirOff, h.firstRead, h.regions.core, h.fileLen, h.step0, h.next], [1000, 3, 0.01, -5, 17, 7, 10, 4, 256, 4096, 5000, 9000, 300, 9000]);
+});
+
+test('SRPでないファイルと、対応していない版は読まない', () => {
+  assert.throws(() => SRP.readHeader(new Uint8Array(256)), /not an SRP file/);
+  const b = new Uint8Array(256); b.set([0x53, 0x52, 0x50, 0x1a, 0, 5]);
+  assert.throws(() => SRP.readHeader(b), /not supported/);
+});
+
+test('WebAssemblyの復号器を初期化できる', async () => {
+  const K = await SRP.createCodec(await readFile(new URL('../format/srp-codec.bin', import.meta.url)));
+  assert.equal(typeof K.decode, 'function');
+});

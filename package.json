@@ -1,0 +1,11 @@
+{
+  "name": "srp-pointcloud",
+  "version": "0.6.0",
+  "private": true,
+  "description": "ビューワー向け点群形式 SRP（版0.6 草案）",
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": { "node": ">=20" }
+}
