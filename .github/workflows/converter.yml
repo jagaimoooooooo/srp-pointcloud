@@ -91,7 +91,7 @@ jobs:
       - run: |
           npm ci --omit=dev --ignore-scripts
           pip install numpy lazrs
-          if [ -f "$NAME.zip" ]; then unzip -q "$NAME.zip"; else tar xzf "$NAME.tar.gz"; fi
+          if [ -f "$NAME.zip" ]; then python -m zipfile -e "$NAME.zip" .; else tar xzf "$NAME.tar.gz"; fi
           ls -l "$NAME"
       - name: どのOSでも同じ中身のファイルになるか
         run: python test/same_output.py "$NAME/srp-convert"*
