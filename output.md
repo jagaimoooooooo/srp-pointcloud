@@ -70,6 +70,13 @@
 - 選択肢：(a) そのままpushする (b) 点群を履歴から除いてからpushし、点群はGitHub Releasesに置く (c) Git LFSに移す
 - **決定（2026-12-25）：(b)。** 点群を履歴から除き（`git filter-repo --strip-blobs-bigger-than 10M`）、Releasesのタグ `demo-data-v0.6` に置く。Pagesへは `.github/workflows/pages.yml` が取ってきて載せる。bundleの元の履歴は `Downloads\srp\srp-point-cloud.bundle` に残っている
 
+### 10. 変換ツールをRustに置き換える（2026-12-25）
+- **決定（2026-12-26）：Rust版に一本化する。** 大量の変換は直接実行、手軽な変換はwasmで動かす。1つのソースから両方を作れて、出力は同じ
+- 測った結果：4コアで、Node版の約3倍速く、最大メモリは3分の1以下（[条件と劣る点](lib/rust/README.md)）
+- ビューワーは今の小さな `codec.wasm` のまま。Cloudflare Workersでは、1ファイル丸ごとの変換はしない（メモリの上限が128 MB）
+- 移るまで：Node版は残す。その間に形式を変えるときは、両方を直す
+- 残り：wasmの複数コア、WindowsとMacでの確認と配布、`--dump`（デモデータ作り）、塊の表がないLAZ、追記（今は `convert.mjs` を呼ぶ）、検査と復元をどうするか
+
 ## 頼まれた方針から変えた点
 
 | 元の方針 | 変えた内容 | 理由 |
