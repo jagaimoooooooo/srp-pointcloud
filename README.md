@@ -32,13 +32,13 @@ npm run site                                                 # 公式サイト�
 
 ## 結果
 
-同じ点群、同じ八分木、同じ描画処理での比較です。GPUのない2コアのクラウド環境と模擬回線で、各1回測りました。
+静岡駅周辺の763万点（VIRTUAL SHIZUOKA）を、同じ八分木、同じ描画処理で比べました。GPUのないWindowsのPCと模擬回線で、3回の中央値です。
 
 | 細部までそろうまで | SRP | 3D Tiles（meshopt） | COPC |
 | --- | --- | --- | --- |
-| 5 Mbps、往復100 ms | **1.14秒**（8.3 MB） | 2.89秒（16.0 MB） | 4.02秒（19.6 MB） |
-| 100 Mbps、往復20 ms | **0.18秒**（9.3 MB） | 0.28秒（23.2 MB） | 0.40秒（32.4 MB） |
-| 1 Gbps、往復5 ms | **0.16秒**（9.3 MB） | 0.21秒（23.4 MB） | 0.28秒（32.9 MB） |
+| 5 Mbps、往復100 ms | **0.78秒**（6.5 MB） | 1.91秒（10.8 MB） | 2.82秒（13.9 MB） |
+| 100 Mbps、往復20 ms | **0.13秒**（8.4 MB） | 0.21秒（19.3 MB） | 0.27秒（30.4 MB） |
+| 1 Gbps、往復5 ms | **0.09秒**（8.5 MB） | 0.11秒（19.5 MB） | 0.19秒（32.9 MB） |
 
 ファイルの大きさはCOPCとほぼ同じです。4つのデータで、5%小さい場合から10%大きい場合までありました。
 
@@ -65,7 +65,7 @@ npm run site                                                 # 公式サイト�
 
 ```sh
 npm run setup                          # npm ci と、.venv に requirements-dev.txt（試験、計測、WebAssemblyのビルドに使う）
-gh release download demo-data-v0.7 --dir viewer   # デモの点群（約80 MB）
+gh release download shizuoka-data-v0.8 --dir viewer   # 静岡の点群（約330 MB、既定の表示と比較デモ）
 npm test                               # 全LAS形式の往復試験とデモデータの照合（Windowsでも動く）
 npm run test:viewer                    # ブラウザで3形式を表示（Chromeが必要）
 npm run bench                          # 模擬回線での計測
@@ -74,4 +74,4 @@ npm run build:codec && npm run build:site   # lib/core/ を変えた後
 
 ## ライセンス
 
-このリポジトリのコードのライセンスは未定です。同梱しているlaz-perf（Apache License 2.0）とmeshoptimizer（MIT License）の条文は `viewer/licenses/` にあります。デモの点群は、PDALの公開サンプルAutzen Stadiumから切り出したものです。公開する前に、サンプルデータの利用条件を確認してください。
+このリポジトリのコードのライセンスは未定です。同梱しているlaz-perf（Apache License 2.0）とmeshoptimizer（MIT License）の条文は `viewer/licenses/` にあります。デモの点群は、VIRTUAL SHIZUOKA 静岡県 3次元点群データ（静岡県、CC BY 4.0）の図郭08ND8704を変換したものです。出典は `viewer/shizuoka-08ND8704.json` にあります。

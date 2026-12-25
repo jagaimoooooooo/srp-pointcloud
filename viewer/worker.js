@@ -1,6 +1,6 @@
 // one decoder worker; every format gets the same number of them
 importScripts('laz-perf.js', 'meshopt.js', 'format.js');
-let laz = null, K = null, attr = false; const FT = 0.01; // integer unit in feet
+let laz = null, K = null, attr = false; const FT = 0.01; // COPC positions in hundredths of the integer step, as in the 3D Tiles of the demo; app.js turns them into metres
 const inflate = async b => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
 const kept = new Map(); let held = 0, gen = -1;
 const jobs = {
