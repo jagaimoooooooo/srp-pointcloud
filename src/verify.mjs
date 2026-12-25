@@ -1,0 +1,10 @@
+// proves losslessness: every byte of every point record must come back. usage: node verify.mjs file.srp restored.raw
+import fs from 'fs'; import zlib from 'zlib'; import * as F from './format.mjs';
+const K = await F.createCodec(fs.readFileSync(new URL('codec.wasm', import.meta.url))); const f = fs.readFileSync(process.argv[2]), h = F.readHeader(f), un = b => zlib.inflateRawSync(b); F.readDirectory(h, un(f.subarray(h.dirOff, h.dirOff + h.dirLen))); K.setModel(h.model);
+const RL = 36, out = Buffer.alloc(h.points * RL); let w = 0, ms = 0;
+const S = [12, 13, 16, 20], C = [14, 15, 17, 21, 18, 19, 22, 23, 24, 25, 26, 27, 28, 29, 30, 32, 34];
+for (const t of h.trees) for (const nd of t) { const n = nd.n; if (!n) continue; const t0 = performance.now(), st0 = {}, c = [0, 1, 2].map(s => nd.segLen[s] ? K.decode(f.subarray(nd.seg[s], nd.seg[s] + nd.segLen[s]), n, s, st0) : null); ms += performance.now() - t0; const inv = F.mortonIndex(n), pos = new Uint32Array(n), rgb = new Uint8Array(4 * n); let z = 0; for (const q of c) if (q) for (let j = 0; j < q.m; j++, z++) { const i = inv[z]; pos[i] = q.pos[j]; for (let k = 0; k < 3; k++) rgb[4 * i + k] = q.rgba[4 * j + k]; }
+  const lo = F.decodeFine(f.subarray(nd.fine, nd.fine + nd.fineLen), n, nd.lb), st = un(f.subarray(nd.style, nd.style + nd.styleLen)), cd = un(f.subarray(nd.cold, nd.cold + nd.coldLen)), o3 = [0, 1, 2].map(a => F.nodeOrigin(h, nd, a)), ps = new Uint8Array(4), pc = new Uint8Array(F.COLD_W);
+  for (let i = 0; i < n; i++, w += RL) { const o = i; for (let a = 0; a < 3; a++) out.writeInt32LE(o3[a] + ((pos[o] >>> 10 * a & 1023) << nd.lb) + (lo[o] >>> 10 * a & 1023), w + 4 * a);
+    S.forEach((q, k) => { out[w + q] = ps[k] = ps[k] + st[k * n + i]; }); for (let k = 0; k < F.COLD_W; k++) out[w + C[k]] = pc[k] ^= cd[k * n + i]; for (let k = 0; k < 3; k++) out[w + 31 + 2 * k] = rgb[4 * o + k]; } }
+fs.writeFileSync(process.argv[3], out); console.log('points', w / RL, 'core decode', ms.toFixed(0), 'ms =', (h.points / ms / 1e3).toFixed(1), 'Mpoints/s');

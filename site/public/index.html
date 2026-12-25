@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>点群フォーマット耐久比較</title>
+<meta name="claude:search" content="COPC、3D Tiles、試作形式SRPの3つで同じ航空レーザー点群を同時に表示し、通信量・展開時間・メモリ・フレームレートを比べる負荷テスト。視点の距離、区画数、点数の上限、模擬回線を変えられ、3形式を順番に計測して棒グラフで比べられる。暗い緑の地に3つの3Dビューが並ぶ、点群ビューアーのベンチマーク。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#00352e;--deep:#001f1b;--ink:#f1f8ec;--soft:#a9c9bd;--line:#1d5a4f;--key:#e6f5c8;--hot:#ff6f59;--copc:#ffb84d;--tiles:#7cc7ff;--srp:#c9f26b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+h1,h2,.num{font-family:"Inter Tight","Noto Sans JP",sans-serif}
+.w{max-width:1240px;margin:auto;padding-inline:max(3vw,16px)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{padding-block:20px 12px}h1{font-size:clamp(26px,4.2vw,42px);line-height:1.1;margin:0 0 6px}header p{margin:0;color:var(--soft);max-width:70ch}
+#stage{position:relative;background:var(--deep)}#cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+#views{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));height:clamp(420px,66vh,720px);pointer-events:none}
+.v{position:relative;border-left:1px solid var(--line);padding:10px 12px;display:flex;flex-direction:column;justify-content:space-between}.v:first-child{border-left:0}
+.v b{font:700 18px/1.2 "Inter Tight","Noto Sans JP",sans-serif}.v small{display:block;color:var(--soft);font-size:13px;line-height:1.35}
+.v .tag{background:rgb(0 31 27/.72);padding:4px 8px;margin:-4px -8px;align-self:start;border-radius:4px}
+.bot{background:rgb(0 31 27/.8);margin:0 -12px -10px;padding:8px 12px}.fps{font-size:14px;line-height:1.4}.bot canvas{width:100%;height:18px;display:block;background:#0b3a32;border-radius:3px;margin-top:5px}.ends{display:flex;justify-content:space-between;font-size:13px;color:var(--soft);line-height:1.4}.st{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:0 10px;font-size:13px;color:var(--soft);line-height:1.5}.st b{color:var(--ink);font:600 15px "Inter Tight",sans-serif}
+#load{position:absolute;inset:0;display:grid;place-content:center;text-align:center;background:var(--deep);z-index:2;padding:20px}#load progress{width:min(420px,80vw);accent-color:var(--key)}
+@media(max-width:560px){#views{grid-template-columns:none;grid-template-rows:repeat(3,1fr);height:max(150vh,1000px)}.v{border-left:0;border-top:1px solid var(--line)}}
+</style>
+<header class="w"><h1>点群フォーマット耐久比較</h1><p>同じ点群・同じ描画処理で、読み込む形式だけを変えています。近づくと細かい点を読み足し、離れると捨てます。</p></header>
+<div id="stage"><canvas id="cv"></canvas><div id="views">
+<div class="v" id="v-copc"><div class="tag"><b style="color:var(--copc)">COPC</b><small>1ファイル・LAZ圧縮</small></div><div class="bot"><div class="fps num"></div><canvas id="c-copc" height="18" role="img" aria-label="ファイルのうち、いまメモリにある位置"></canvas><div class="ends"><span>ファイルの先頭</span><span>末尾</span></div><div class="st" id="s-copc"></div></div></div>
+<div class="v" id="v-tiles"><div class="tag"><b style="color:var(--tiles)">3D Tiles 1.1</b><small id="tiles-sub">184ファイル・無圧縮glb</small></div><div class="bot"><div class="fps num"></div><canvas id="c-tiles" height="18" role="img" aria-label="ファイルのうち、いまメモリにある位置"></canvas><div class="ends"><span>ファイルの先頭</span><span>末尾</span></div><div class="st" id="s-tiles"></div></div></div>
+<div class="v" id="v-srp"><div class="tag"><b style="color:var(--srp)">SRP（試作）</b><small>1ファイル・前から段階読み</small></div><div class="bot"><div class="fps num"></div><canvas id="c-srp" height="18" role="img" aria-label="ファイルのうち、いまメモリにある位置"></canvas><div class="ends"><span>ファイルの先頭</span><span>末尾</span></div><div class="st" id="s-srp"></div></div></div>
+</div><div id="load"><p id="load-t">点群を取得しています</p><progress id="load-p" max="1" value="0"></progress></div></div>
+<style>
+#ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px 16px;padding-block:14px}
+label{font-size:14px;color:var(--soft);display:block}select,button{font:inherit;color:var(--ink);background:var(--deep);border:1px solid var(--line);border-radius:6px;min-height:44px;width:100%;padding:6px 10px}
+button{cursor:pointer;font-weight:700}button.go{background:var(--key);color:#00352e;border-color:var(--key)}:focus-visible{outline:3px solid var(--key);outline-offset:2px}
+input[type=range]{width:100%;min-height:44px;accent-color:var(--key)}.wide{grid-column:1/-1}
+#dist{display:flex;gap:12px;align-items:center}#dist span{flex:none;font-size:14px;color:var(--soft)}
+</style>
+<section class="w" id="ctl">
+<div class="wide"><label for="zoom">視点の距離 <span id="dist-t" class="num"></span></label><div id="dist"><span>遠い</span><input type="range" id="zoom" min="0" max="1000" value="0"><span>近い</span></div></div>
+<div><label for="preset">負荷</label><select id="preset"><option value="light">軽い</option><option value="heavy">重い</option><option value="extreme">極限</option><option value="max">限界突破（GPUメモリ約2 GB）</option><option value="own">自分で設定</option></select></div>
+<div><label for="copies">区画数</label><select id="copies"><option value="1">1区画・219万点</option><option value="9">9区画・1,967万点</option><option value="25">25区画・5,464万点</option><option value="49">49区画・1.07億点</option><option value="100">100区画・2.19億点</option><option value="225">225区画・4.92億点</option></select></div>
+<div><label for="budget">点数の上限（各形式）</label><select id="budget"><option value="2">200万点</option><option value="5">500万点</option><option value="10">1,000万点</option><option value="20">2,000万点</option><option value="40">4,000万点</option><option value="80">8,000万点</option></select></div>
+<div><label for="tau">点の細かさ</label><select id="tau"><option value="1.5">1.5 px</option><option value="1">1 px</option><option value="0.5">0.5 px</option><option value="0.35">0.35 px</option></select></div>
+<div><label for="net">模擬回線</label><select id="net"><option value="20,50">20 Mbps・往復50 ms</option><option value="100,20" selected>100 Mbps・往復20 ms</option><option value="1000,5">1 Gbps・往復5 ms</option><option value="0,0">制限なし</option></select></div>
+<div><label for="tmode">3D Tilesの中身</label><select id="tmode"><option value="plain">無圧縮glb</option><option value="meshopt">meshopt圧縮glb</option></select></div>
+<div><label for="part">SRPの途中読み</label><select id="part"><option value="1">あり（1/4・1/2・全部）</option><option value="0">なし（塊ごと全部）</option></select></div>
+<div><label for="fly">自動飛行</label><button id="fly" type="button" aria-pressed="true">停止する</button></div>
+<div><label for="run">1形式ずつ計測</label><button id="run" class="go" type="button">計測を始める</button></div>
+</section>
+<style>
+#live{padding-block:10px 30px}#live h2{margin:0 0 8px;font-size:22px}.reg{display:grid;grid-template-columns:34fr 18fr 12fr 35fr;gap:2px}.reg div{background:var(--deep);padding:8px 10px;font-size:13px;line-height:1.4;color:var(--soft)}.reg b{display:block;color:var(--srp);font-size:15px}
+@media(max-width:700px){.reg{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#info{background:var(--deep);border-radius:6px;padding:12px 14px;font-size:15px;margin-top:12px}#info p{margin:0}
+</style>
+<section class="w" id="live"><h2>SRPのファイルの並び（左が先頭）</h2>
+<div class="reg"><div><b>表示用の点 34 %</b>粗い順。距離に応じて途中まで読む</div><div><b>精密座標 18 %</b>至近で読む。足すと元の値</div><div><b>強度・分類 12 %</b>必要なとき</div><div><b>GPS時刻など 35 %</b>クリックした塊だけ</div></div>
+<div id="info" aria-live="polite"><p>点をクリックすると、その点のGPS時刻・強度・分類を、ファイルの後方から読みます。</p></div></section>
+<style>
+#res{background:#fff;color:#0b1f1b;padding-block:32px 44px;--soft:#4d635c;--line:#cfdad5}#res h2{font-size:clamp(24px,3.4vw,34px);line-height:1.15;margin:0 0 6px}#res p{max-width:70ch}
+#bars{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:22px 32px;margin-top:18px}.m h3{margin:0 0 6px;font-size:16px}.m small{font-weight:400;color:var(--soft);font-size:13px}
+.r{display:grid;grid-template-columns:74px minmax(0,1fr) 92px;gap:8px;align-items:center;font-size:14px;margin:3px 0}.r i{display:block;height:16px;border-radius:2px;min-width:2px}.r b{text-align:right;font-family:"Inter Tight",sans-serif;font-size:15px}
+#res ul{padding-left:1.2em;max-width:72ch}#res li{margin:5px 0}
+</style>
+<section id="res"><div class="w"><h2 id="res-h">計測結果</h2><p id="res-p"></p><div id="bars"></div>
+<h2 style="margin-top:36px;font-size:24px">条件と読み方</h2><ul>
+<li>3形式とも、同じ218万点を同じ八分木で分けています。画面上の目標の点間隔も同じです。</li>
+<li>SRPは塊の途中（1/4、1/2）で止められるので、同じ目標に対して読む点と描く点が少なくなります。塊ごと全部読む設定に切り替えて比べられます。</li>
+<li>回線は模擬です。データは最初に全部取得し、帯域と往復時間に合わせて待たせています。展開とGPU転送は実際の処理です。</li>
+<li>隣り合う塊をまとめて読む工夫は、COPCとSRPの両方に入れています。3D Tilesは1タイル1リクエストです。同時に開く通信は、どの形式も16本までです。</li>
+<li>COPCの展開はlaz-perf（WebAssembly）で、全属性を展開します。SRPは位置と色だけを展開します。</li>
+<li>メモリは、GPUに置いた点と、SRPが続きを読むために残す作業用データの合計です。ブラウザ本体と、最初に取得したファイルの分は含めていません。</li>
+<li>Cesiumなど実製品の表示速度を測ったものではありません。</li>
+<li>大きな負荷にするため、同じ区画を並べています。各区画は別々に取得・展開しています。</li>
+<li>点群：PDALの公開サンプル Autzen Stadium（米国オレゴン州、航空レーザー）から約550 m四方を切り出し。</li></ul></div></section>
+<script src="format.js"></script><script src="app.js"></script>
+</body></html>
