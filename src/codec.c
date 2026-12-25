@@ -1,6 +1,7 @@
-// SRP v0.3 draft core codec: progressive Morton order + context-modelled rANS. Lossless. Build: see build.sh
-// Segment 0 = every 4th point (A), segment 1 = the points half-way between them (B), segment 2 = the rest (C).
-// B and C are predicted from the already decoded neighbours on both sides, so splitting costs almost nothing.
+// SRP v0.4 draft core codec: progressive Morton order + context-modelled rANS. Lossless. Build: see build.sh
+// A segment is (start, step, reach): points start, start+step, ... of the node in Morton order.
+// reach 0 = coded one after the other; reach r = predicted from the already decoded points r before and r after,
+// so cutting a node into progressive segments costs almost nothing.
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef unsigned long long u64; typedef signed char i8;
 #define PB 11
 #define TOT (1u << PB)
@@ -8,12 +9,10 @@ typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; 
 #define NCTX 104
 #define NSYM 64
 #define EX(name) __attribute__((export_name(#name))) name
-static const int START[3] = {0, 2, 1}, STEP[3] = {4, 4, 2}, REACH[3] = {0, 2, 1};
 static inline int width(u32 v) { return v ? 32 - __builtin_clz(v) : 0; }
 static u8 MAG[256]; static int ready;
 static void init(void) { if (ready) return; for (int v = 0; v < 256; v++) { int d = (i8)v; if (d < 0) d = -d; MAG[v] = d == 0 ? 0 : d < 3 ? 1 : d < 6 ? 2 : d < 12 ? 3 : d < 24 ? 4 : d < 48 ? 5 : 6; } ready = 1; }
 static inline int max(int a, int b) { return a > b ? a : b; }
-int EX(count)(int n, int seg) { int s = START[seg], t = STEP[seg]; return n > s ? (n - s + t - 1) / t : 0; }
 // neighbour prediction for one colour channel: mean of both sides, and how much they disagree
 static inline int pred(int a, int b, int chan, int *df) { if (chan) { a = (i8)a; b = (i8)b; } int d = a - b; *df = (d > 127 || d < -127) ? 6 : MAG[(u8)d]; return ((a + b) >> 1) & 255; }
 
@@ -22,12 +21,12 @@ static u64 bb; static int bn; static u8 *bp;
 static inline void put(u32 v, int k) { bb |= (u64)v << bn; bn += k; while (bn >= 8) { *bp++ = (u8)bb; bb >>= 8; bn -= 8; } }
 static inline u16 posTok(u32 dl, int ctx) { int w = width(dl), t = w * 2 + (w > 1 ? dl >> (w - 2) & 1 : 0); if (w > 2) put(dl & ((1u << (w - 2)) - 1), w - 2); return (u16)(ctx << 6 | t); }
 static inline u16 colTok(u8 e, int ctx) { int s = (i8)e; u32 z = ((u32)(s << 1) ^ (u32)(s >> 31)) & 255; if (z < 12) return (u16)(ctx << 6 | z); int k = width(z) - 1; put(z & ((1u << (k - 2)) - 1), k - 2); return (u16)(ctx << 6 | (12 + (k - 3) * 4 + (z >> (k - 2) & 3))); }
-int EX(model)(int n, int seg, const u32 *M, const u32 *C, u16 *tok, u8 *raw) {
-  init(); bb = 0; bn = 0; bp = raw; int st = STEP[seg], S = REACH[seg];
-  if (!seg) { u32 pm = 0, pc = 0; int w1 = 12, w2 = 12, c0 = 2, c1 = 2, c2 = 2;
+int EX(model)(int n, int start, int st, int S, const u32 *M, const u32 *C, u16 *tok, u8 *raw) {
+  init(); bb = 0; bn = 0; bp = raw;
+  if (!S) { u32 pm = 0, pc = 0; int w1 = 12, w2 = 12, c0 = 2, c1 = 2, c2 = 2;
     for (int i = 0; i < n; i += st) { u32 dl = M[i] - pm, c = C[i]; pm = M[i]; *tok++ = posTok(dl, (w1 + w2 + 1) >> 1); w2 = w1; w1 = width(dl);
       u8 e = c - pc; *tok++ = colTok(e, 62 + c0); c0 = MAG[e]; e = (c >> 8) - (pc >> 8); *tok++ = colTok(e, 69 + max(c0, c1)); c1 = MAG[e]; e = (c >> 16) - (pc >> 16); *tok++ = colTok(e, 76 + max(c0, c2)); c2 = MAG[e]; pc = c; }
-  } else for (int i = START[seg]; i < n; i += st) { int has = i + S < n; u32 lo = M[i - S], hi = has ? M[i + S] : (1u << 30) - 1, a = C[i - S], b = has ? C[i + S] : a, c = C[i]; int df;
+  } else for (int i = start; i < n; i += st) { int has = i + S < n; u32 lo = M[i - S], hi = has ? M[i + S] : (1u << 30) - 1, a = C[i - S], b = has ? C[i + S] : a, c = C[i]; int df;
       *tok++ = posTok(M[i] - lo, 31 + width(hi - lo)); int p = pred(a & 255, b & 255, 0, &df); u8 e = c - p; *tok++ = colTok(e, 83 + df); int g = MAG[e]; g = g > 1 ? g : df > 0 ? df - 1 : 0;
       p = pred(a >> 8 & 255, b >> 8 & 255, 1, &df); *tok++ = colTok((c >> 8) - p, 90 + max(g, df)); p = pred(a >> 16 & 255, b >> 16 & 255, 1, &df); *tok++ = colTok((c >> 16) - p, 97 + max(g, df)); }
   if (bn) *bp++ = (u8)bb; return (int)(bp - raw);
@@ -51,13 +50,13 @@ static void lut(void) { for (int t = 0; t < 64; t++) { int k = t >> 1, r = k > 2
 static inline u32 posVal(u32 t, u64 *a, int *u) { int r = PBITS[t]; u32 v = PBASE[t] + (u32)(*a & ((1ull << r) - 1)); *a >>= r; *u += r; return v; }
 static inline u32 colVal(u32 t, u64 *a, int *u) { int r = CBITS[t]; u32 z = CBASE[t] + (u32)(*a & ((1ull << r) - 1)); *a >>= r; *u += r; return (z >> 1) ^ -(z & 1); }
 // M, C: full-length arrays in Morton order (kept between segments); pos, rgba: this segment, ready for the GPU
-void EX(decode)(int n, int seg, const u8 *in, const u32 *T, u32 *M, u32 *C, u32 *pos, u32 *rgba) {
-  const u32 *h = (const u32 *)in; u32 x0 = h[0], x1 = h[1], x2 = h[2], x3 = h[3]; const u16 *w = (const u16 *)(in + 20); const u8 *rp = in + 20 + 2 * h[4]; u64 acc; int used = 0, st = STEP[seg], S = REACH[seg]; u32 t; u32 *po = pos, *co = rgba;
-  if (!seg) { u32 pm = 0, g = 0, a = 0, b = 0; int w1 = 12, w2 = 12, c0 = 2, c1 = 2, c2 = 2;
+void EX(decode)(int n, int start, int st, int S, const u8 *in, const u32 *T, u32 *M, u32 *C, u32 *pos, u32 *rgba) {
+  const u32 *h = (const u32 *)in; u32 x0 = h[0], x1 = h[1], x2 = h[2], x3 = h[3]; const u16 *w = (const u16 *)(in + 20); const u8 *rp = in + 20 + 2 * h[4]; u64 acc; int used = 0; u32 t; u32 *po = pos, *co = rgba;
+  if (!S) { u32 pm = 0, g = 0, a = 0, b = 0; int w1 = 12, w2 = 12, c0 = 2, c1 = 2, c2 = 2;
     for (int i = 0; i < n; i += st) { FILL(); SYM(x0, (w1 + w2 + 1) >> 1, t); u32 dl = posVal(t, &acc, &used); w2 = w1; w1 = t >> 1; pm += dl; M[i] = *po++ = pm;
       SYM(x1, 62 + c0, t); u32 e = colVal(t, &acc, &used); g += e; c0 = MAG[(u8)e]; SYM(x2, 69 + max(c0, c1), t); e = colVal(t, &acc, &used); a += e; c1 = MAG[(u8)e]; SYM(x3, 76 + max(c0, c2), t); e = colVal(t, &acc, &used); b += e; c2 = MAG[(u8)e];
       C[i] = *co++ = (g & 255) | (a & 255) << 8 | (b & 255) << 16; }
-  } else for (int i = START[seg]; i < n; i += st) { int has = i + S < n; u32 lo = M[i - S], hi = has ? M[i + S] : (1u << 30) - 1, A = C[i - S], B = has ? C[i + S] : A; int df; FILL();
+  } else for (int i = start; i < n; i += st) { int has = i + S < n; u32 lo = M[i - S], hi = has ? M[i + S] : (1u << 30) - 1, A = C[i - S], B = has ? C[i + S] : A; int df; FILL();
       SYM(x0, 31 + width(hi - lo), t); M[i] = *po++ = lo + posVal(t, &acc, &used);
       int p = pred(A & 255, B & 255, 0, &df); SYM(x1, 83 + df, t); u32 e = colVal(t, &acc, &used); int g = MAG[(u8)e]; g = g > 1 ? g : df > 0 ? df - 1 : 0; u32 v = (p + e) & 255;
       p = pred(A >> 8 & 255, B >> 8 & 255, 1, &df); SYM(x2, 90 + max(g, df), t); v |= ((p + colVal(t, &acc, &used)) & 255) << 8;
