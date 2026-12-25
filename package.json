@@ -18,6 +18,7 @@
     "restore": "node --max-old-space-size=6000 lib/node/restore.mjs",
     "build:codec": "sh lib/core/build.sh",
     "build:site": "node scripts/build.mjs",
+    "build:center": "node scripts/build_center.mjs",
     "build:demo": "node scripts/py.mjs scripts/build_demo.py",
     "package": "node scripts/package.mjs",
     "site": "node scripts/serve.mjs",

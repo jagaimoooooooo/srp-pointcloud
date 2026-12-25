@@ -43,19 +43,22 @@
 まだ確かめていないこと：
 
 - `npm run bench`（模擬回線での計測）。版0.6の基準値を、このPCで測り直す必要がある（`docs/metrics.md`）
-- 数千万点以上の実データで索引が分割された場合の表示
+- 公開したPagesでの、559 MBのファイルの範囲取得（手元のサーバーでは確認済み）
 
 ## デモの点群
 
-Gitには入っていない。GitHub Releasesのタグ `shizuoka-data-v0.8` から取ってくる（静岡08ND8704。既定の表示の `shizuoka-08ND8704.srp` と、比較デモの5ファイル）。
+Gitには入っていない。既定の表示の `shizuoka-center.srp`（静岡市中心部の8図郭、6,218万点）は、公開されているLAZから作る。比較デモの5ファイル（静岡08ND8704）は、GitHub Releasesのタグ `shizuoka-data-v0.8` から取ってくる。
 
 ```sh
-gh release download shizuoka-data-v0.8 --dir viewer
+npm run build:center
+gh release download shizuoka-data-v0.8 --dir viewer --pattern '*.bin'
 ```
 
-作り直すときは、元のLAZ（このPCでは `..\srp-data\shizuoka\08ND8704_org.laz`）から：`npm run build:demo -- --source <LAZ>`（比較デモ）と `npm run convert -- <LAZ> viewer/shizuoka-08ND8704.srp`（既定の表示）。そのあと `python research/v0.7/ranges.py --write --shots`（ページの図と読み取り範囲）。
+`build:center` の結果は、Node.jsの版（zlib）が違うとバイト単位では変わることがある。`scripts/demo-data.sha256` はNode.js 22.24.0の値。版が違うときは、`npm run verify` で点の一致を確かめる。
 
-照合用のSHA-256は `scripts/demo-data.sha256`。`main` にpushすると、`.github/workflows/pages.yml` が点群を取ってきて、`viewer/` と一緒にGitHub Pagesへ載せる。
+作り直すときは、元のLAZ（このPCでは `..\srp-data\shizuoka\08ND8704_org.laz`）から：`npm run build:demo -- --source <LAZ>`（比較デモ）。そのあと `python research/v0.7/ranges.py --write --shots`（ページの図と読み取り範囲）。
+
+照合用のSHA-256は `scripts/demo-data.sha256`。`main` にpushすると、`.github/workflows/pages.yml` が、比較デモの点群を取り、`shizuoka-center.srp` を作って（2回目からはキャッシュを使う）、`viewer/` と一緒にGitHub Pagesへ載せる。
 
 ## 開発環境
 
