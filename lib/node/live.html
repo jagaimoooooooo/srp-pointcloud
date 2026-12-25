@@ -29,8 +29,8 @@ pre{overflow-x:auto;margin:0;padding:12px;background:var(--lane);border-radius:4
 <dl class="nums"><div><dt>届いた塊</dt><dd id="n">0</dd></div><div><dt>サーバーでの変換（中央値）</dt><dd id="ms">–</dd></div><div><dt>頼んで届くまで（中央値）</dt><dd id="trip">–</dd></div><div><dt>最初の塊が出るまで</dt><dd id="first">–</dd></div></dl>
 <p class="note" id="bytes"></p>
 <div class="acts"><button id="again" type="button">最初から変換する</button><button id="slow" type="button" aria-pressed="false">1塊ずつゆっくり</button><button id="turn" type="button" aria-pressed="true">自動で回す</button></div>
-<label class="sel">点群 <select id="source"></select></label><label class="sw"><input type="checkbox" id="glow" checked>変換した塊を光らせる</label>
-<p>近づくと、その場所に必要な細かい塊だけが新しく変換されます。1本指で回転、2本指で移動と拡大ができます。</p>
+<label class="sel">点群 <select id="source"></select></label><label class="sel">色 <select id="paint"><option value="own">元の色</option><option value="height">高さ</option></select></label><label class="sw"><input type="checkbox" id="glow" checked>変換した塊を光らせる</label>
+<p>近づくと、その場所に必要な細かい塊だけが新しく変換されます。1本指で回転、2本指で移動と拡大ができます。2回続けて押すと、その場所へ近づきます。</p>
 <p class="note">元のファイルはCOPCのままです。画面に必要な塊だけをサーバーが読み、SRPの符号に変えて送っています。「最初から変換する」を押すと、サーバーが覚えている塊も変換し直します。</p>
 </main>
 <script type="module" src="live.js"></script>
