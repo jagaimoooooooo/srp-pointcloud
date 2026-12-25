@@ -39,9 +39,9 @@ SRPは、Webビューワー向けの1ファイル点群形式です。経緯は 
 | ファイルの並びや符号化 | 上に加えて `npm run build:demo`、`npm run bench`、`format/SPEC.md`、`docs/benchmarks.md`、`CHANGELOG.md`。互換性が切れるなら版を上げる |
 | `viewer/` | `npm run test:viewer`、幅1280と390で表示を確認 |
 
-- 確認済みの実データ：分類済みのAutzen、元のAutzen、lone-star、ellipsoid（PDALなどの公開サンプル。大きいのでリポジトリには入れていない）
+- 確認済みの実データ：静岡08ND8704（VIRTUAL SHIZUOKA、ページとデモと計測の点群）。版0.6までは分類済みのAutzen、元のAutzen、lone-star、ellipsoid（PDALなどの公開サンプル）でも確かめた。どれも大きいのでリポジトリには入れていない
 - `lib/` と `viewer/` のコードは1行が長い書き方。整形だけの変更はしない
 - `viewer/format.js` と `viewer/srp-codec.bin` は生成物。直接編集しない
-- デモの点群（約80 MB、5ファイル）はGitに入れない。GitHub Releasesのタグ `demo-data-v0.7` に置き、`gh release download demo-data-v0.7 --dir viewer` で取ってくる。作り直したら新しいタグで上げ、`scripts/demo-data.sha256` と `.github/workflows/pages.yml` のタグを直す
+- 点群（約330 MB、6ファイル：既定の表示の `shizuoka-08ND8704.srp` と、比較デモの5ファイル）はGitに入れない。GitHub Releasesのタグ `shizuoka-data-v0.8` に置き、`gh release download shizuoka-data-v0.8 --dir viewer` で取ってくる。作り直したら新しいタグで上げ、`scripts/demo-data.sha256` と `.github/workflows/pages.yml` のタグを直す
 - `main` にpushすると、`viewer/` がGitHub Pagesに載る（`.github/workflows/pages.yml`）。pushは毎回本人に確認する
 - サイトの文章と見た目は、AIらしい定型表現を避けるHallmarkの指針に合わせている

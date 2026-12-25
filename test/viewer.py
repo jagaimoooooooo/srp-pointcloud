@@ -37,13 +37,19 @@ async def main():
             await page.select_option('#preset', 'light')
             await page.wait_for_timeout(600)
             await page.evaluate("fly(false);cam.dist=430;cam.pitch=.65;cam.yaw=-.8;cam.x=cam.y=0")
-            await page.wait_for_timeout(9000)
-            state = await page.evaluate("Object.fromEntries(Object.keys(eng).map(k=>[k,{shown:eng[k].shown,want:eng[k].want,MB:+(eng[k].bytes/1e6).toFixed(2),requests:eng[k].reqs}]))")
+            await page.wait_for_timeout(3000)
+            t0 = await page.evaluate('performance.now()')
+            try:  # all of the Shizuoka tile (763万点) in view: COPC needs more than the old fixed 9 s
+                await page.wait_for_function("Object.values(eng).every(e=>e.want>0&&e.shown>=e.want)", timeout=40000, polling=250)
+            except Exception:
+                pass
+            secs = round((await page.evaluate('performance.now()') - t0) / 1e3 + 3, 1)
+            state =await page.evaluate("Object.fromEntries(Object.keys(eng).map(k=>[k,{shown:eng[k].shown,want:eng[k].want,MB:+(eng[k].bytes/1e6).toFixed(2),requests:eng[k].reqs}]))")
             box = await page.evaluate("(()=>{const r=document.getElementById('v-srp').getBoundingClientRect();return[r.left+r.width*.5,r.top+r.height*.45]})()")
             await page.mouse.click(*box)
             await page.wait_for_timeout(6000)
             info = (await page.inner_text('#info')).replace('\n', ' ')
-            print('range requests' if ranged else 'simulated line', state, info, sep='\n  ')
+            print(('range requests' if ranged else 'simulated line') + f', complete after {secs} s', state, info, sep='\n  ')
             bad += [k for k, v in state.items() if not v['shown'] or v['shown'] < v['want']]
             if 'GPS' not in info:
                 bad.append('click')

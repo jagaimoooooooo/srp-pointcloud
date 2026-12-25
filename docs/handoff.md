@@ -4,7 +4,7 @@
 
 ## 目的
 
-大きな点群を1ファイルに収め、ビューワーが距離に応じて前から必要な分だけ読める形式SRPを作る。コードと資料はこの非公開リポジトリに置き、知り合いと共有・共同編集する。
+大きな点群を1ファイルに収め、ビューワーが距離に応じて前から必要な分だけ読める形式SRPを作る。コードと資料はこのリポジトリ（GitHubでは公開）に置き、知り合いと共有・共同編集する。
 
 ## 経緯
 
@@ -47,11 +47,13 @@
 
 ## デモの点群
 
-Gitには入っていない。GitHub Releasesのタグ `demo-data-v0.7` から取ってくる。
+Gitには入っていない。GitHub Releasesのタグ `shizuoka-data-v0.8` から取ってくる（静岡08ND8704。既定の表示の `shizuoka-08ND8704.srp` と、比較デモの5ファイル）。
 
 ```sh
-gh release download demo-data-v0.7 --dir viewer
+gh release download shizuoka-data-v0.8 --dir viewer
 ```
+
+作り直すときは、元のLAZ（このPCでは `..\srp-data\shizuoka\08ND8704_org.laz`）から：`npm run build:demo -- --source <LAZ>`（比較デモ）と `npm run convert -- <LAZ> viewer/shizuoka-08ND8704.srp`（既定の表示）。そのあと `python research/v0.7/ranges.py --write --shots`（ページの図と読み取り範囲）。
 
 照合用のSHA-256は `scripts/demo-data.sha256`。`main` にpushすると、`.github/workflows/pages.yml` が点群を取ってきて、`viewer/` と一緒にGitHub Pagesへ載せる。
 
@@ -85,7 +87,37 @@ npm run setup    # npm ci と、.venv に requirements-dev.txt（numpy、lazrs�
 4. 変換器をディスク処理にする（県全体に広げる前に必要）
 5. `output.md` の未決事項を決めてもらい、版1.0の仕様を固める
 
+## 静岡への一本化（2026-12-25に決定、ブランチ exp/shizuoka-only で作業中）
+
+本人の指示：「Autzen は無くして静岡全ツッパで」。ページ、計測、試験、配布データからAutzenを外し、静岡08ND8704だけにする。
+
+前提：PR #8（版0.8の草案、ブランチ `exp/v0.8-time`）の上に重ねる。この PR は配布データが版0.7のままなので単独では入れない。一本化の PR を `exp/v0.8-time` に入れてから、PR #8 を main に入れる（公開は1回）。
+
+決めたこと：
+- 比較デモ（`?compare`）は残し、静岡で作り直す。COPCは点の形式6〜8しか持てないので、静岡（形式3、色あり）を形式7に移した点群から、SRP、COPC、3D Tilesの3つを同じ八分木で作る。走査角は度から0.006度の単位に丸めて移す（3形式とも同じ点）
+- 既定の表示（SRPだけ）は、元のLAZをそのまま変換した `shizuoka-08ND8704.srp` を使い続ける
+
+手順：
+1. `scripts/to_format7.py`（新規）：形式2・3のLAS/LAZを、同じ順の形式7（LAS 1.4、無圧縮）にする。`lazrs.decompress_points` で展開。フラグは format 3 の分類バイトの上位3ビット → format 7 の旗の下位3ビット、走査方向とフチ → 旗のbit6、7
+2. `scripts/build_demo.py`：入力を「形式7のCOPC」から「形式7のLAS/LAZ」に広げる。COPCの先頭（LAS 1.4ヘッダー375 + COPC info VLR 214 + laszip VLR 100 = 689バイト）を作り直す。今は入力のCOPCの先頭1736バイトを写している（`write_copc` の位置 179、235、247、255、429、643 はそのまま使える）。Nodeのメモリは12000 MB に
+3. `viewer/app.js`：`AUTZEN` を静岡の3形式に置き換える。`?compare` と既定の表示の文言、`need`（3D Tilesのファイル名）
+4. `viewer/index.html`：「仕組み」の図（`demo-srp.bin` の読み取り範囲。`research/v0.7/ranges.py` で、静岡に合う距離で測り直す）、圧縮の表（今は版0.6、分類済みAutzen 1,065万点の値）、計測の参考値、ページ下のAutzenの出典
+5. `bench/viewer.py`、`test/viewer.py`、`test/demo.mjs`：静岡の3形式で。区画を並べる数（今は9区画で1,967万点）は静岡では重いので見直す
+6. `docs/metrics.md` の基準値、`docs/benchmarks.md`、README、`.claude/CLAUDE.md`（Releasesのタグと「確認済みの実データ」）
+7. Releases は `shizuoka-data-v0.8` 1つに、既定のSRPと比較の3形式を全部置く。`scripts/demo-data.sha256` と `.github/workflows/pages.yml`（`demo-data-*` を取るのをやめる）
+8. u-kitazawa さんの開いている PR #5、#6 はAutzenで測っている。一本化の PR の説明に影響を書く
+
+進み具合（2026-12-25 夜）：
+- 手順1〜6は済み（コミット済み）。基準値は1区画で測り直した（`docs/metrics.md`、`bench/results/2026-12-25-shizuoka.jsonl`）。9区画は1回2分かかり重いので、`npm run bench` の既定を1区画にした
+- 手順7：Releases の `shizuoka-data-v0.8` に6ファイル（約330 MB）を上げた。取り直してSHA-256の一致を確かめた。`scripts/demo-data.sha256` と `pages.yml` もこのタグに直した
+- 手順8：PR #9（`exp/shizuoka-only` → `exp/v0.8-time`）の説明に、#5、#6への影響を書いた。#6とは `viewer/app.js` が衝突する
+- 次：PR #9 をレビューして `exp/v0.8-time` に入れ、そのあと PR #8 を `main` に入れる。古いタグ `demo-data-v0.7`、`shizuoka-data-v0.7` は、main が新しいタグに移ってから消してよい
+- 残り：「点の間隔をそろえて間引く」「必要な細かさで止められる」の図5枚（`viewer/img/ratio`、`even`、`step1〜3`）はAutzenのまま。作ったスクリプト（`research/v0.5/img.py`）は、もう無い一時ファイルに頼っていて、作り直すには書き直しが要る。ページ下の出典は、この図だけに絞って残した
+- 比較デモの「重い」設定（25区画）は、静岡では1.91億点になる（Autzenのときは5,464万点）。表示の上限で抑えられるが、GPUのない端末では3 fps程度だった
+
 ## 作業の進め方（本人の希望）
+
+- 変更はブランチで PR にし、レビューしてから入れる（u-kitazawa さんの PR の書き方：表で結果、「確認したこと」「劣る点」）
 
 - 返答は日本語
 - 手戻りの小さい不明点は実装を進め、大きいものは `output.md` に書き出す

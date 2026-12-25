@@ -19,6 +19,8 @@ async def main(a):
                 sys.exit(f'the page has no line "{net}"')
             await page.evaluate("document.querySelector('#stage').style.height='200px'")
             await page.select_option('#preset', 'light')
+            if a.copies:
+                await page.select_option('#copies', a.copies)
             await page.select_option('#tmode', a.tiles)
             await page.wait_for_timeout(2500)
             await page.select_option('#net', net)
@@ -26,7 +28,7 @@ async def main(a):
             await page.evaluate("fly(false);document.getElementById('run').click()")
             await page.wait_for_function('window.lastResult', timeout=600000)
             r = await page.evaluate('window.lastResult')
-            line = json.dumps({'net': net, 'tiles_content': a.tiles, **({'query': a.query} if a.query else {}), 'results': {k: {q: round(x, 2) for q, x in v.items()} for k, v in r.items()}, **({'errors': errors} if errors else {})})
+            line = json.dumps({'net': net, 'tiles_content': a.tiles, 'copies': int(await page.input_value('#copies')),**({'query': a.query} if a.query else {}), 'results': {k: {q: round(x, 2) for q, x in v.items()} for k, v in r.items()}, **({'errors': errors} if errors else {})})
             print(line, flush=True)
             if a.out:
                 with open(a.out, 'a') as f:
@@ -37,6 +39,7 @@ async def main(a):
 q = argparse.ArgumentParser()
 q.add_argument('--net', nargs='+', default=['5,100', '100,20', '1000,5'])
 q.add_argument('--tiles', default='meshopt', choices=['meshopt', 'plain'])
+q.add_argument('--copies', default='1', help='blocks side by side, 1 9 25 ...; default 1: the Shizuoka tile alone, 763万点')
 q.add_argument('--site', default=PUBLIC)
 q.add_argument('--query', default='', help='added to the page URL after ?compare, e.g. ?fine=whole')
 q.add_argument('--out')
