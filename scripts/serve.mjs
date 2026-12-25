@@ -4,7 +4,7 @@ const near = path.join(import.meta.dirname, 'public'), root = fs.existsSync(near
 const type = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webp': 'image/webp', '.txt': 'text/plain; charset=utf-8', '.zip': 'application/zip' };
 http.createServer((q, r) => {
   let p; try { p = path.normalize(decodeURIComponent(new URL(q.url, 'http://x').pathname)); } catch { r.writeHead(400).end(); return; }
-  const f = path.join(root, p.endsWith('/') ? p + 'index.html' : p), s = f.startsWith(root + path.sep) && fs.statSync(f, { throwIfNoEntry: false });
+  const f = path.join(root, /[\\/]$/.test(p) ? p + 'index.html' : p), s = f.startsWith(root + path.sep) && fs.statSync(f, { throwIfNoEntry: false });
   if (!s || !s.isFile()) { r.writeHead(404).end(); return; }
   const h = { 'Content-Type': type[path.extname(f)] || 'application/octet-stream', 'Accept-Ranges': 'bytes' }, m = /^bytes=(\d+)-(\d*)$/.exec(q.headers.range || '');
   let a = 0, b = s.size - 1; if (m) { a = +m[1]; if (m[2]) b = Math.min(b, +m[2]); if (a > b) { r.writeHead(416, { 'Content-Range': `bytes */${s.size}` }).end(); return; } h['Content-Range'] = `bytes ${a}-${b}/${s.size}`; }

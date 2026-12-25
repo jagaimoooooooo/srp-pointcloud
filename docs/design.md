@@ -1,6 +1,6 @@
 # ビューワー向け点群形式 SRP設計書
 
-版0.6（草案）、2026年12月25日時点。バイト単位の仕様は [format.md](format.md)、計測の詳細は [benchmarks.md](benchmarks.md)。
+版0.6（草案）、2026年12月25日時点。バイト単位の仕様は [format/SPEC.md](../format/SPEC.md)、計測の詳細は [benchmarks.md](benchmarks.md)。
 
 ## 結論
 

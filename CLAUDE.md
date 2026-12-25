@@ -1,6 +1,6 @@
 # 開発の約束
 
-SRPは、Webビューワー向けの1ファイル点群形式です。経緯は `docs/requirements.md`、仕様は `docs/format.md`、未決事項は `output.md` にあります。
+SRPは、Webビューワー向けの1ファイル点群形式です。経緯は `docs/requirements.md`、仕様は `format/SPEC.md`、未決事項は `output.md` にあります。
 
 ## 守ること
 
@@ -22,13 +22,13 @@ SRPは、Webビューワー向けの1ファイル点群形式です。経緯は 
 
 | 変えたもの | やること |
 | --- | --- |
-| `src/codec.c` | `npm run build:codec && npm run build:site`、`npm test` |
-| `src/format.mjs` | `npm run build:site`、`npm test` |
-| ファイルの並びや符号化 | 上に加えて `npm run build:demo`、`npm run bench`、`docs/format.md`、`docs/benchmarks.md`、`CHANGELOG.md`。互換性が切れるなら版を上げる |
-| `site/public/` | `npm run test:viewer`、幅1280と390で表示を確認 |
+| `format/codec.c` | `npm run build:codec && npm run build:site`、`npm test` |
+| `format/format.mjs` | `npm run build:site`、`npm test` |
+| ファイルの並びや符号化 | 上に加えて `npm run build:demo`、`npm run bench`、`format/SPEC.md`、`docs/benchmarks.md`、`CHANGELOG.md`。互換性が切れるなら版を上げる |
+| `engine/` | `npm run test:viewer`、幅1280と390で表示を確認 |
 
 - 確認済みの実データ：分類済みのAutzen、元のAutzen、lone-star、ellipsoid（PDALなどの公開サンプル。大きいのでリポジトリには入れていない）
-- `src/` は1行が長い書き方。整形だけの変更はしない
-- `site/public/format.js` と `srp-codec.bin` は生成物。直接編集しない
-- デモの点群は合わせて約64 MBある。作り直すたびに履歴が増えるので、必要なときだけコミットする
+- `format/` と `engine/` のコードは1行が長い書き方。整形だけの変更はしない
+- `engine/format.js` と `engine/srp-codec.bin` は生成物。直接編集しない
+- デモの点群は合わせて約80 MB（5ファイル）ある。作り直すたびに履歴が増えるので、必要なときだけコミットする
 - サイトの文章と見た目は、AIらしい定型表現を避けるHallmarkの指針に合わせている
