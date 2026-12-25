@@ -4,7 +4,7 @@
 
 ## 目的
 
-大きな点群を1ファイルに収め、ビューワーが距離に応じて前から必要な分だけ読める形式SRPを作る。コードと資料はこの非公開リポジトリに置き、知り合いと共有・共同編集する。
+大きな点群を1ファイルに収め、ビューワーが距離に応じて前から必要な分だけ読める形式SRPを作る。コードと資料はこのリポジトリ（GitHubでは公開）に置き、知り合いと共有・共同編集する。
 
 ## 経緯
 
@@ -109,8 +109,9 @@ npm run setup    # npm ci と、.venv に requirements-dev.txt（numpy、lazrs�
 
 進み具合（2026-12-25 夜）：
 - 手順1〜6は済み（コミット済み）。基準値は1区画で測り直した（`docs/metrics.md`、`bench/results/2026-12-25-shizuoka.jsonl`）。9区画は1回2分かかり重いので、`npm run bench` の既定を1区画にした
-- 手順7：`scripts/demo-data.sha256` と `pages.yml` は新しいタグに直した。**Releases の `shizuoka-data-v0.8` はまだ作っていない**（本人の確認待ち）。上げるのは `viewer/` の6ファイル（約330 MB）
-- 手順8：PR の説明はまだ（push と PR の作成も本人の確認待ち）
+- 手順7：Releases の `shizuoka-data-v0.8` に6ファイル（約330 MB）を上げた。取り直してSHA-256の一致を確かめた。`scripts/demo-data.sha256` と `pages.yml` もこのタグに直した
+- 手順8：PR #9（`exp/shizuoka-only` → `exp/v0.8-time`）の説明に、#5、#6への影響を書いた。#6とは `viewer/app.js` が衝突する
+- 次：PR #9 をレビューして `exp/v0.8-time` に入れ、そのあと PR #8 を `main` に入れる。古いタグ `demo-data-v0.7`、`shizuoka-data-v0.7` は、main が新しいタグに移ってから消してよい
 - 残り：「点の間隔をそろえて間引く」「必要な細かさで止められる」の図5枚（`viewer/img/ratio`、`even`、`step1〜3`）はAutzenのまま。作ったスクリプト（`research/v0.5/img.py`）は、もう無い一時ファイルに頼っていて、作り直すには書き直しが要る。ページ下の出典は、この図だけに絞って残した
 - 比較デモの「重い」設定（25区画）は、静岡では1.91億点になる（Autzenのときは5,464万点）。表示の上限で抑えられるが、GPUのない端末では3 fps程度だった
 
