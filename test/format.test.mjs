@@ -32,7 +32,7 @@ test('精密座標は 3*lb ビットずつ、下位ビットから詰めて並�
 
 test('ヘッダーの位置は仕様書どおり', () => {
   const b = new Uint8Array(256), v = new DataView(b.buffer);
-  b.set([0x53, 0x52, 0x50, 0x1a, 0, 6, 2]); v.setBigUint64(8, 1000n, true); v.setBigUint64(16, 3n, true);
+  b.set([0x53, 0x52, 0x50, 0x1a, 0, 7, 2]); v.setBigUint64(8, 1000n, true); v.setBigUint64(16, 3n, true);
   v.setFloat64(24, 0.01, true); v.setInt32(72, -5, true); b.set([17, 7, 10, 4], 84); v.setBigUint64(88, 256n, true); v.setBigUint64(104, 4096n, true);
   v.setBigUint64(112, 5000n, true); v.setBigUint64(152, 9000n, true); v.setFloat64(192, 300, true); v.setBigUint64(216, 9000n, true);
   const h = SRP.readHeader(b);
@@ -42,6 +42,8 @@ test('ヘッダーの位置は仕様書どおり', () => {
 test('SRPでないファイルと、対応していない版は読まない', () => {
   assert.throws(() => SRP.readHeader(new Uint8Array(256)), /not an SRP file/);
   const b = new Uint8Array(256); b.set([0x53, 0x52, 0x50, 0x1a, 0, 5]);
+  assert.throws(() => SRP.readHeader(b), /not supported/);
+  b[5] = 6; // 版0.6は同じ段の点からも予測していたので、版0.7の復号器では正しく戻らない
   assert.throws(() => SRP.readHeader(b), /not supported/);
 });
 
