@@ -1,12 +1,16 @@
-# Rust版の変換ツールを、OSごとに作って試験する。タグ srp-convert-v… を付けると、試験に全部通った後で Releases に載せる
+# Rust版の変換ツールを、OSごとに作って試験する。
+# 公開するとき：GitHubの Actions → converter → Run workflow で main を選び、「Releasesに載せる」に印を付ける。試験に全部通ると、Cargo.toml の版で載る
 name: converter
 
 on:
   pull_request:
     paths: ['lib/rust/**', 'lib/core/codec.c', 'lib/node/**', 'test/roundtrip.py', 'test/same_output.py', 'test/las.py', '.github/workflows/converter.yml']
-  push:
-    tags: ['srp-convert-v*']
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Releasesに載せる
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -99,7 +103,7 @@ jobs:
         run: SRP_CONVERT="$(echo "$NAME/srp-convert"*)" python test/roundtrip.py
 
   release:
-    if: startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
     needs: test
     runs-on: ubuntu-24.04
     permissions:
@@ -113,7 +117,7 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "$GITHUB_REF_NAME" = "srp-convert-v$(sed -n 's/^version = "\(.*\)"/\1/p' lib/rust/Cargo.toml | head -1)"
+          VERSION=v$(sed -n 's/^version = "\(.*\)"/\1/p' lib/rust/Cargo.toml | head -1)
           cd files
           sha256sum srp-convert-* > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "変換ツール ${GITHUB_REF_NAME#srp-convert-}" --notes-file ../lib/rust/release/NOTES.md *
+          gh release create "srp-convert-$VERSION" --target "$GITHUB_SHA" --title "変換ツール $VERSION" --notes-file ../lib/rust/release/NOTES.md *

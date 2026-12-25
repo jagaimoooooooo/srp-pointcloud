@@ -36,7 +36,7 @@ target/release/srp-convert append city.srp 2026.laz   # 後から計測を足す
 ## 劣る点と、まだのこと
 
 - 間引きの手順、八分木、後ろ側の列、索引の書き出しは、Node版と二重の実装になる（Rustで約2,500行）。形式を変えると両方を直すことになる。`codec.c` は共通
-- OSごとにビルドと配布が要る。`.github/workflows/converter.yml` が作って試験し、タグ `srp-convert-v…` を付けるとReleasesに載せる。署名はしていない
+- OSごとにビルドと配布が要る。`.github/workflows/converter.yml` が作って試験し、手動で動かすとReleasesに載せる。署名はしていない
 - wasmでは、追記と `--dump` は使えない
 - 1ファイル2,292万点より大きい点群では試していない
 

@@ -244,7 +244,8 @@ impl Survey<'_> {
         let mut h = [0u8; HEADER as usize];
         let mut put = |o: usize, b: &[u8]| h[o..o + b.len()].copy_from_slice(b);
         put(0, b"SRP\x1a");
-        put(4, &[0, 8, PER as u8]);
+        put(4, &VERSION);
+        put(6, &[PER as u8]);
         put(8, &(self.points as u64).to_le_bytes());
         put(16, &(self.nodes.len() as u64).to_le_bytes());
         for a in 0..3 {
@@ -321,6 +322,9 @@ impl Survey<'_> {
     }
 }
 
+/// of the format
+const VERSION: [u8; 2] = [0, 8];
+
 /// Where the last part of a file has its pointer to the next one, and the size of the file
 pub fn last_part(path: &std::path::Path) -> Res<(u64, u64)> {
     let bad = |e: &str| format!("{}: {e}, nothing was added", path.display());
@@ -332,8 +336,8 @@ pub fn last_part(path: &std::path::Path) -> Res<(u64, u64)> {
             return Err(bad("the file is incomplete").into());
         }
         let h = slice(&f, at, at + HEADER)?;
-        if &h[..4] != b"SRP\x1a" || h[4..6] != [0, 8] {
-            return Err(bad("not an SRP file of version 0.8").into());
+        if &h[..4] != b"SRP\x1a" || h[4..6] != VERSION {
+            return Err(bad("not an SRP file of the version that this converter writes").into());
         }
         let (length, next) = (u64_at(&h, 152), u64_at(&h, 216));
         if size - at < length {
