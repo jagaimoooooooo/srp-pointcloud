@@ -1,4 +1,4 @@
-//! LAS / LAZ / COPC -> SRP 0.8 draft. The same steps as lib/node/convert.mjs, and the same codec.c. It never holds all points: they go through
+//! LAS / LAZ / COPC -> SRP 0.9 draft. The same steps as lib/node/convert.mjs, and the same codec.c. It never holds all points: they go through
 //! files next to the output, sorted by place. Every number that decides something is computed as in the Node.js version, so that both make the
 //! same tree and the same codes; only the deflate library differs.
 use crate::codec::{self, Codec, Model};
@@ -14,7 +14,7 @@ use std::time::Instant;
 
 const USAGE: &str = "usage: srp-convert a.laz[,b.laz] [name=c.laz ...] out.srp
   files joined by \",\" form one survey; every further argument is a separate layer, e.g. 2019=old.laz 2024=new.laz
-  --page=N  nodes per index page (default 4096)
+  --page=N  nodes per index page (default 1024)
   --no-overlap    keep overlapping strips in one tree    --box=minx,miny,maxx,maxy
   --threads=N  CPU cores to use (default: all, at most 8). Fewer cores also need less memory";
 /// points in a tile, roughly
@@ -29,7 +29,7 @@ struct Options {
     cores: usize,
 }
 fn options(args: Vec<String>) -> Res<Option<Options>> {
-    let (mut list, mut page, mut overlap, mut clip) = (vec![], 4096, true, None);
+    let (mut list, mut page, mut overlap, mut clip) = (vec![], 1024, true, None);
     let mut cores = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
     for a in args {
         let Some(o) = a.strip_prefix("--") else {

@@ -1,14 +1,13 @@
 //! Step 6: one node. `prep` makes the tokens and everything that needs no model; `coded` turns the tokens into the parts of the file,
 //! once the model of all nodes is known.
 use crate::clock::{last_bit, Clock};
-use crate::codec::{self, Codec, Model, Pt, ACTX, NCTX};
+use crate::codec::{self, Codec, Model, Pt, ACTX, CDROP, DROP, HI, NCTX};
 use crate::tree::Leaf;
 use crate::util::*;
 use libdeflater::{CompressionLvl, Compressor};
 
-/// bits per axis of the display points, points a segment should have
-const HI: u32 = 10;
-const MINSEG: u32 = 1000;
+/// points a segment should have
+const MINSEG: u32 = 250;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Region {
@@ -224,24 +223,29 @@ impl Coder {
         let counts: Vec<u32> = segs.iter().map(|g| g.1).collect();
         let seg_of: Vec<u8> = (0..n).map(|i| of[row(i)[rl + 1] as usize]).collect();
         let mut pt = codec::points(n);
-        let fill = |pt: &mut [Pt], p: &[u32]| {
+        // display: the middle of the colour cell that is left without the low bits, as g, r - g, b - g. Else whole colours as g, r, b
+        let fill = |pt: &mut [Pt], p: &[u32], display: bool| {
+            let drop = if display { CDROP } else { 0 };
+            let cut = |v: u8| v >> drop << drop | (1u8 << drop) >> 1;
             for (q, &t) in pt.iter_mut().zip(p) {
                 let t = t as usize;
                 let (r, g, b) = match c.color {
                     Color::Rgb(at) => (row(t)[at[0]], row(t)[at[1]], row(t)[at[2]]),
                     Color::Intensity { shift, .. } => { let v = (u16_at(row(t), 12) >> shift) as u8; (v, v, v) }
                 };
-                let color = u32::from_le_bytes([g, r.wrapping_sub(g), b.wrapping_sub(g), 0]);
-                *q = Pt { a: abh[0][t] as i16, b: abh[1][t] as i16, h: abh[2][t] as i16, zero: 0, c: color };
+                let (r, g, b) = (cut(r), cut(g), cut(b));
+                let color = u32::from_le_bytes(if display { [g, r.wrapping_sub(g), b.wrapping_sub(g), 0] } else { [g, r, b, 0] });
+                let [a, b, h] = abh.map(|v| (v[t] << DROP | (1 << DROP) >> 1) as i16);
+                *q = Pt { a, b, h, zero: 0, c: color };
             }
         };
         // planar or cubic order: if the heights are rough, both are tried on the first two segments
         let mut best = layout(abh, false, &seg_of, &segs);
         let mut cubic = false;
         let rough: u64 = best.1.windows(2).map(|k| (k[0] & 1023).abs_diff(k[1] & 1023) as u64).sum();
-        if rough > 12 * n as u64 {
+        if rough << DROP > 12 * n as u64 {
             let mut cost = |cub: bool, l: &(Vec<u32>, Vec<u32>)| {
-                fill(&mut pt, &l.0);
+                fill(&mut pt, &l.0, true);
                 let (mut f, mut raw) = (vec![0u64; NCTX * 64], 0);
                 self.codec.display(cub, &counts[..counts.len().min(2)], &l.1, &pt, |_, _, (t, r)| {
                     raw += 8 * r.len();
@@ -255,7 +259,7 @@ impl Coder {
             }
         }
         let (seq, keys) = best;
-        fill(&mut pt, &seq);
+        fill(&mut pt, &seq, true);
         let (mut shown, hist) = (vec![], &mut self.hist);
         self.codec.display(cubic, &counts, &keys, &pt, |_, _, (t, r)| {
             t.iter().for_each(|&t| hist[t as usize] += 1);
@@ -285,7 +289,8 @@ impl Coder {
         }
         let side = (1u64 << s) as f64;
         let area = cells as f64 * 4f64.powi(s.saturating_sub(6) as i32) / n as f64;
-        // style: intensity, divided by what all values share, and class
+        // style: intensity, divided by what all values share, class and the low bits of the colours
+        fill(&mut pt, &seq, false);
         let class_at = c.fields.iter().find(|f| f.name == "class").and_then(|f| f.offset).unwrap();
         let mut int: Vec<u16> = seq.iter().map(|&i| u16_at(row(i as usize), 12)).collect();
         let class: Vec<u8> = seq.iter().map(|&i| row(i as usize)[class_at]).collect();

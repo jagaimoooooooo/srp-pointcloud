@@ -1,4 +1,4 @@
-// The file the site shows first: the centre of Shizuoka, 8 LAZ tiles (VIRTUAL SHIZUOKA, CC BY 4.0, 400 MB) from the public bucket -> one viewer/shizuoka-center.srp (559 MB).
+// The file the site shows first: the centre of Shizuoka, 8 LAZ tiles (VIRTUAL SHIZUOKA, CC BY 4.0, 400 MB) from the public bucket -> one viewer/shizuoka-center.srp (556 MB).
 // usage: node scripts/build_center.mjs [--laz=folder to keep the LAZ files in]. Needs about 6 GB of disk for a few minutes. Then compare with scripts/demo-data.sha256
 import fs from 'fs'; import os from 'os'; import path from 'path'; import { spawnSync } from 'child_process'; import { fileURLToPath } from 'url';
 // 08ND7783 comes first: its coordinates are in steps of 1 mm, those of the others in steps of 1 cm, and the first file sets the grid. The other way round would round its heights

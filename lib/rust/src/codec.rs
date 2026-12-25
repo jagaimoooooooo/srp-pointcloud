@@ -1,7 +1,7 @@
 //! lib/core/codec.c, compiled for this machine. See build.rs.
 use std::os::raw::c_int;
 
-/// A point inside a node: 10 bits per axis and the colour as g, r - g, b - g
+/// A point inside a node: 10 bits per axis (the middle of its cell of HI bits) and the colour as g, r - g, b - g, for `style` as g, r, b
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct Pt {
@@ -31,19 +31,23 @@ pub struct PS {
 extern "C" {
     fn srp_init();
     fn srp_sortKey(a: c_int, b: c_int, h: c_int, cub: c_int) -> u32;
-    fn srp_tokA(cub: c_int, q: c_int, known: *const u32, m: c_int, k: *const u32, tok: *mut u16, raw: *mut u8, count: *mut c_int) -> c_int;
-    fn srp_tokB(cub: c_int, at: c_int, m: c_int, pt: *const Pt, hd: *mut c_int, cp: *mut Pt, ci: *mut c_int, tok: *mut u16, raw: *mut u8) -> c_int;
+    fn srp_tokA(cub: c_int, drop: c_int, q: c_int, known: *const u32, m: c_int, k: *const u32, tok: *mut u16, raw: *mut u8, count: *mut c_int) -> c_int;
+    fn srp_tokB(cub: c_int, drop: c_int, cdrop: c_int, at: c_int, m: c_int, pt: *const Pt, hd: *mut c_int, cp: *mut Pt, ci: *mut c_int, tok: *mut u16, raw: *mut u8) -> c_int;
     fn srp_mergeKeys(q: c_int, known: *const u32, m: c_int, p: *const u32, out: *mut u32);
     fn srp_cumulate(freq: *const u16, cum: *mut u16, nctx: c_int);
     fn srp_encode(count: c_int, tok: *const u16, freq: *const u16, cum: *const u16, scratch: *mut u16, out: *mut u8) -> c_int;
-    fn srp_tokStyle(cub: c_int, nseg: c_int, cnt: *const c_int, pt: *const Pt, i: *const u16, c: *const u8, hd: *mut c_int, cp: *mut Pt, ci: *mut c_int, tok: *mut u16, raw: *mut u8, count: *mut c_int) -> c_int;
+    fn srp_tokStyle(cub: c_int, cdrop: c_int, nseg: c_int, cnt: *const c_int, pt: *const Pt, i: *const u16, c: *const u8, hd: *mut c_int, cp: *mut Pt, ci: *mut c_int, tok: *mut u16, raw: *mut u8, count: *mut c_int) -> c_int;
     fn srp_tokPath(known: c_int, ranks: *mut c_int, n: c_int, pt: *const Pt, ord: *const c_int, time: *const f64, unit: f64, period: f64, line: f64, hd: *mut c_int, nx: *mut c_int, pv: *mut c_int, tok: *mut u16, raw: *mut u8, count: *mut c_int) -> c_int;
     fn srp_orderTile(n: c_int, p: *const P3, j: c_int, b: c_int, e: *mut u32, key: *mut u32, out: *mut u32);
     fn srp_thinTile(n: c_int, p: *const P3, st: *mut u8, d: *mut f32, nf: c_int, f: *const PS, ox: c_int, oy: c_int, oz: c_int, side: c_int, r0: f64, k0: c_int, k1: c_int, l: *mut c_int, a: *mut PS, nx: *mut c_int, hd: *mut c_int);
 }
 
 pub const NCTX: usize = 426;
-pub const ACTX: usize = 102;
+pub const ACTX: usize = 246;
+/// Bits per axis of the display points, low bits per colour channel that they leave out. codec.c always works with 10 bits per axis
+pub const HI: u32 = 9;
+pub const CDROP: u32 = 2;
+pub const DROP: u32 = 10 - HI;
 const CELLS: usize = 16390;
 /// codec.c reads four points at a time and may look a little behind the end
 const PAD: usize = 8;
@@ -101,9 +105,9 @@ impl Codec {
             let m = m as usize;
             let mut count: c_int = 0;
             // tokA: at most one token for every gap (q + 1) and point (m), each part filled up to a multiple of 4
-            let r = unsafe { srp_tokA(cub, q as c_int, self.known.as_ptr(), m as c_int, keys[q..].as_ptr(), self.tok.as_mut_ptr(), self.raw.as_mut_ptr(), &mut count) };
+            let r = unsafe { srp_tokA(cub, DROP as c_int, q as c_int, self.known.as_ptr(), m as c_int, keys[q..].as_ptr(), self.tok.as_mut_ptr(), self.raw.as_mut_ptr(), &mut count) };
             each(s, 0, (&self.tok[..count as usize], &self.raw[..r as usize]));
-            let r = unsafe { srp_tokB(cub, q as c_int, m as c_int, pt.as_ptr(), self.cells.as_mut_ptr(), self.near.as_mut_ptr(), self.index.as_mut_ptr(), self.tok.as_mut_ptr(), self.raw.as_mut_ptr()) };
+            let r = unsafe { srp_tokB(cub, DROP as c_int, CDROP as c_int, q as c_int, m as c_int, pt.as_ptr(), self.cells.as_mut_ptr(), self.near.as_mut_ptr(), self.index.as_mut_ptr(), self.tok.as_mut_ptr(), self.raw.as_mut_ptr()) };
             each(s, 1, (&self.tok[..4 * m], &self.raw[..r as usize]));
             if s + 1 < counts.len() {
                 for (w, k) in self.new.iter_mut().zip(&keys[q..q + m]) {
@@ -123,7 +127,7 @@ impl Codec {
         room(&mut self.tok, 8 * n + 64);
         room(&mut self.raw, 40 * n + 64);
     }
-    /// Intensity and class, from the same neighbours as the colours
+    /// Intensity, class and the low bits of the colours, from the same neighbours as the colours
     pub fn style(&mut self, cubic: bool, counts: &[u32], pt: &[Pt], intensity: Option<&[u16]>, class: &[u8]) -> Tokens<'_> {
         let n = class.len();
         assert!(pt.len() >= n + PAD && intensity.map_or(true, |i| i.len() == n));
@@ -131,7 +135,7 @@ impl Codec {
         let cnt: Vec<c_int> = counts.iter().map(|&m| m as c_int).collect();
         assert_eq!(cnt.iter().sum::<c_int>() as usize, n);
         let mut count: c_int = 0;
-        let r = unsafe { srp_tokStyle(cubic as c_int, cnt.len() as c_int, cnt.as_ptr(), pt.as_ptr(), intensity.map_or(std::ptr::null(), |i| i.as_ptr()), class.as_ptr(), self.cells.as_mut_ptr(), self.near.as_mut_ptr(), self.index.as_mut_ptr(), self.tok.as_mut_ptr(), self.raw.as_mut_ptr(), &mut count) };
+        let r = unsafe { srp_tokStyle(cubic as c_int, CDROP as c_int, cnt.len() as c_int, cnt.as_ptr(), pt.as_ptr(), intensity.map_or(std::ptr::null(), |i| i.as_ptr()), class.as_ptr(), self.cells.as_mut_ptr(), self.near.as_mut_ptr(), self.index.as_mut_ptr(), self.tok.as_mut_ptr(), self.raw.as_mut_ptr(), &mut count) };
         (&self.tok[..count as usize], &self.raw[..r as usize])
     }
     /// The points in time order, and their times. known: only `line` differs from the call before, so the ranks of the points are still there

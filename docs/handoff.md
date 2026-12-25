@@ -47,11 +47,11 @@
 
 ## デモの点群
 
-Gitには入っていない。既定の表示の `shizuoka-center.srp`（静岡市中心部の8図郭、6,218万点）は、公開されているLAZから作る。比較デモの5ファイル（静岡08ND8704）は、GitHub Releasesのタグ `shizuoka-data-v0.8` から取ってくる。
+Gitには入っていない。既定の表示の `shizuoka-center.srp`（静岡市中心部の8図郭、6,218万点）は、公開されているLAZから作る。比較デモの5ファイル（静岡08ND8704）は、GitHub Releasesのタグ `shizuoka-data-v0.9` から取ってくる。
 
 ```sh
 npm run build:center
-gh release download shizuoka-data-v0.8 --dir viewer --pattern '*.bin'
+gh release download shizuoka-data-v0.9 --dir viewer --pattern '*.bin'
 ```
 
 `build:center` の結果は、Node.jsの版（zlib）が違うとバイト単位では変わることがある。`scripts/demo-data.sha256` はNode.js 22.24.0の値。版が違うときは、`npm run verify` で点の一致を確かめる。

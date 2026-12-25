@@ -1,7 +1,10 @@
-// SRP v0.7 draft codec: thinning, display points, near-neighbour attributes, points in time order. Lossless. Build: see build.sh
+// SRP v0.9 draft codec: thinning, display points, near-neighbour attributes, points in time order. Lossless. Build: see build.sh
 // Display points of a node come in segments. Block A of a segment says where the new points sit among the known ones (a count for every gap,
 // then the place inside the gap). Block B has height and colour, predicted from the three nearest points of earlier segments, so the points
 // of one segment do not depend on each other. Only the first segment of a node, which has nothing earlier, looks at its own last points.
+// drop: display positions have 10 - drop bits per axis. Inside the codec (Pt) they always fill 10 bits: a point sits in the middle of its cell,
+// so distances and contexts mean the same for every drop. Keys have only the bits that are there.
+// cdrop: low bits per colour channel that the display leaves out; the style block has them. Pt then has the middle of the colour cell
 #include <wasm_simd128.h>
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef unsigned long long u64; typedef signed char i8; typedef long long i64;
 #define PB 11
@@ -25,7 +28,7 @@ IN u32 weight(u32 d) { if (d < 4096) return WGT[d]; u32 w = 65536 / (2 * d + 1);
 // contexts of the display model. Planar nodes: key = 20 bits (a, b), height h apart. Cubic nodes: key = 30 bits (a, b, h)
 enum { FIRST = 0, INGAP = 31, GAPS = 62, CUBIC = 155, HGT = 310, HGT0 = 337, COL = 338, COL0 = 422 };
 // contexts of the attribute model
-enum { RANK = 0, SAME = 18, MULT = 20, REST = 30, FINE_ = 34, INTY = 40, CLS = 70, PRED = 80, PRR = 93, JN = 94, JS = 95, JE = 98, JR = 101 };
+enum { RANK = 0, SAME = 18, MULT = 20, REST = 30, FINE_ = 34, INTY = 40, CLS = 70, PRED = 80, PRR = 93, JN = 94, JS = 95, JE = 98, JR = 101, LOWC = 102, LOWS = 174 };
 
 // ---- bits and tokens
 static u64 bb; static int bn; static u8 *bp;
@@ -81,16 +84,20 @@ IN Col predC(const Near *r, int a, int b, int h, const int cub) { Col o; if (!r-
 // ---- encoder: tokens of one segment. K: 30-bit sort keys, planar = morton2(a, b) << 10 | h, cubic = morton3(a, b, h)
 u32 EX(sortKey)(int a, int b, int h, int cub) { return cub ? S3[a] | S3[b] << 1 | S3[h] << 2 : (S2[a] | S2[b] << 1) << 10 | h; }
 #define KEY(k) (cub ? (k) : (k) >> 10)
-int EX(tokA)(int cub, int q, const u32 *M, int m, const u32 *K, u16 *tok, u8 *raw, int *count) { openRaw(raw); const u16 *t0 = tok; const int o = cub ? CUBIC : 0; const u32 END = (1u << (cub ? 30 : 20)) - 1;
+#define MID(drop) ((1 << (drop)) >> 1)
+int EX(tokA)(int cub, int drop, int q, const u32 *M, int m, const u32 *K, u16 *tok, u8 *raw, int *count) { openRaw(raw); const u16 *t0 = tok; const int o = cub ? CUBIC : 0; const u32 END = (1u << (cub ? 30 - 3 * drop : 20 - 2 * drop)) - 1;
   if (!q) { u32 pm = 0; int w1 = 12, w2 = 12; for (int i = 0; i < m; i++) { u32 dl = KEY(K[i]) - pm; pm += dl; *tok++ = posTok(dl, o + FIRST + ((w1 + w2 + 1) >> 1)); w2 = w1; w1 = width(dl); } }
   else { int j = 0, pv = 0; for (int i = 0; i <= q; i++) { u32 lo = i ? M[i - 1] : 0, hi = i < q ? M[i] : END; int k = 0; while (j < m && (i == q || KEY(K[j]) < hi)) { k++; j++; } int c = o + GAPS + width(hi - lo) * 3 + min(pv, 2); pv = k; if (k < 63) *tok++ = (u16)(c << 6 | k); else { *tok++ = (u16)(c << 6 | 63); put(k - 63, 24); } } while ((tok - t0) & 3) *tok++ = (o + GAPS) << 6;
     j = 0; for (int i = 0; i <= q; i++) { u32 lo = i ? M[i - 1] : 0, hi = i < q ? M[i] : END; while (j < m && (i == q || KEY(K[j]) < hi)) { u32 k = KEY(K[j++]); *tok++ = posTok(k - lo, o + INGAP + width(hi - lo)); lo = k; } } }
   while ((tok - t0) & 3) *tok++ = (o + (q ? INGAP : FIRST)) << 6; *count = (int)(tok - t0); return closeRaw(raw); }
 void EX(mergeKeys)(int q, const u32 *M, int m, const u32 *P, u32 *M2) { int i = 0, j = 0; while (i < q || j < m) *M2++ = j >= m || (i < q && M[i] <= P[j]) ? M[i++] : P[j++]; }
 // points at..at+m of pt are the new ones; the grid is rebuilt for every segment, its cell size follows the number of points
-int EX(tokB)(int cub, int at, int m, const Pt *pt, int *hd, Pt *cp, int *ci, u16 *tok, u8 *raw) { openRaw(raw); grid(pt, at, hd, cp, ci);
-  for (int i = at; i < at + m; i++) { const Pt *p = &pt[i]; Near r = near3(pt, i, p->a, p->b, p->h, cub); int c = HGT0; if (cub) *tok++ = c << 6; else { int v = predH(&r, &c); *tok++ = numTok(zig(p->h - v), c); }
-    Col o = predC(&r, p->a, p->b, p->h, cub); int g = 0; for (int k = 0; k < 3; k++) { i8 e = (i8)((p->c >> 8 * k) - o.p[k]); int x = k ? max(g, o.x[k]) : o.x[0]; *tok++ = numTok(zig(e), o.base < 0 ? COL0 + k : o.base + 7 * k + x); if (!k) { g = MAG[(u8)e]; g = g > 1 ? g : o.x[0] > 0 ? o.x[0] - 1 : 0; } } }
+// colours are coded without the dropped bits: g, then what r and b add to the error of g, all modulo 2^(8 - cdrop)
+IN u32 rgbOf(const u8 *p) { int g = p[0], r = g + (i8)p[1], b = g + (i8)p[2]; r = min(max(r, 0), 255); b = min(max(b, 0), 255); return (u32)(g | r << 8 | b << 16); } // predicted g, r, b
+IN u32 diffs(u32 c) { u32 g = c & 255; return g | ((c >> 8) - g & 255) << 8 | ((c >> 16) - g & 255) << 16; } // g, r, b -> g, r - g, b - g
+int EX(tokB)(int cub, int drop, int cdrop, int at, int m, const Pt *pt, int *hd, Pt *cp, int *ci, u16 *tok, u8 *raw) { openRaw(raw); grid(pt, at, hd, cp, ci);
+  for (int i = at; i < at + m; i++) { const Pt *p = &pt[i]; Near r = near3(pt, i, p->a, p->b, p->h, cub); int c = HGT0; if (cub) *tok++ = c << 6; else { int v = predH(&r, &c); *tok++ = numTok(zig((p->h >> drop) - (v >> drop)), c); }
+    Col o = predC(&r, p->a, p->b, p->h, cub); const u32 want = p->c, pc = rgbOf(o.p), wg = want & 255; const int sg = 24 + cdrop; int g = 0, d0 = 0; for (int k = 0; k < 3; k++) { int w = k ? (wg + (want >> 8 * k)) & 255 : wg, d = (w >> cdrop) - ((int)(pc >> 8 * k & 255) >> cdrop) - d0, e = (int)((u32)d << sg) >> sg; if (!k) d0 = e; int x = k ? max(g, o.x[k]) : o.x[0]; *tok++ = numTok(zig(e), o.base < 0 ? COL0 + k : o.base + 7 * k + x); if (!k) { g = MAG[(u8)(e * (1 << cdrop))]; g = g > 1 ? g : o.x[0] > 0 ? o.x[0] - 1 : 0; } } }
   return closeRaw(raw); }
 
 // ---- rANS, four states in turn, one static model per file
@@ -111,7 +118,7 @@ IN u32 posVal(u32 t, u64 *a, int *u) { int r = PBITS[t]; u32 v = PBASE[t] + (u32
 IN u32 numVal(u32 t, u64 *a, int *u) { int r = CBITS[t]; u32 v = CBASE[t] + (u32)(*a & ((1ull << r) - 1)); *a >>= r; *u += r; return v; }
 
 // block A: P gets the keys of the new points in order
-void EX(decA)(int cub, int q, int m, const u8 *in, const u32 *T, const u32 *M, u32 *cnt, u32 *P) { OPEN(in) const int o = cub ? CUBIC : 0; const u32 END = (1u << (cub ? 30 : 20)) - 1;
+void EX(decA)(int cub, int drop, int q, int m, const u8 *in, const u32 *T, const u32 *M, u32 *cnt, u32 *P) { OPEN(in) const int o = cub ? CUBIC : 0; const u32 END = (1u << (cub ? 30 - 3 * drop : 20 - 2 * drop)) - 1;
   if (!q) { u32 pm = 0; int w1 = 12, w2 = 12;
 #define KEY1(x) if (i < m) { FILL(); SYM(x, o + FIRST + ((w1 + w2 + 1) >> 1), t); w2 = w1; w1 = t >> 1; pm += posVal(t, &acc, &used); P[i++] = pm; }
     for (int i = 0; i < m;) { KEY1(x0) KEY1(x1) KEY1(x2) KEY1(x3) } return; }
@@ -123,7 +130,7 @@ void EX(decA)(int cub, int q, int m, const u8 *in, const u32 *T, const u32 *M, u
 }
 IN u32 comp2(u32 v) { v &= 0x55555555; v = (v ^ v >> 1) & 0x33333333; v = (v ^ v >> 2) & 0x0f0f0f0f; v = (v ^ v >> 4) & 0x00ff00ff; return (v ^ v >> 8) & 0xffff; }
 IN u32 comp3(u32 v) { v &= 0x09249249; v = (v ^ v >> 2) & 0x030c30c3; v = (v ^ v >> 4) & 0x0300f00f; v = (v ^ v >> 8) & 0xff0000ff; return (v ^ v >> 16) & 0x3ff; }
-// block B: adds points at..at+m to pt and writes them for the GPU. ax: the axis of h; pos 10:10:10, rgba 8:8:8:8
+// block B: adds points at..at+m to pt and writes them for the GPU. ax: the axis of h; pos: 10 - drop bits per axis in fields of 10, rgba 8:8:8:8
 // After the first segment, all predictions of a segment come first, in any order (later: several threads, SIMD). They wait in pt (h: height
 // and its context, _: colour contexts, c: colour), then the entropy decoder runs alone.
 // Planar nodes weigh the neighbours alike for height and colour (weight(d) is 1 for every d >= 32768, so the cap of near3 changes nothing),
@@ -134,35 +141,50 @@ IN void wait_(Pt *p, const Near *r, int a, int b, int h, const int cub) { int c 
     v128_t num = wasm_i32x4_add(wasm_i32x4_shl(s, 1), wasm_i32x4_splat((int)w)), den = wasm_f64x2_splat((double)(2 * w)), i0 = wasm_i32x4_trunc_sat_f64x2_zero(wasm_f64x2_div(wasm_f64x2_convert_low_i32x4(num), den)), i1 = wasm_i32x4_trunc_sat_f64x2_zero(wasm_f64x2_div(wasm_f64x2_convert_low_i32x4(wasm_i32x4_shuffle(num, num, 2, 3, 2, 3)), den)), df = wasm_i32x4_min(wasm_i32x4_sub(ch, cl), wasm_i32x4_const_splat(127));
     const u32 d0 = r->d[0]; v = wasm_i32x4_extract_lane(i1, 1); c = HGT + spreadClass(hi - lo) * 3 + (d0 < 20 ? 0 : d0 < 167 ? 1 : 2); o.p[0] = wasm_i32x4_extract_lane(i0, 0); o.p[1] = wasm_i32x4_extract_lane(i0, 1) ^ 128; o.p[2] = wasm_i32x4_extract_lane(i1, 0) ^ 128; o.x[0] = MAG[wasm_i32x4_extract_lane(df, 0)]; o.x[1] = MAG[wasm_i32x4_extract_lane(df, 1)]; o.x[2] = MAG[wasm_i32x4_extract_lane(df, 2)]; bc = d0 < 8 ? 0 : d0 < 30 ? 1 : d0 < 120 ? 2 : 3; }
   else { if (!cub) v = predH(r, &c); o = predC(r, a, b, h, cub); bc = o.base < 0 ? 4 : (o.base - COL) / 21; }
-  if (!cub) p->h = (short)(v | (c - HGT) << 10); p->_ = (short)(bc | o.x[0] << 3 | o.x[1] << 6 | o.x[2] << 9); p->c = o.p[0] | o.p[1] << 8 | o.p[2] << 16; }
-IN void decB_(const int cub, int at, int m, const u8 *in, const u32 *T, const u32 *P, Pt *pt, int *hd, Pt *cp, int *ci) { OPEN(in) grid(pt, at, hd, cp, ci);
+  if (!cub) p->h = (short)(v | (c - HGT) << 10); p->_ = (short)(bc | o.x[0] << 3 | o.x[1] << 6 | o.x[2] << 9); p->c = rgbOf(o.p); }
+// colour from the three differences: g, r, b in the middle of their cells
+#define JOIN(pc, e0, e1, e2) { const u32 g_ = (((pc) & 255) >> cdrop) + (e0), r_ = (((pc) >> 8 & 255) >> cdrop) + (e0) + (e1), b_ = (((pc) >> 16 & 255) >> cdrop) + (e0) + (e2); c = diffs((g_ & cm) << cdrop | cmid | ((r_ & cm) << cdrop | cmid) << 8 | ((b_ & cm) << cdrop | cmid) << 16); }
+IN void decB_(const int cub, const int drop, const int cdrop, int at, int m, const u8 *in, const u32 *T, const u32 *P, Pt *pt, int *hd, Pt *cp, int *ci) { OPEN(in) grid(pt, at, hd, cp, ci); const u32 cm = 255 >> cdrop, cmid = MID(cdrop); const int hm = 1023 >> drop, mid = MID(drop);
+#define PLACE(k) if (cub) { a = comp3(k) << drop | mid; b = comp3(k >> 1) << drop | mid; h = comp3(k >> 2) << drop | mid; } else { a = comp2(k) << drop | mid; b = comp2(k >> 1) << drop | mid; h = 0; }
   if (at) {
-    for (int i = at; i < at + m; i++) { u32 k = P[i - at]; int a, b, h; if (cub) { a = comp3(k); b = comp3(k >> 1); h = comp3(k >> 2); } else { a = comp2(k); b = comp2(k >> 1); h = 0; } Near r = near3(pt, i, a, b, h, cub); pt[i].a = a; pt[i].b = b; pt[i].h = h; wait_(&pt[i], &r, a, b, h, cub); }
-    for (int i = at; i < at + m; i++) { const u32 q = (u16)pt[i].h, w2 = (u16)pt[i]._, pc = pt[i].c, bc = w2 & 7; const int z = bc == 4, base = COL + 21 * (int)bc, m0 = w2 >> 3 & 7, m1 = w2 >> 6 & 7, m2 = w2 >> 9 & 7; int h = pt[i].h, g; u32 e, c; FILL();
-      if (cub) { SYM(x0, HGT0, t); } else { SYM(x0, HGT + (q >> 10), t); h = ((int)(q & 1023) + zag(numVal(t, &acc, &used))) & 1023; }
-      SYM(x1, z ? COL0 : base + m0, t); e = zag(numVal(t, &acc, &used)); c = ((pc & 255) + e) & 255; g = MAG[(u8)e]; g = g > 1 ? g : m0 > 0 ? m0 - 1 : 0;
-      SYM(x2, z ? COL0 + 1 : base + 7 + max(g, m1), t); c |= (((pc >> 8 & 255) + zag(numVal(t, &acc, &used))) & 255) << 8; SYM(x3, z ? COL0 + 2 : base + 14 + max(g, m2), t); c |= (((pc >> 16) + zag(numVal(t, &acc, &used))) & 255) << 16;
+    for (int i = at; i < at + m; i++) { u32 k = P[i - at]; int a, b, h; PLACE(k) Near r = near3(pt, i, a, b, h, cub); pt[i].a = a; pt[i].b = b; pt[i].h = h; wait_(&pt[i], &r, a, b, h, cub); }
+    for (int i = at; i < at + m; i++) { const u32 q = (u16)pt[i].h, w2 = (u16)pt[i]._, pc = pt[i].c, bc = w2 & 7; const int z = bc == 4, base = COL + 21 * (int)bc, m0 = w2 >> 3 & 7, m1 = w2 >> 6 & 7, m2 = w2 >> 9 & 7; int h = pt[i].h, g, e, e1, e2; u32 c; FILL();
+      if (cub) { SYM(x0, HGT0, t); } else { SYM(x0, HGT + (q >> 10), t); h = (((int)(q & 1023) >> drop) + zag(numVal(t, &acc, &used)) & hm) << drop | mid; }
+      SYM(x1, z ? COL0 : base + m0, t); e = zag(numVal(t, &acc, &used)); g = MAG[(u8)(e * (1 << cdrop))]; g = g > 1 ? g : m0 > 0 ? m0 - 1 : 0;
+      SYM(x2, z ? COL0 + 1 : base + 7 + max(g, m1), t); e1 = zag(numVal(t, &acc, &used)); SYM(x3, z ? COL0 + 2 : base + 14 + max(g, m2), t); e2 = zag(numVal(t, &acc, &used)); JOIN(pc, e, e1, e2)
       pt[i].h = h; pt[i]._ = 0; pt[i].c = c; }
     return; }
-  for (int j = 0; j < m; j++) { u32 k = P[j]; int a, b, h; if (cub) { a = comp3(k); b = comp3(k >> 1); h = comp3(k >> 2); } else { a = comp2(k); b = comp2(k >> 1); h = 0; } int i = at + j; Near r = near3(pt, i, a, b, h, cub); FILL();
-    if (cub) { SYM(x0, HGT0, t); } else { int c, v = predH(&r, &c); SYM(x0, c, t); h = (v + zag(numVal(t, &acc, &used))) & 1023; }
-    Col o = predC(&r, a, b, h, cub); int z = o.base < 0; u32 e, c; int g; SYM(x1, z ? COL0 : o.base + o.x[0], t); e = zag(numVal(t, &acc, &used)); c = (o.p[0] + e) & 255; g = MAG[(u8)e]; g = g > 1 ? g : o.x[0] > 0 ? o.x[0] - 1 : 0;
-    SYM(x2, z ? COL0 + 1 : o.base + 7 + max(g, o.x[1]), t); c |= ((o.p[1] + zag(numVal(t, &acc, &used))) & 255) << 8; SYM(x3, z ? COL0 + 2 : o.base + 14 + max(g, o.x[2]), t); c |= ((o.p[2] + zag(numVal(t, &acc, &used))) & 255) << 16;
+  for (int j = 0; j < m; j++) { u32 k = P[j]; int a, b, h; PLACE(k) int i = at + j; Near r = near3(pt, i, a, b, h, cub); FILL();
+    if (cub) { SYM(x0, HGT0, t); } else { int c, v = predH(&r, &c); SYM(x0, c, t); h = ((v >> drop) + zag(numVal(t, &acc, &used)) & hm) << drop | mid; }
+    Col o = predC(&r, a, b, h, cub); int z = o.base < 0, g, e, e1, e2; u32 c; const u32 pc = rgbOf(o.p); SYM(x1, z ? COL0 : o.base + o.x[0], t); e = zag(numVal(t, &acc, &used)); g = MAG[(u8)(e * (1 << cdrop))]; g = g > 1 ? g : o.x[0] > 0 ? o.x[0] - 1 : 0;
+    SYM(x2, z ? COL0 + 1 : o.base + 7 + max(g, o.x[1]), t); e1 = zag(numVal(t, &acc, &used)); SYM(x3, z ? COL0 + 2 : o.base + 14 + max(g, o.x[2]), t); e2 = zag(numVal(t, &acc, &used)); JOIN(pc, e, e1, e2)
     pt[i].a = a; pt[i].b = b; pt[i].h = h; pt[i]._ = 0; pt[i].c = c; } }
-void EX(decB)(int cub, int ax, int at, int m, const u8 *in, const u32 *T, const u32 *P, Pt *pt, int *hd, Pt *cp, int *ci, u32 *pos, u32 *rgba) { if (cub) decB_(1, at, m, in, T, P, pt, hd, cp, ci); else decB_(0, at, m, in, T, P, pt, hd, cp, ci);
-  const int sa = ax == 0 ? 10 : 0, sb = ax == 2 ? 10 : 20, sh = 10 * ax; for (int j = 0; j < m; j++) { const Pt *p = &pt[at + j]; u32 c = p->c, g = c & 255; pos[j] = (u32)p->a << sa | (u32)p->b << sb | (u32)p->h << sh; rgba[j] = ((g + (c >> 8)) & 255) | g << 8 | ((g + (c >> 16)) & 255) << 16 | 0xff000000u; } }
-// fills pt from positions that are already decoded, for the attribute decoders
-void EX(fillPt)(int n, int ax, const u32 *pos, Pt *pt) { const int sa = ax == 0 ? 10 : 0, sb = ax == 2 ? 10 : 20, sh = 10 * ax; for (int j = 0; j < n; j++) { pt[j].a = pos[j] >> sa & 1023; pt[j].b = pos[j] >> sb & 1023; pt[j].h = pos[j] >> sh & 1023; pt[j]._ = 0; pt[j].c = 0; } }
+void EX(decB)(int cub, int drop, int cdrop, int ax, int at, int m, const u8 *in, const u32 *T, const u32 *P, Pt *pt, int *hd, Pt *cp, int *ci, u32 *pos, u32 *rgba) { if (cub) decB_(1, drop, cdrop, at, m, in, T, P, pt, hd, cp, ci); else decB_(0, drop, cdrop, at, m, in, T, P, pt, hd, cp, ci);
+  const int sa = ax == 0 ? 10 : 0, sb = ax == 2 ? 10 : 20, sh = 10 * ax; for (int j = 0; j < m; j++) { const Pt *p = &pt[at + j]; u32 c = p->c, g = c & 255; pos[j] = (u32)(p->a >> drop) << sa | (u32)(p->b >> drop) << sb | (u32)(p->h >> drop) << sh; rgba[j] = ((g + (c >> 8)) & 255) | g << 8 | ((g + (c >> 16)) & 255) << 16 | 0xff000000u; } }
+// fills pt from positions (and colours, here as g, r, b) that are already decoded, for the attribute decoders
+void EX(fillPt)(int n, int drop, int ax, const u32 *pos, const u32 *rgba, Pt *pt) { const int mid = MID(drop); const int sa = ax == 0 ? 10 : 0, sb = ax == 2 ? 10 : 20, sh = 10 * ax; for (int j = 0; j < n; j++) { pt[j].a = (pos[j] >> sa & 1023) << drop | mid; pt[j].b = (pos[j] >> sb & 1023) << drop | mid; pt[j].h = (pos[j] >> sh & 1023) << drop | mid; pt[j]._ = 0; const u32 c = rgba ? rgba[j] : 0; pt[j].c = (c >> 8 & 255) | (c & 255) << 8 | (c & 0xff0000); } }
 
 // ---- intensity and class, in stored order, from the same three neighbours
 IN int predI(const u16 *I, const Near *r, const Pt *p, int *ctx) { if (!r->n) { *ctx = INTY + 29; return 0; } u64 s = 0, w = 0; u32 dm = ~0u; int lo = 65536, hi = 0; for (int k = 0; k < r->n; k++) { const Pt *q = r->p[k]; int x = q->a - p->a, y = q->b - p->b, z = q->h - p->h; u32 d = x * x + y * y + z * z, g = weight(d); dm = d < dm ? d : dm; int v = I[r->i[k]]; s += (u64)g * v; w += g; lo = min(lo, v); hi = max(hi, v); } *ctx = INTY + min(width(hi - lo), 8) * 3 + (dm < 20 ? 0 : dm < 167 ? 1 : 2); return (int)((2 * s + w) / (2 * w)); }
 IN int predK(const u8 *C, const Near *r, int *ctx) { if (!r->n) { *ctx = CLS; return 1; } int a = C[r->i[0]], b = r->n > 1 ? C[r->i[1]] : a, c = r->n > 2 ? C[r->i[2]] : b, v = b == c ? b : a, same = (a == v) + (b == v) + (c == v); *ctx = CLS + same + (v == 2 ? 4 : 0); return v; }
-int EX(tokStyle)(int cub, int nseg, const int *cnt, const Pt *pt, const u16 *I, const u8 *C, int *hd, Pt *cp, int *ci, u16 *tok, u8 *raw, int *count) { openRaw(raw); const u16 *t0 = tok; int at = 0;
-  for (int s = 0; s < nseg; s++) { grid(pt, at, hd, cp, ci); for (int e = at + cnt[s]; at < e; at++) { Near r = near3(pt, at, pt[at].a, pt[at].b, pt[at].h, cub); int c; if (I) { int v = predI(I, &r, &pt[at], &c); *tok++ = numTok(zig((short)(I[at] - v)) & 0xffff, c); } if (C) { int v = predK(C, &r, &c); if (C[at] == v) *tok++ = (u16)(c << 6); else if (C[at] < 62) *tok++ = (u16)(c << 6 | (2 + C[at])); else { *tok++ = (u16)(c << 6 | 1); put(C[at], 8); } } } }
+// The low colour bits (cdrop of them, at most 2) of g, r, b. pt.c of the neighbours has their whole colours. If a neighbour has the same colour
+// as far as the display shows it, its low bits are the context: often it was painted from the same pixel. Else the weighted mean of the neighbours
+// says where in the cell the value should be; the error of g is added to r and b. next(context) returns the low bits of channel k
+#define LOWCOL(next) { const int m_ = (1 << cdrop) - 1; const u32 hi_ = 0x010101u * (255 & ~m_), mine = pt[at].c; int same = 0; u32 near_ = 0, full = 0; for (int k = 0; k < r.n; k++) if (!((r.p[k]->c ^ mine) & hi_)) { if (!same) { near_ = r.p[k]->c; same = 1; } else same += !((r.p[k]->c ^ near_) & 0xffffff); } \
+  if (same) { int ok = 1; for (int k = 0; k < 3; k++) { const int l = near_ >> 8 * k & m_; int v; next(LOWS + 24 * k + 8 * (same - 1) + 4 * ok + l, k, v) ok &= v == l; full |= (u32)v << 8 * k; } } \
+  else { u32 s_[3] = {0, 0, 0}, w_ = 0; int lo_[3] = {255, 255, 255}, up_[3] = {0, 0, 0}, err = 0; for (int k = 0; k < r.n; k++) { const Pt *q = r.p[k]; const int x = q->a - pt[at].a, y = q->b - pt[at].b, z = q->h - pt[at].h; const u32 g = weight(x * x + y * y + z * z); w_ += g; for (int j = 0; j < 3; j++) { const int v = q->c >> 8 * j & 255; s_[j] += g * v; lo_[j] = min(lo_[j], v); up_[j] = max(up_[j], v); } } \
+    for (int k = 0; k < 3; k++) { const int cell = mine >> 8 * k & 255 & ~m_, p_ = (r.n ? (int)((2 * s_[k] + w_) / (2 * w_)) : 128) + err, d = min(max(p_ - cell, -1), m_ + 1), sp = r.n ? up_[k] - lo_[k] : 255; int v; next(LOWC + 24 * k + 6 * (sp == 0 ? 0 : sp < 4 ? 1 : sp < 12 ? 2 : 3) + d + 1, k, v) if (!k) err = cell + v - p_; full |= (u32)v << 8 * k; } } pt[at].c = (mine & hi_) | full; }
+int EX(tokStyle)(int cub, int cdrop, int nseg, const int *cnt, Pt *pt, const u16 *I, const u8 *C, int *hd, Pt *cp, int *ci, u16 *tok, u8 *raw, int *count) { openRaw(raw); const u16 *t0 = tok; int at = 0;
+  for (int s = 0; s < nseg; s++) { grid(pt, at, hd, cp, ci); for (int e = at + cnt[s]; at < e; at++) { Near r = near3(pt, at, pt[at].a, pt[at].b, pt[at].h, cub); int c; if (I) { int v = predI(I, &r, &pt[at], &c); *tok++ = numTok(zig((short)(I[at] - v)) & 0xffff, c); } if (C) { int v = predK(C, &r, &c); if (C[at] == v) *tok++ = (u16)(c << 6); else if (C[at] < 62) *tok++ = (u16)(c << 6 | (2 + C[at])); else { *tok++ = (u16)(c << 6 | 1); put(C[at], 8); } }
+#define TOKL(c_, k, v) { v = pt[at].c >> 8 * (k) & m_; *tok++ = (u16)((c_) << 6 | v); }
+    if (cdrop) LOWCOL(TOKL) } }
   while ((tok - t0) & 3) *tok++ = CLS << 6; *count = (int)(tok - t0); return closeRaw(raw); }
 #define NEXT(ctx) { u32 x_ = xs[ti & 3]; FILL(); SYM(x_, ctx, t); xs[ti++ & 3] = x_; }
-void EX(decStyle)(int cub, int nseg, const int *cnt, const u8 *in, const u32 *T, const Pt *pt, u16 *I, u8 *C, int *hd, Pt *cp, int *ci) { OPEN(in) u32 xs[4] = {x0, x1, x2, x3}; int ti = 0, at = 0;
-  for (int s = 0; s < nseg; s++) { grid(pt, at, hd, cp, ci); for (int e = at + cnt[s]; at < e; at++) { Near r = near3(pt, at, pt[at].a, pt[at].b, pt[at].h, cub); int c; if (I) { int v = predI(I, &r, &pt[at], &c); NEXT(c) I[at] = (u16)(v + zag(numVal(t, &acc, &used))); } if (C) { int v = predK(C, &r, &c); NEXT(c) if (!t) C[at] = v; else if (t > 1) C[at] = t - 2; else { FILL(); C[at] = (u8)acc; used += 8; } } } } }
+// rgba: gets the exact colours, if the display leaves some bits out
+void EX(decStyle)(int cub, int cdrop, int nseg, const int *cnt, const u8 *in, const u32 *T, Pt *pt, u32 *rgba, u16 *I, u8 *C, int *hd, Pt *cp, int *ci) { OPEN(in) u32 xs[4] = {x0, x1, x2, x3}; int ti = 0, at = 0;
+  for (int s = 0; s < nseg; s++) { grid(pt, at, hd, cp, ci); for (int e = at + cnt[s]; at < e; at++) { Near r = near3(pt, at, pt[at].a, pt[at].b, pt[at].h, cub); int c; if (I) { int v = predI(I, &r, &pt[at], &c); NEXT(c) I[at] = (u16)(v + zag(numVal(t, &acc, &used))); } if (C) { int v = predK(C, &r, &c); NEXT(c) if (!t) C[at] = v; else if (t > 1) C[at] = t - 2; else { FILL(); C[at] = (u8)acc; used += 8; } }
+#define DECL(c_, k, v) { NEXT(c_) v = (int)t; }
+    if (cdrop) { LOWCOL(DECL) const u32 c_ = pt[at].c; rgba[at] = (c_ >> 8 & 255) | (c_ & 255) << 8 | (c_ & 0xff0000) | 0xff000000u; } } } }
 
 // ---- time order. The next point in time is named by its rank: how many unused points lie closer to the place where the scan is expected to be.
 // Times are steps of a clock (unit, found by the converter; 0 = steps of the last bit) and a multiple of the pulse period plus a small rest

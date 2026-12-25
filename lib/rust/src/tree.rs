@@ -7,10 +7,10 @@ use std::collections::HashMap;
 
 /// steps per level, grid cells per node side (log2), most steps, points in a leaf, points a child needs
 pub const PER: usize = 2;
-pub const GRID: u32 = 7;
+pub const GRID: u32 = 6;
 pub const KMAX: usize = 62;
-const LEAF: usize = 20000;
-const TINY: usize = 1000;
+const LEAF: usize = 10000;
+const TINY: usize = 250;
 const COARSE: usize = 8;
 
 /// A chosen point close to the side of a tile, for the tiles next to it

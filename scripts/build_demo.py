@@ -103,7 +103,7 @@ def write_copc(J, rec, src, crs, out):
     struct.pack_into('<15Q', H, 255, *[int(np.count_nonzero(ret == r)) for r in range(1, 16)])
     struct.pack_into('<6d', H, 179, hi[0], lo[0], hi[1], lo[1], hi[2], lo[2])
     gps = np.frombuffer(rec[:, 22:30].tobytes(), '<f8')
-    struct.pack_into('<5d2Q2d', H, 375 + 54, lo[0] + half, lo[1] + half, lo[2] + half, half, 2 * half / 128, end + 60, len(pages), gps.min(), gps.max())
+    struct.pack_into('<5d2Q2d', H, 375 + 54, lo[0] + half, lo[1] + half, lo[2] + half, half, 2 * half / 2 ** J['grid'], end + 60, len(pages), gps.min(), gps.max())
     f.seek(0)
     f.write(H)
     f.close()
@@ -147,7 +147,7 @@ if __name__ == '__main__':
             src = os.path.join(tmp, 'demo.laz' if pf & 128 else 'demo.las')
             shutil.copy(a.source, src)
         crs = wkt_only(vlrs, None if pf & 63 in (2, 3) else a.source)  # format 2 and 3: to_format7 has warned already
-        node('lib/node/convert.mjs', src, os.path.join(tmp, 'demo.srp'), '--no-overlap', '--dump=' + tmp)
+        node('lib/node/convert.mjs', src, os.path.join(tmp, 'demo.srp'), '--no-overlap', '--page=4096', '--dump=' + tmp)
         J, rec = json.load(open(os.path.join(tmp, 'nodes.json'))), np.fromfile(os.path.join(tmp, 'rec.bin'), np.uint8).reshape(-1, RL)
         morton_order(J, rec)
         rec.tofile(os.path.join(tmp, 'rec.bin'))

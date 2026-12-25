@@ -1,6 +1,6 @@
 //! Step 7: header | directory | core | fine | attribute model + style | cold | index pages | metadata. See format/SPEC.md
 use crate::clock::Clock;
-use crate::codec::Model;
+use crate::codec::{Model, CDROP, HI};
 use crate::input::Input;
 use crate::node::{compressor, squeeze, Coded, Color, Field, Region, LEVEL};
 use crate::tree::{Leaf, Tree, GRID, PER};
@@ -10,7 +10,6 @@ use std::fs::File;
 use std::io::{BufWriter, Write};
 
 const HEADER: u64 = 256;
-const HI: u8 = 10;
 
 pub struct Survey<'a> {
     pub inputs: &'a [Input],
@@ -136,7 +135,7 @@ impl Survey<'_> {
         }).collect());
         let wkt = self.inputs.iter().find_map(|q| q.wkt.as_ref().filter(|w| !w.is_empty())).map_or("null".into(), |w| quote(w));
         format!(
-            r#"{{"format":"SRP","version":"0.8","pointFormat":{},"recordLength":{},"color":{color},"fields":[{fields}],"time":{{"unit":{},"periods":[{periods}]}},"layers":[{layers}],"trees":[{trees}],"wkt":{wkt}}}"#,
+            r#"{{"format":"SRP","version":"0.9","pointFormat":{},"recordLength":{},"color":{color},"fields":[{fields}],"time":{{"unit":{},"periods":[{periods}]}},"layers":[{layers}],"trees":[{trees}],"wkt":{wkt}}}"#,
             q.pf, q.rl, js(self.clock.unit)
         )
     }
@@ -243,7 +242,7 @@ impl Survey<'_> {
         let mut h = [0u8; HEADER as usize];
         let mut put = |o: usize, b: &[u8]| h[o..o + b.len()].copy_from_slice(b);
         put(0, b"SRP\x1a");
-        put(4, &[0, 8, PER as u8]);
+        put(4, &[0, 9, PER as u8]);
         put(8, &(self.points as u64).to_le_bytes());
         put(16, &(self.nodes.len() as u64).to_le_bytes());
         for a in 0..3 {
@@ -254,7 +253,8 @@ impl Survey<'_> {
             put(172 + 4 * a, &(self.max[a] as i32).to_le_bytes());
         }
         let levels = self.nodes.iter().map(|q| q.d + 1).max().unwrap();
-        put(84, &[self.root as u8, GRID as u8, HI, levels as u8]);
+        put(224, &[CDROP as u8]);
+        put(84, &[self.root as u8, GRID as u8, HI as u8, levels as u8]);
         put(88, &HEADER.to_le_bytes());
         put(96, &(used.0 as u32).to_le_bytes());
         put(100, &(used.1 as u32).to_le_bytes());

@@ -32,11 +32,11 @@ test('精密座標は 3*lb ビットずつ、下位ビットから詰めて並�
 
 test('ヘッダーの位置は仕様書どおり', () => {
   const b = new Uint8Array(256), v = new DataView(b.buffer);
-  b.set([0x53, 0x52, 0x50, 0x1a, 0, 8, 2]); v.setBigUint64(8, 1000n, true); v.setBigUint64(16, 3n, true);
-  v.setFloat64(24, 0.01, true); v.setInt32(72, -5, true); b.set([17, 7, 10, 4], 84); v.setBigUint64(88, 256n, true); v.setBigUint64(104, 4096n, true);
+  b.set([0x53, 0x52, 0x50, 0x1a, 0, 9, 2]); v.setBigUint64(8, 1000n, true); v.setBigUint64(16, 3n, true);
+  v.setFloat64(24, 0.01, true); v.setInt32(72, -5, true); b.set([17, 6, 9, 4], 84); b[224] = 2; v.setBigUint64(88, 256n, true); v.setBigUint64(104, 4096n, true);
   v.setBigUint64(112, 5000n, true); v.setBigUint64(152, 9000n, true); v.setFloat64(192, 300, true); v.setBigUint64(216, 9000n, true);
   const h = SRP.readHeader(b);
-  assert.deepEqual([h.points, h.nodes, h.scale[0], h.root[0], h.rootLog2, h.gridLog2, h.hiBits, h.levels, h.dirOff, h.firstRead, h.regions.core, h.fileLen, h.step0, h.next], [1000, 3, 0.01, -5, 17, 7, 10, 4, 256, 4096, 5000, 9000, 300, 9000]);
+  assert.deepEqual([h.points, h.nodes, h.scale[0], h.root[0], h.rootLog2, h.gridLog2, h.hiBits, h.levels, h.cdrop, h.dirOff, h.firstRead, h.regions.core, h.fileLen, h.step0, h.next], [1000, 3, 0.01, -5, 17, 6, 9, 4, 2, 256, 4096, 5000, 9000, 300, 9000]);
 });
 
 test('SRPでないファイルと、対応していない版は読まない', () => {
@@ -46,6 +46,8 @@ test('SRPでないファイルと、対応していない版は読まない', ()
   b[5] = 6; // 版0.6は同じ段の点からも予測していたので、版0.7以降の復号器では正しく戻らない
   assert.throws(() => SRP.readHeader(b), /not supported/);
   b[5] = 7; // 版0.7は取得順の時刻の文脈が少ない
+  assert.throws(() => SRP.readHeader(b), /not supported/);
+  b[5] = 8; // 版0.8は表示用の点に、色の全部の桁を入れていた
   assert.throws(() => SRP.readHeader(b), /not supported/);
 });
 

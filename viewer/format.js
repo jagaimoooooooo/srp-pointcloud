@@ -1,13 +1,15 @@
-// SRP v0.8 draft reader (same code as the converter uses)
+// SRP v0.9 draft reader (same code as the converter uses)
 self.SRP = (() => {
-// SRP v0.8 draft - shared by the converter, the tools and the browser viewer (no dependencies)
-const MAGIC = 0x1a505253, HEADER = 256, NCTX = 426, MODEL = NCTX * 64 * 2, ACTX = 102, AMODEL = ACTX * 64 * 2, REGIONS = ['core', 'fine', 'style', 'cold'];
+// SRP v0.9 draft - shared by the converter, the tools and the browser viewer (no dependencies)
+const MAGIC = 0x1a505253, HEADER = 256, NCTX = 426, MODEL = NCTX * 64 * 2, ACTX = 246, AMODEL = ACTX * 64 * 2, REGIONS = ['core', 'fine', 'style', 'cold'];
 // Points are chosen in steps. Step k holds the points that keep a distance of spacing(h, k) to all points chosen before,
 // so every step covers the whole scene evenly and has about twice the points of the step before. A segment is one step of one node
 // (or a few steps, when they are small); k is its first step.
 const spacing = (h, k) => h.step0 * 2 ** (-k / h.perLevel);
 // Stored order of the points of a node: segment after segment, inside a segment by sort key. Positions, exact low bits and the style region
 // follow it. The cold region follows acquisition time instead, because everything in it compresses far better that way.
+// Display points have h.hiBits bits per axis (of the side of their node); lowBits more follow in the fine region. Their colours leave out the
+// lowest h.cdrop bits of every channel, which are in the style region
 const lowBits = (h, d) => Math.max(0, h.rootLog2 - d - h.hiBits);
 const fineLen = (n, lb) => Math.ceil(3 * lb * n / 8);
 const nodeOrigin = (h, nd, a) => h.root[a] + [nd.x, nd.y, nd.z][a] * 2 ** (h.rootLog2 - nd.d);
@@ -16,28 +18,29 @@ function crc32(b) { let c = -1; for (let i = 0; i < b.length; i++) c = CRC[(c ^ 
 
 // ---------- core codec: thin wrapper round codec.wasm
 async function createCodec(wasm) {
-  const { instance: { exports: X } } = await WebAssembly.instantiate(wasm, {}), base = X.__heap_base.value + 15 & ~15, size = n => n * 2304; let T = 0, TA = 0, from0 = base; X.init();
+  const { instance: { exports: X } } = await WebAssembly.instantiate(wasm, {}), base = X.__heap_base.value + 15 & ~15, size = n => n * 2304; let T = 0, TA = 0, drop = 0, cdrop = 0, from0 = base; X.init();
   const need = b => { const have = X.memory.buffer.byteLength; if (b > have) X.memory.grow(Math.ceil((b - have) / 65536)); };
   const plan = (from, ...sizes) => { const r = []; for (const s of sizes) { r.push(from); from = Math.ceil((from + s) / 16) * 16; } need(from + 64); return r; };
   const CELLS = 4 * 16390, K = { X, plan, get start() { return from0; }, u8: (p, n) => new Uint8Array(X.memory.buffer, p, n), u16: (p, n) => new Uint16Array(X.memory.buffer, p, n), u32: (p, n) => new Uint32Array(X.memory.buffer, p, n), f64: (p, n) => new Float64Array(X.memory.buffer, p, n), CELLS,
-    setModel(freq, attr = null) { const [f, t, ta] = plan(base, MODEL, size(NCTX), size(ACTX)); this.u16(f, MODEL / 2).set(freq); X.tables(f, t, NCTX); T = t; TA = ta; from0 = ta + size(ACTX); if (attr) this.setAttributeModel(attr); },
+    // h: the header, or just { hiBits, cdrop }. The decoders below need it
+    setModel(freq, attr, h) { drop = 10 - h.hiBits; cdrop = h.cdrop; const [f, t, ta] = plan(base, MODEL, size(NCTX), size(ACTX)); this.u16(f, MODEL / 2).set(freq); X.tables(f, t, NCTX); T = t; TA = ta; from0 = ta + size(ACTX); if (attr) this.setAttributeModel(attr); },
     setAttributeModel(freq) { const [f] = plan(from0, AMODEL); this.u16(f, AMODEL / 2).set(freq); X.tables(f, TA, ACTX); },
     // seg: compressed segments, count: points in each, nd: { cub, ax }. state: what an earlier call returned for the segments before these.
-    // Returns 10:10:10 positions and RGBA of the points of segments from.., and with keep the state for the next segments
+    // Returns positions (hiBits per axis, x | y << 10 | z << 20) and RGBA of the points of segments from.., and with keep the state for the next segments
     decode(seg, count, nd, from = 0, state = null, keep = false) { const S = seg.length, sum = (a, b) => { let t = 0; for (let i = a; i < b; i++) t += count[i]; return t; }, q0 = state ? state.q : 0, all = q0 + sum(0, S), total = sum(from, S), big = Math.max(...seg.map(p => p.length)), most = Math.max(...count.slice(0, S));
       let [i, M, M2, g, P, pt, hd, cp, ci, p, c] = plan(from0, big + 8, 4 * all, 4 * all, 4 * all + 32, 4 * most, 12 * all, CELLS, 12 * all + 48, 4 * all, 4 * most, 4 * most), q = q0, w = 0; const pos = new Uint32Array(total), rgba = new Uint8Array(4 * total); if (state) { this.u32(M, q).set(state.M); this.u8(pt, 12 * q).set(state.pt); }
-      seg.forEach((b, s) => { const m = count[s]; this.u8(i, b.length).set(b); const la = b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24; X.decA(nd.cub, q, m, i + 4, T, M, g, P); X.decB(nd.cub, nd.ax, q, m, i + 4 + la, T, P, pt, hd, cp, ci, p, c); if (s < S - 1 || keep) { X.mergeKeys(q, M, m, P, M2); [M, M2] = [M2, M]; } q += m; if (s >= from) { pos.set(this.u32(p, m), w); rgba.set(this.u8(c, 4 * m), 4 * w); w += m; } });
+      seg.forEach((b, s) => { const m = count[s]; this.u8(i, b.length).set(b); const la = b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24; X.decA(nd.cub, drop, q, m, i + 4, T, M, g, P); X.decB(nd.cub, drop, cdrop, nd.ax, q, m, i + 4 + la, T, P, pt, hd, cp, ci, p, c); if (s < S - 1 || keep) { X.mergeKeys(q, M, m, P, M2); [M, M2] = [M2, M]; } q += m; if (s >= from) { pos.set(this.u32(p, m), w); rgba.set(this.u8(c, 4 * m), 4 * w); w += m; } });
       return { pos, rgba, m: total, state: keep ? { q, M: this.u32(M, q).slice(), pt: this.u8(pt, 12 * q).slice() } : null }; },
-    // intensity and class of all points, stored order. pos: positions of the whole node
-    style(b, count, nd, pos) { const n = pos.length, has = b[0]; if (!has) return {}; const [i, p, pt, I, C, hd, cp, ci, cnt] = plan(from0, b.length + 8, 4 * n, 12 * n, 2 * n, n, CELLS, 12 * n + 48, 4 * n, 4 * count.length); this.u8(i, b.length - 4).set(b.subarray(4)); this.u32(p, n).set(pos); this.u32(cnt, count.length).set(count); X.fillPt(n, nd.ax, p, pt); X.decStyle(nd.cub, count.length, cnt, i, TA, pt, has & 1 ? I : 0, has & 2 ? C : 0, hd, cp, ci);
-      const mul = b[2] | b[3] << 8, out = {}; if (has & 1) { const v = this.u16(I, n).slice(); if (mul > 1) for (let j = 0; j < n; j++) v[j] *= mul; out.intensity = new Uint8Array(v.buffer); } if (has & 2) out.class = this.u8(C, n).slice(); return out; },
+    // intensity, class and exact colour of all points, stored order. pos, rgba: what decode() returns for the whole node
+    style(b, count, nd, pos, rgba) { const n = pos.length, has = b[0]; if (!has) return {}; const [i, p, pt, I, C, hd, cp, ci, cnt, c] = plan(from0, b.length + 8, 4 * n, 12 * n, 2 * n, n, CELLS, 12 * n + 48, 4 * n, 4 * count.length, 4 * n); this.u8(i, b.length - 4).set(b.subarray(4)); this.u32(p, n).set(pos); this.u32(cnt, count.length).set(count); this.u8(c, 4 * n).set(rgba); X.fillPt(n, drop, nd.ax, p, c, pt); X.decStyle(nd.cub, cdrop, count.length, cnt, i, TA, pt, c, has & 1 ? I : 0, has & 2 ? C : 0, hd, cp, ci);
+      const mul = b[2] | b[3] << 8, out = { rgba: this.u8(c, 4 * n).slice() }; if (has & 1) { const v = this.u16(I, n).slice(); if (mul > 1) for (let j = 0; j < n; j++) v[j] *= mul; out.intensity = new Uint8Array(v.buffer); } if (has & 2) out.class = this.u8(C, n).slice(); return out; },
     // order[j] = stored index of the point that is number j in time, and the times
-    path(b, nd, pos, unit, period, line) { const n = pos.length, [i, p, pt, hd, nx, pv, cand, o, t] = plan(from0, b.length + 8, 4 * n, 12 * n, CELLS, 4 * n, 4 * n, 8 * 520, 4 * n, 8 * n); this.u8(i, b.length).set(b); this.u32(p, n).set(pos); X.fillPt(n, nd.ax, p, pt); X.decPath(n, pt, i, TA, 1, unit, period, line, hd, nx, pv, cand, o, t); return { order: this.u32(o, n).slice(), time: this.f64(t, n).slice() }; } };
+    path(b, nd, pos, unit, period, line) { const n = pos.length, [i, p, pt, hd, nx, pv, cand, o, t] = plan(from0, b.length + 8, 4 * n, 12 * n, CELLS, 4 * n, 4 * n, 8 * 520, 4 * n, 8 * n); this.u8(i, b.length).set(b); this.u32(p, n).set(pos); X.fillPt(n, drop, nd.ax, p, 0, pt); X.decPath(n, pt, i, TA, 1, unit, period, line, hd, nx, pv, cand, o, t); return { order: this.u32(o, n).slice(), time: this.f64(t, n).slice() }; } };
   return K;
 }
 // exact low bits (3*lb bits per point, stored order) -> x, y, z per point
 function decodeFine(b, n, lb) { const o = new Uint32Array(3 * n), k = 2 ** lb - 1; let acc = 0, have = 0, p = 0; if (lb) for (let i = 0; i < 3 * n; i++) { while (have < lb) { acc = (acc | b[p++] << have) >>> 0; have += 8; } o[i] = acc & k; acc = lb === 32 ? 0 : acc >>> lb; have -= lb; } return o; }
-const packLow = (x, y, z, lb) => lb <= 10 ? x | y << 10 | z << 20 : x >>> lb - 10 | y >>> lb - 10 << 10 | z >>> lb - 10 << 20; // what the GPU gets: 20 bits per axis in all
+const packLow = (x, y, z, lb) => lb <= 10 ? x | y << 10 | z << 20 : x >>> lb - 10 | y >>> lb - 10 << 10 | z >>> lb - 10 << 20; // what the GPU gets: hiBits + 10 bits per axis in all
 
 // ---------- attributes: columns of w-byte values, split in byte planes, one deflate stream per region and node
 // method bit 0: difference to the previous value (zigzag); bit 1: points regrouped by source id first
@@ -72,12 +75,12 @@ function decodeCtx(b, n, w) {
   for (let i = 0; i < n; i++) { const o = M.row(c), r = Math.floor(R / M.t[c]), v = Math.min(M.t[c] - 1, Math.floor((C - L) / r)); let s = 0, lo = 0; while (lo + M.f[o + s] <= v) lo += M.f[o + s++]; L += r * lo; R = r * M.f[o + s];
     for (;;) { if (Math.floor(L / TOP) !== Math.floor((L + R) / TOP)) { if (R >= BOT) break; R = BOT - L % BOT; } C = C % TOP * 256 + next(); L = L % TOP * 256; R *= 256; }
     const x = list[s]; for (let q = 0; q < w; q++) col[i * w + q] = x >>> 8 * q; M.up(c, s); c = s; } return col; }
-// style region of one node: u8 what is there (1 intensity, 2 class), u8 0, u16 factor of the intensities, coded block.
+// style region of one node: u8 what is there (1 intensity, 2 class), u8 0, u16 factor of the intensities, coded block (it also has the low colour bits).
 // cold region of one node: u8 1 if in time order, u8 number of the pulse period (0 none), u16 0, u32 length of the time block, time block, then
 // 4 bytes per column (kind | method << 4, 24-bit length) and the columns. kind 0: one value for all, 1: deflate, 2: stored, 3: range coded (method 0).
-// Returns columns in stored order. inflate: bytes -> bytes (may be async). pos: decoded positions of the whole node
-async function decodeAttributes(h, K, nd, pos, style, cold, inflate) {
-  const n = nd.n, out = style ? K.style(style, nd.count, nd, pos) : {}; if (!cold) return out; const timed = cold[0] & 1, at = cold[0] & 2 ? 16 : 8, line = at > 8 ? new DataView(cold.buffer, cold.byteOffset + 8, 8).getFloat64(0, true) : 0, len = (cold[4] | cold[5] << 8 | cold[6] << 16 | cold[7] << 24) >>> 0, tm = h.info.time, path = timed ? K.path(cold.subarray(at, at + len), nd, pos, tm.unit, cold[1] ? tm.periods[cold[1] - 1] : 0, line) : null, list = h.info.fields.filter(f => f.region === 'cold' && !(timed && f.name === 'gps')), b = cold.subarray(at + len);
+// Returns columns in stored order, and rgba, the exact colours. inflate: bytes -> bytes (may be async). pos, rgba: display points of the whole node
+async function decodeAttributes(h, K, nd, pos, rgba, style, cold, inflate) {
+  const n = nd.n, out = style ? K.style(style, nd.count, nd, pos, rgba) : {}; if (!cold) return out; const timed = cold[0] & 1, at = cold[0] & 2 ? 16 : 8, line = at > 8 ? new DataView(cold.buffer, cold.byteOffset + 8, 8).getFloat64(0, true) : 0, len = (cold[4] | cold[5] << 8 | cold[6] << 16 | cold[7] << 24) >>> 0, tm = h.info.time, path = timed ? K.path(cold.subarray(at, at + len), nd, pos, tm.unit, cold[1] ? tm.periods[cold[1] - 1] : 0, line) : null, list = h.info.fields.filter(f => f.region === 'cold' && !(timed && f.name === 'gps')), b = cold.subarray(at + len);
   if (path) { const t = new Float64Array(n); for (let j = 0; j < n; j++) t[path.order[j]] = path.time[j]; out.gps = new Uint8Array(t.buffer); } let o = 4 * list.length, group = null;
   for (const [q, f] of list.entries()) { const w = f.width, kind = b[4 * q] & 15, method = b[4 * q] >> 4, l = b[4 * q + 1] | b[4 * q + 2] << 8 | b[4 * q + 3] << 16, part = b.subarray(o, o + l); o += l; let c;
     if (kind === 0) { c = new Uint8Array(n * w); for (let i = 0; i < n; i++) c.set(part, i * w); } else c = kind === 3 ? decodeCtx(part, n, w) : decodeColumn(kind === 1 ? await inflate(part) : part, n, w, method, group);
@@ -89,9 +92,9 @@ async function decodeAttributes(h, K, nd, pos, style, cold, inflate) {
 // base: where this part starts in the file. Later surveys can be appended as whole parts; next says where the following part starts (0 = none)
 function readHeader(buf, base = 0) {
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength), u64 = o => Number(dv.getBigUint64(o, true)), at = o => base + u64(o), f3 = o => [0, 8, 16].map(i => dv.getFloat64(o + i, true)), i3 = o => [0, 4, 8].map(i => dv.getInt32(o + i, true));
-  if (dv.getUint32(0, true) !== MAGIC) throw new Error('not an SRP file'); if (buf[4] !== 0 || buf[5] !== 8) throw new Error(`SRP ${buf[4]}.${buf[5]} is not supported by this 0.8 reader`);
+  if (dv.getUint32(0, true) !== MAGIC) throw new Error('not an SRP file'); if (buf[4] !== 0 || buf[5] !== 9) throw new Error(`SRP ${buf[4]}.${buf[5]} is not supported by this 0.9 reader`);
   return { base, version: buf[4] + '.' + buf[5], perLevel: buf[6], points: u64(8), nodes: u64(16), scale: f3(24), offset: f3(48), root: i3(72), rootLog2: buf[84], gridLog2: buf[85], hiBits: buf[86], levels: buf[87], dirOff: at(88), dirLen: dv.getUint32(96, true), dirRaw: dv.getUint32(100, true), firstRead: at(104),
-    regions: { core: at(112), fine: at(120), style: at(128), cold: at(136) }, meta: at(144), fileLen: u64(152), min: i3(160), max: i3(172), dirCrc: dv.getUint32(184, true), step0: dv.getFloat64(192, true), attrOff: at(200), attrLen: dv.getUint32(208, true), next: u64(216) };
+    regions: { core: at(112), fine: at(120), style: at(128), cold: at(136) }, meta: at(144), fileLen: u64(152), min: i3(160), max: i3(172), dirCrc: dv.getUint32(184, true), step0: dv.getFloat64(192, true), attrOff: at(200), attrLen: dv.getUint32(208, true), next: u64(216), cdrop: buf[224] };
 }
 function readDirectory(h, dir) { // directory: json length, json, display model, then one root page per tree
   const dv = new DataView(dir.buffer, dir.byteOffset, dir.byteLength), jl = dv.getUint32(0, true); h.info = JSON.parse(new TextDecoder().decode(dir.subarray(4, 4 + jl))); let o = 4 + jl; h.model = new Uint16Array(Uint8Array.prototype.slice.call(dir, o, o + MODEL).buffer); o += MODEL; h.known = [];

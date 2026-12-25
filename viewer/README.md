@@ -13,12 +13,12 @@
 
 | URL | 表示 |
 | --- | --- |
-| `index.html` | 静岡市中心部の6,218万点（`shizuoka-center.srp`、559 MB、VIRTUAL SHIZUOKA、CC BY 4.0）をSRPだけで。模擬回線は、ファイル全体をメモリに読むので選べない。このファイルが無ければ、下の比較になる |
+| `index.html` | 静岡市中心部の6,218万点（`shizuoka-center.srp`、556 MB、VIRTUAL SHIZUOKA、CC BY 4.0）をSRPだけで。模擬回線は、ファイル全体をメモリに読むので選べない。このファイルが無ければ、下の比較になる |
 | `?compare` | このうち静岡駅周辺の763万点（図郭08ND8704を形式7に移したもの）を、COPC、3D Tiles、SRPで同時に。`npm run bench` と `npm run test:viewer` はこちらを使う |
 | `?srp=<ファイル名>` | 同じフォルダーのSRPファイル1つ。隣に `<名前>.json`（`title` と、出典のHTMLの `credit`）を置くと、説明と出典を差し替える |
 | `cesium/` | 既定の表示と同じ6,218万点を、改造していないCesiumJSで、地理院タイルに重ねて表示する。CesiumJSと `lib/` は `npm run build:cesium` で `cesium/vendor/` に写す（Gitには入れない）。Pagesのワークフローも同じことをする |
 
-既定の表示の点群は `npm run build:center` で、公開されているLAZから作ります。比較の点群は、タグ `shizuoka-data-v0.8` のReleasesにあります（`gh release download shizuoka-data-v0.8 --dir viewer --pattern '*.bin'`）。
+既定の表示の点群は `npm run build:center` で、公開されているLAZから作ります。比較の点群は、タグ `shizuoka-data-v0.9` のReleasesにあります（`gh release download shizuoka-data-v0.9 --dir viewer --pattern '*.bin'`）。
 
 ## 開発
 
