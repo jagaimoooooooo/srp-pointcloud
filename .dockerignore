@@ -1,0 +1,8 @@
+*
+!package.json
+!package-lock.json
+!lib
+!viewer
+viewer/*.srp
+viewer/demo-*.bin
+viewer/tiles-*

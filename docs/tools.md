@@ -30,7 +30,7 @@ npm run restore -- city.srp 2026.las 2                   # 3つ目の入力だ�
 | `lib/node/convert.mjs`、`prepare.mjs`、`node-coder.mjs` | 変換。LAZの展開と間引き（`prepare.mjs`）、塊ごとの圧縮（`node-coder.mjs`）は複数のコアで行う |
 | `lib/node/append.mjs` | 追記。すでにある点と索引は書き換えない |
 | `lib/node/verify.mjs`、`restore.mjs`、`tools.mjs` | 検査と復元 |
-| `lib/node/relay.mjs`、`relay-source.mjs`、`relay-las.mjs`、`relay-worker.mjs`、`relay.html` | 中継サーバー。HTTPとキャッシュ、点群を探して読む処理、LASとLAZの段階表示、塊の変換、一覧のページ |
+| `lib/node/relay.mjs`、`relay-source.mjs`、`relay-las.mjs`、`relay-worker.mjs`、`relay-jobs.mjs`、`relay-key.mjs`、`relay.html`、`live.html`、`live.js` | 中継サーバー。HTTPとキャッシュ、点群を探して読む処理、LASとLAZの段階表示、塊の変換、一覧のページ |
 
 ## 中継サーバー
 
@@ -51,7 +51,8 @@ npm run relay -- s3://bucket/key.copc.laz                   # 公開されてい
 | `--threads=4` | 使うCPUコアの数。指定しなければ自動で、最大8 |
 | `--cache-dir=フォルダー` | 変換したLASとLAZの置き場所。指定しなければ `~/.cache/srp-relay` |
 | `--recursive` | 下のフォルダーも探す |
-| `--cors` | ほかのサイトのページからの読み込みを許す |
+| `--cors` | ほかのサイトのページからの読み込みを許す。合言葉とは一緒に使えない |
+| `--no-key` | 合言葉なしで、ほかのPCからの接続を許す |
 
 起動すると、粗い塊を先に変換しておきます。開くのが起動の数秒後なら、最初の表示はほぼ待ちません。
 
@@ -86,13 +87,49 @@ npm run relay -- s3://bucket/key.copc.laz                   # 公開されてい
 - 変換したファイルは自動では消えません。不要になったら `--cache-dir` のフォルダーごと消してください。元のファイルが変わると作り直し、古い方を消します
 - 重なったコースは分けません（`--no-overlap` と同じ）
 
+### 変換の様子を見る
+
+一覧の「変換の様子を見る」（`/live/`）を開くと、塊が届くたびに光り、1塊ごとの読み取り、変換、通信の時間が出ます。COPCだけです。「最初から変換する」を押すと、サーバーが覚えている塊も変換し直します。
+
+### スマホやほかのPCから開く
+
+ほかの機器からつなぐときは、12文字以上の合言葉が必要です。
+
+```sh
+SRP_RELAY_KEY=好きな合言葉12文字以上 npm run relay -- --listen=0.0.0.0:3000 ./pointclouds
+```
+
+同じWi-Fiのスマホで `http://PCのアドレス:3000/` を開き、合言葉を入れます。`http://PCのアドレス:3000/#合言葉` なら入力を省けます。一度入ると30日間は聞かれません。
+
+Dockerでも動きます。
+
+```sh
+docker build -t srp-relay .
+docker run -p 3000:3000 -v "$PWD/pointclouds:/data:ro" -e SRP_RELAY_KEY=好きな合言葉12文字以上 srp-relay
+```
+
+### Cloudflareに置く
+
+`lib/cloudflare/` は、COPCだけを配信する小さな中継サーバーです。Durable Objectsの中で変換するので、無料プランの範囲に収まるように作っています。読むファイルは `wrangler.jsonc` の `SOURCES` に書いたものだけで、範囲取得（HTTP Range）に対応したURLが必要です。
+
+```sh
+npm install --no-save esbuild wrangler
+node scripts/build_cloudflare.mjs
+npx wrangler secret put SRP_RELAY_KEY -c lib/cloudflare/wrangler.jsonc   # 合言葉
+npx wrangler deploy -c lib/cloudflare/wrangler.jsonc
+```
+
+- 塊と索引の要求は、合わせて1日20,000回までで止めます（4つの置き場所で5,000回ずつ）。日本時間の午前9時に戻ります。無料枠はアカウント全体で共有なので、ほかのアプリの分を残すためです
+- 中継サーバーが持つのは `/live/` のページだけで、`/viewer/` はありません
+- 変換した塊はメモリにだけ、合計24 MBまで覚えます
+
 ### 制限
 
 - X、Y、Zの刻みが違うLAS、LAZ、COPCは扱えません
 - 認証が必要なS3は読めません
 - 1つの塊を途中までは読めません。塊ごとの通信量は、変換済みの `.srp` より多くなることがあります
 - 点群を足したり差し替えたりしたら、起動し直してください
-- 認証や暗号化（HTTPS）はありません。外に公開するときは、手前に別のサーバーを置いてください
+- 暗号化（HTTPS）はありません。外に公開するときは、手前にHTTPSを受けるサーバーを置き、合言葉を付けてください
 
 応答の形式は `format/RELAY.md` にあります。
 

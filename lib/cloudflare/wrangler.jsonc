@@ -1,0 +1,16 @@
+// 使い方は docs/tools.md の「Cloudflareに置く」。先に scripts/build_cloudflare.mjs で dist/cloudflare を作る
+{
+  "name": "srp-relay",
+  "main": "../../dist/cloudflare/worker.js",
+  "no_bundle": true,
+  "find_additional_modules": true,
+  "base_dir": "../../dist/cloudflare",
+  "rules": [{ "type": "CompiledWasm", "globs": ["*.wasm"], "fallthrough": false }],
+  "compatibility_date": "2026-06-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "durable_objects": { "bindings": [{ "name": "CONVERTER", "class_name": "Converter" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Converter"] }],
+  // 点群の名前とURL。ここに書いたファイルだけを読む。NEARは変換する場所の目安で、ファイルの近くにする
+  "vars": { "NEAR": "enam", "SOURCES": "{\"autzen\":\"https://s3.amazonaws.com/hobu-lidar/autzen-classified.copc.laz\",\"sofi\":\"https://s3.amazonaws.com/hobu-lidar/sofi.copc.laz\"}" }
+}
