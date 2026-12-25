@@ -38,8 +38,8 @@ const jobs = {
   // everything else about one point: the style and cold regions of its node
   async cold(m) {
     if (!attr) { K.setAttributeModel(new Uint16Array((await inflate(m.model)).buffer)); attr = true; }
-    const A = await SRP.decodeAttributes({ info: m.info }, K, { n: m.n, count: m.count, ...m.nd }, m.pos, m.style, m.cold, inflate), v = (k, f, w) => new DataView(A[k].buffer, A[k].byteOffset + m.i * w, w)[f](0, true), r = A.returns[m.i];
-    return { intensity: v('intensity', 'getUint16', 2), cls: A.class[m.i], strip: v('source', 'getUint16', 2), ret: r & 15, rets: r >> 4, angle: v('angle', 'getInt16', 2) * 0.006, gps: v('gps', 'getFloat64', 8) };
+    const A = await SRP.decodeAttributes({ info: m.info }, K, { n: m.n, count: m.count, ...m.nd }, m.pos, m.style, m.cold, inflate), v = (k, f, w) => new DataView(A[k].buffer, A[k].byteOffset + m.i * w, w)[f](0, true), r = A.returns[m.i], old = m.info.pointFormat < 6; // point formats 0-5: 3-bit returns, whole-degree angle
+    return { intensity: A.intensity ? v('intensity', 'getUint16', 2) : null, cls: old ? A.class[m.i] & 31 : A.class[m.i], strip: v('source', 'getUint16', 2), ret: old ? r & 7 : r & 15, rets: old ? r >> 3 & 7 : r >> 4, angle: old ? v('angle', 'getInt8', 1) : v('angle', 'getInt16', 2) * 0.006, gps: A.gps ? v('gps', 'getFloat64', 8) : null };
   },
 };
 // strictly one job at a time, so that the reported time is the time of that job alone
