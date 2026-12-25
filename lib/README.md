@@ -3,7 +3,7 @@
 | 場所 | 内容 | 依存 |
 | --- | --- | --- |
 | `core/` | 形式の読み書き `format.mjs`、圧縮と展開 `codec.c`（`codec.wasm`） | なし。ブラウザでもNodeでも動く |
-| `node/` | ファイルを開く `tools.mjs`、変換 `convert.mjs`、追記 `append.mjs`、検査 `verify.mjs`、復元 `restore.mjs` | `core/` とNode.js、LAZを読む `copc` |
+| `node/` | ファイルを開く `tools.mjs`、変換 `convert.mjs`、追記 `append.mjs`、検査 `verify.mjs`、復元 `restore.mjs`、中継サーバー `relay.mjs` | `core/` とNode.js、LAZを読む `copc` |
 
 - `core/` から `node/` や `viewer/` を読み込まない。ブラウザで動かなくなるため
 - Three.jsやCesiumJS用の部品を作るときは、`lib/three/` のように隣へ足し、`core/` だけを使う

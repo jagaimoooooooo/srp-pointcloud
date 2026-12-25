@@ -2,7 +2,7 @@
 
 大きな点群を、分割せずに1つのファイルで配信するための形式です。粗い点を先頭に置き、画面に必要な分だけを前から読みます。座標は丸めず、元のLASへ完全に戻せます。
 
-**状態：版0.6の草案。** 版1.0までに互換性が切れることがあります。原本はLAZかCOPCで残してください。
+**状態：版0.7の草案。** 版1.0までに互換性が切れることがあります。原本はLAZかCOPCで残してください。
 
 ## 特徴
 
@@ -25,6 +25,7 @@ npm run convert -- 2019=old.laz 2024=new.laz city.srp        # 時期ごとの�
 npm run append  -- city.srp 2026.laz                         # 後から計測を足す
 npm run verify  -- city.srp                                  # 全点を検査
 npm run restore -- survey.srp restored.las                   # LASへ戻す
+npm run relay   -- ./pointclouds                             # COPCを変換せずに配信（中継サーバー）
 npm run site                                                 # 公式サイトとデモを http://localhost:8080/ で開く
 ```
 
@@ -48,8 +49,8 @@ npm run site                                                 # 公式サイト�
 
 | 場所 | 内容 |
 | --- | --- |
-| `format/` | 形式の定義。[仕様書](format/SPEC.md) |
-| `lib/` | [共有ライブラリ](lib/README.md)。`core/` は読み書きと圧縮（ブラウザ・Node共用、依存なし）、`node/` は変換、追記、検査、復元 |
+| `format/` | 形式の定義。[仕様書](format/SPEC.md)と、[中継サーバーの応答](format/RELAY.md) |
+| `lib/` | [共有ライブラリ](lib/README.md)。`core/` は読み書きと圧縮（ブラウザ・Node共用、依存なし）、`node/` は変換、追記、検査、復元、中継サーバー |
 | `viewer/` | [ビューワー](viewer/README.md)。公式サイトと、COPC・3D Tiles・SRPの比較デモ。そのまま静的サーバーに置ける |
 | `examples/` | 使用例の置き場所（まだ空） |
 | `test/` | 往復試験、デモデータの照合、ブラウザでの表示確認 |

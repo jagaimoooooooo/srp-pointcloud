@@ -1,0 +1,8 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>点群の一覧</title>
+<style>:root{color-scheme:light dark;--line:#8884;--dim:color-mix(in srgb,CanvasText 65%,Canvas)}body{font:16px/1.7 system-ui,sans-serif;margin:0 auto;max-width:52rem;padding:2rem 1rem}h1{font-size:1.4rem;margin:0 0 1rem}ul{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}li{border-bottom:1px solid var(--line)}a{display:flex;flex-wrap:wrap;gap:0 1rem;justify-content:space-between;padding:.8rem .25rem;color:inherit;text-decoration:none}a:hover b,a:focus-visible b{text-decoration:underline}b{overflow-wrap:anywhere}span,p{color:var(--dim)}span{font-variant-numeric:tabular-nums}</style>
+<h1>点群の一覧</h1><ul id="list"></ul><p id="note">読み込んでいます</p>
+<script>
+fetch('catalog').then(r => r.json()).then(({ sources }) => { const all = Object.entries(sources), num = n => n < 1e4 ? n + '点' : n < 1e8 ? (n / 1e4).toLocaleString('ja-JP', { maximumFractionDigits: 0 }) + '万点' : (n / 1e8).toFixed(2) + '億点';
+  for (const [id, s] of all) { const a = document.createElement('a'), b = document.createElement('b'), t = document.createElement('span'), li = document.createElement('li'); a.href = `viewer/?${s.kind === 'copc' ? 'relay' : 'file'}=${encodeURIComponent(id)}#demo`; b.textContent = id; t.textContent = `${num(s.points)}、${(s.bytes / 1e6).toLocaleString('ja-JP', { maximumFractionDigits: 0 })} MB、${s.kind === 'copc' ? 'COPCをその場で変換' : 'SRP'}`; a.append(b, t); li.append(a); document.getElementById('list').append(li); }
+  document.getElementById('note').textContent = '選ぶと、ビューワーで開きます。'; }).catch(() => { document.getElementById('note').textContent = '一覧を読めませんでした。サーバーが動いているか確かめてください。'; });
+</script></html>
