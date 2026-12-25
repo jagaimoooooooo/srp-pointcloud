@@ -562,3 +562,7 @@ fn encode_ctx(col: &[u8], w: usize) -> Option<Vec<u8>> {
     }
     Some(out)
 }
+
+crate::wire!(Segment { step, points, at, len });
+crate::wire!(Head { at, sizes, path, timed, period, line, flag, factor });
+crate::wire!(Coded { segs, cubic, axis, zlo, zhi, spacing, crc, fine, style, cold, head });

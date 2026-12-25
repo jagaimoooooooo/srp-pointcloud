@@ -1,6 +1,7 @@
 //! Steps 3 and 4: thinning by distance, tile by tile, and the octree that comes out of it. Every point lives in exactly one node.
 //! Step k takes the points that keep a distance of step0 * 2^(-k/2) to everything taken before.
 use crate::codec::{Codec, P3, PS};
+use crate::crew::each;
 use crate::util::*;
 use std::collections::HashMap;
 
@@ -267,7 +268,7 @@ impl Thin<'_> {
         me
     }
     /// All tiles: first the coarse steps of every tile, then the rest. Tiles that touch never run at the same time
-    pub fn run(&self, ctx: &mut [Codec], tiles: &mut [Tile]) -> Res<()> {
+    pub async fn run(&self, ctx: &mut [Codec], tiles: &mut [Tile]) -> Res<()> {
         let by: HashMap<(i64, i64, i64), usize> = tiles.iter().enumerate().map(|(i, q)| ((q.x, q.y, q.z), i)).collect();
         let mut big: Vec<usize> = (0..tiles.len()).collect();
         big.sort_by_key(|&i| std::cmp::Reverse(tiles[i].n));
@@ -286,7 +287,7 @@ impl Thin<'_> {
                         }
                     }
                     if fine { self.fine(codec, q, &near) } else { self.coarse(codec, q, &near) }
-                })?;
+                }).await?;
                 for (i, (edges, trees)) in now.into_iter().zip(done) {
                     tiles[i].edges = edges;
                     tiles[i].trees = trees;
@@ -394,3 +395,7 @@ fn grow(d: u32, (x, y, z): (i64, i64, i64), ps: &[Own], deep: u32, root: u32, al
     all[me] = node;
     me
 }
+
+crate::wire!(PS { x, y, z, st });
+crate::wire!(Sub { d, x, y, z, mask, n, at, kids });
+crate::wire!(Part { tree, m, at, hist, nodes });

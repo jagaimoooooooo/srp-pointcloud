@@ -337,3 +337,5 @@ impl Sort<'_> {
         Ok(b)
     }
 }
+
+crate::wire!(Bin { at, n, runs, lo, hi, color_bits, intensity_bits, times });

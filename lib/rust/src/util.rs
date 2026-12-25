@@ -1,9 +1,9 @@
 //! Temporary files, one job per core, and numbers written the way JavaScript writes them.
+use crate::crew;
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 pub type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -17,7 +17,7 @@ pub fn read_at(f: &File, mut buf: &mut [u8], mut at: u64) -> io::Result<()> {
         let n = {
             use io::{Read, Seek};
             let mut f = f;
-            f.seek(io::SeekFrom::Start(at))?; // one thread only, so nobody moves the file in between
+            f.seek(io::SeekFrom::Start(at))?; // every instance has its own handle, so nobody moves the file in between
             f.read(buf)?
         };
         if n == 0 {
@@ -58,8 +58,10 @@ pub fn slice(f: &File, from: u64, to: u64) -> io::Result<Vec<u8>> {
 pub struct Temp(PathBuf);
 impl Temp {
     pub fn new(out: &Path) -> Res<Temp> {
-        // WebAssembly has no process numbers
-        let id = if cfg!(target_family = "wasm") { 0 } else { std::process::id() };
+        if cfg!(target_family = "wasm") {
+            return Ok(Temp("/tmp".into())); // the host makes the empty files, and removes them after the last instance
+        }
+        let id = std::process::id();
         for i in 0..1000 {
             let mut name = out.file_name().ok_or("the output needs a file name")?.to_os_string();
             name.push(format!(".tmp-{id}-{i}"));
@@ -72,15 +74,24 @@ impl Temp {
         }
         Err("no free name for the temporary folder".into())
     }
+    /// A file in which every job knows its place
     pub fn file(&self, name: &str) -> Res<Store> {
         let path = self.0.join(name);
-        let file = OpenOptions::new().read(true).write(true).create_new(true).open(&path)?;
-        Ok(Store { file, end: AtomicU64::new(0), path })
+        let file = OpenOptions::new().read(true).write(true).create_new(cfg!(not(target_family = "wasm"))).open(&path)?;
+        Ok(Store { files: vec![(file, path)], end: AtomicU64::new(0) })
     }
-}
-impl Temp {
+    /// A file to whose end every job adds. Instances of the WebAssembly module cannot agree on one end, so each of them has its own part
+    pub fn heap(&self, name: &str, instances: usize) -> Res<Store> {
+        if cfg!(not(target_family = "wasm")) {
+            return self.file(name);
+        }
+        let parts = (0..instances).map(|i| Ok(self.file(&format!("{name}{i}"))?.files.pop().unwrap()));
+        Ok(Store { files: parts.collect::<Res<_>>()?, end: AtomicU64::new((crew::me() as u64) << PART) })
+    }
     pub fn remove(&self) {
-        let _ = fs::remove_dir_all(&self.0);
+        if cfg!(not(target_family = "wasm")) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
     }
 }
 impl Drop for Temp {
@@ -89,64 +100,44 @@ impl Drop for Temp {
     }
 }
 
-/// One temporary file. All threads read and write it at given places, or add to its end.
+/// One temporary file. All cores read and write it at given places, or add to its end. The bits above PART of a place are the number of the part
 pub struct Store {
-    file: File,
+    files: Vec<(File, PathBuf)>,
     end: AtomicU64,
-    path: PathBuf,
 }
+const PART: u32 = 48;
 impl Store {
+    fn part(&self, at: u64) -> (&File, u64) {
+        (&self.files[(at >> PART) as usize].0, at & ((1 << PART) - 1))
+    }
     pub fn read(&self, at: u64, n: usize) -> io::Result<Vec<u8>> {
-        slice(&self.file, at, at + n as u64)
+        let mut b = vec![0; n];
+        self.read_into(at, &mut b)?;
+        Ok(b)
     }
     pub fn read_into(&self, at: u64, buf: &mut [u8]) -> io::Result<()> {
-        read_at(&self.file, buf, at)
+        let (f, at) = self.part(at);
+        read_at(f, buf, at)
     }
     pub fn write(&self, at: u64, b: &[u8]) -> io::Result<()> {
-        write_at(&self.file, b, at)
+        let (f, at) = self.part(at);
+        write_at(f, b, at)
     }
     pub fn add(&self, b: &[u8]) -> io::Result<u64> {
         let at = self.end.fetch_add(b.len() as u64, Relaxed);
-        write_at(&self.file, b, at)?;
+        self.write(at, b)?;
         Ok(at)
     }
     pub fn delete(self) {
-        let Store { file, path, .. } = self;
-        drop(file);
-        let _ = fs::remove_file(path);
-    }
-}
-
-/// Runs `job` for every item, on as many threads as there are contexts. Each thread takes the next free item, so a slow one holds up nobody.
-/// The results are in the order of the items.
-pub fn each<C: Send, T: Sync, R: Send>(ctx: &mut [C], items: &[T], job: impl Fn(&mut C, &T) -> Res<R> + Sync) -> Res<Vec<R>> {
-    if let [c] = ctx {
-        return items.iter().map(|q| job(c, q)).collect(); // also where there are no threads
-    }
-    let next = AtomicUsize::new(0);
-    let done: Mutex<Vec<(usize, R)>> = Mutex::new(Vec::with_capacity(items.len()));
-    let failed: Mutex<Option<Box<dyn std::error::Error + Send + Sync>>> = Mutex::new(None);
-    std::thread::scope(|s| {
-        for c in ctx.iter_mut() {
-            let (next, done, failed, job) = (&next, &done, &failed, &job);
-            s.spawn(move || loop {
-                let i = next.fetch_add(1, Relaxed);
-                if i >= items.len() || failed.lock().unwrap().is_some() {
-                    return;
-                }
-                match job(c, &items[i]) {
-                    Ok(r) => done.lock().unwrap().push((i, r)),
-                    Err(e) => *failed.lock().unwrap() = Some(e),
-                }
-            });
+        for (file, path) in self.files {
+            if cfg!(target_family = "wasm") {
+                let _ = file.set_len(0); // other instances may still have it open, but nobody reads it any more
+                continue;
+            }
+            drop(file);
+            let _ = fs::remove_file(path);
         }
-    });
-    if let Some(e) = failed.into_inner().unwrap() {
-        return Err(e);
     }
-    let mut out = done.into_inner().unwrap();
-    out.sort_unstable_by_key(|r| r.0);
-    Ok(out.into_iter().map(|r| r.1).collect())
 }
 
 /// Math.round of JavaScript: halves go up
