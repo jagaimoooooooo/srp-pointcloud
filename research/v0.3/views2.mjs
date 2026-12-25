@@ -1,0 +1,6 @@
+import fs from 'fs';import zlib from 'zlib';import * as F from './proto/format.mjs';
+const f=fs.readFileSync('full.srp'),h=F.readHeader(f);F.readDirectory(h,zlib.inflateRawSync(f.subarray(h.dirOff,h.dirOff+h.dirLen)));const t=h.trees[0],lv=[];
+for(const n of t){lv[n.d]=(lv[n.d]||0)+n.segLen[0]+n.segLen[1]+n.segLen[2]}console.log('firstRead',h.firstRead,'levels MB',lv.map(v=>(v/1e6).toFixed(2)).join(' '));
+const cx=(636889-h.offset[0])/h.scale[0],cy=(851528-h.offset[1])/h.scale[1];let have=new Set(),tau=1.5;
+for(const W of[1500,750,375,190]){const half=W/.3048/.01/2,gsd=W/1920;let need=0,nw=0,L=0,pre=0,pts=0;for(const n of t){const c=2**(h.rootLog2-n.d-7)*.01*.3048;if(n.d&&2*c<=tau*gsd)continue;L=Math.max(L,n.d);const s=2**(h.rootLog2-n.d),x=h.root[0]+n.x*s,y=h.root[1]+n.y*s;if(!(x<cx+half&&x+s>cx-half&&y<cy+half*.56&&y+s>cy-half*.56))continue;const r=c/(tau*gsd),last=n.d==0||r>.76?2:r>.62?1:0;for(let q=0;q<=last;q++){need+=n.segLen[q];pts+=F.segCount(n.n,q);const k=n.id*4+q;if(!have.has(k)){nw+=n.segLen[q];have.add(k)}}}
+ for(let d=0;d<=L;d++)pre+=lv[d];console.log(`width ${W}m level ${L} need ${(need/1e6).toFixed(2)} new ${(nw/1e6).toFixed(2)} prefix-only ${(pre/1e6).toFixed(2)} pts ${(pts/1e6).toFixed(2)}M`)}

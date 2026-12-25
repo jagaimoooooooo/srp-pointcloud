@@ -1,0 +1,3 @@
+import fs from 'fs';import zlib from 'zlib';import * as F from '../format.mjs';
+const f=fs.readFileSync(process.argv[2]),h=F.readHeader(f);F.readDirectory(h,zlib.inflateRawSync(f.subarray(h.dirOff,h.dirOff+h.dirLen)));const t={};let cub=0,ax=[0,0,0];for(const nd of h.known){if(nd.cub)cub++;ax[nd.ax]++;const c=f.subarray(nd.cold,nd.cold+nd.coldLen),l=c.readUInt32LE(4);t.time_path=(t.time_path||0)+l;const list=h.info.fields.filter(q=>q.region==='cold'&&!(c[0]&1&&q.name==='gps'));list.forEach((q,i)=>{t[q.name]=(t[q.name]||0)+c.readUIntLE(8+l+4*i+1,3)})}
+for(const k in t)t[k]=+(t[k]/h.points).toFixed(3);console.log(h.info.time,'cubic',cub,'of',h.known.length,'axes',ax,JSON.stringify(t));

@@ -1,0 +1,27 @@
+thin 20.8s
+N=2185658 R=18
+A nodes=184 levels=6 small=8 segs=552 core=3.172 fine=1.687 sum=4.859 B/pt
+B nodes=216 levels=6 small=5 segs=1066 core=3.528 fine=1.576 sum=5.104 B/pt
+steps 0:3558 1:1896 2:3281 3:8054 4:5927 5:11639 6:18842 7:28678 8:44529 9:72915 10:81059 11:144278 12:201666 13:233870 14:273353 15:322887 16:225650 17:245625 18:159085 19:79010 20:18732 21:1124
+A t=6.00m n=23170 gapmean=1.885 p95=3.443 p99=4.075 nnmean=2.191 nncv=0.476 clump=15.4% bytes=0.091MB segs=7
+A t=4.24m n=25940 gapmean=1.794 p95=3.327 p99=3.985 nnmean=2.055 nncv=0.486 clump=15.8% bytes=0.100MB segs=9
+A t=3.00m n=101637 gapmean=0.888 p95=1.645 p99=1.958 nnmean=1.054 nncv=0.468 clump=13.9% bytes=0.382MB segs=24
+A t=2.12m n=126771 gapmean=0.796 p95=1.508 p99=1.828 nnmean=0.943 nncv=0.471 clump=13.5% bytes=0.469MB segs=30
+A t=1.50m n=360756 gapmean=0.422 p95=0.846 p99=1.020 nnmean=0.552 nncv=0.427 clump=11.9% bytes=1.297MB segs=77
+A t=1.06m n=507313 gapmean=0.334 p95=0.723 p99=0.878 nnmean=0.466 nncv=0.431 clump=11.8% bytes=1.777MB segs=112
+A t=0.75m n=1294328 gapmean=0.103 p95=0.381 p99=0.481 nnmean=0.290 nncv=0.464 clump=11.9% bytes=4.402MB segs=349
+A t=0.53m n=1955201 gapmean=0.021 p95=0.192 p99=0.312 nnmean=0.240 nncv=0.511 clump=12.5% bytes=6.315MB segs=502
+B t=6.61m n=5454 gapmean=3.238 p95=5.234 p99=5.841 nnmean=7.264 nncv=0.124 clump=0.0% bytes=0.023MB segs=2
+B t=5.24m n=8735 gapmean=2.577 p95=4.204 p99=4.679 nnmean=5.731 nncv=0.130 clump=0.0% bytes=0.036MB segs=3
+B t=4.16m n=16789 gapmean=1.894 p95=3.205 p99=3.638 nnmean=4.107 nncv=0.202 clump=0.0% bytes=0.069MB segs=7
+B t=3.30m n=22716 gapmean=1.603 p95=2.640 p99=2.951 nnmean=3.566 nncv=0.150 clump=0.0% bytes=0.094MB segs=9
+B t=2.62m n=34355 gapmean=1.293 p95=2.123 p99=2.373 nnmean=2.901 nncv=0.130 clump=0.0% bytes=0.139MB segs=12
+B t=2.08m n=53197 gapmean=1.038 p95=1.703 p99=1.905 nnmean=2.321 nncv=0.135 clump=0.0% bytes=0.219MB segs=21
+B t=1.65m n=81875 gapmean=0.832 p95=1.377 p99=1.531 nnmean=1.859 nncv=0.137 clump=0.0% bytes=0.333MB segs=30
+B t=1.31m n=126404 gapmean=0.660 p95=1.108 p99=1.232 nnmean=1.484 nncv=0.142 clump=0.0% bytes=0.500MB segs=39
+B t=1.04m n=199319 gapmean=0.513 p95=0.884 p99=0.986 nnmean=1.163 nncv=0.149 clump=0.0% bytes=0.793MB segs=75
+B t=0.83m n=280378 gapmean=0.415 p95=0.723 p99=0.793 nnmean=0.966 nncv=0.144 clump=0.0% bytes=1.106MB segs=104
+B t=0.66m n=424656 gapmean=0.314 p95=0.592 p99=0.639 nnmean=0.767 nncv=0.151 clump=0.0% bytes=1.621MB segs=140
+B t=0.52m n=626322 gapmean=0.227 p95=0.474 p99=0.509 nnmean=0.623 nncv=0.171 clump=0.3% bytes=2.416MB segs=266
+B t=0.41m n=860192 gapmean=0.159 p95=0.379 p99=0.405 nnmean=0.517 nncv=0.199 clump=0.2% bytes=3.289MB segs=386
+B t=0.33m n=1133545 gapmean=0.103 p95=0.302 p99=0.322 nnmean=0.431 nncv=0.244 clump=0.2% bytes=4.247MB segs=509

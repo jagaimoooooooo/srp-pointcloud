@@ -1,0 +1,22 @@
+thin 6.3s
+N=2185658 R=18
+A nodes=184 levels=6 small=8 segs=552 core=3.172 fine=1.687 sum=4.859 B/pt
+B nodes=192 levels=6 small=11 segs=598 core=3.385 fine=1.650 sum=5.035 B/pt
+steps 0:5614 1:6780 2:13428 3:25186 4:48986 5:92326 6:169829 7:300722 8:489945 9:493363 10:349521 11:147789 12:42169
+A t=6.00m n=23170 gapmean=1.885 p95=3.443 p99=4.075 nnmean=2.191 nncv=0.476 clump=15.4% bytes=0.091MB segs=7
+A t=4.24m n=25940 gapmean=1.794 p95=3.327 p99=3.985 nnmean=2.055 nncv=0.486 clump=15.8% bytes=0.100MB segs=9
+A t=3.00m n=101637 gapmean=0.888 p95=1.645 p99=1.958 nnmean=1.054 nncv=0.468 clump=13.9% bytes=0.382MB segs=24
+A t=2.12m n=126771 gapmean=0.796 p95=1.508 p99=1.828 nnmean=0.943 nncv=0.471 clump=13.5% bytes=0.469MB segs=30
+A t=1.50m n=360756 gapmean=0.422 p95=0.846 p99=1.020 nnmean=0.552 nncv=0.427 clump=11.9% bytes=1.297MB segs=77
+A t=1.06m n=507313 gapmean=0.334 p95=0.723 p99=0.878 nnmean=0.466 nncv=0.431 clump=11.8% bytes=1.777MB segs=112
+A t=0.75m n=1294328 gapmean=0.103 p95=0.381 p99=0.481 nnmean=0.290 nncv=0.464 clump=11.9% bytes=4.402MB segs=349
+A t=0.53m n=1955201 gapmean=0.021 p95=0.192 p99=0.312 nnmean=0.240 nncv=0.511 clump=12.5% bytes=6.315MB segs=502
+B t=6.24m n=12394 gapmean=2.508 p95=4.474 p99=5.191 nnmean=3.316 nncv=0.426 clump=12.9% bytes=0.049MB segs=2
+B t=4.41m n=25822 gapmean=1.742 p95=3.132 p99=3.676 nnmean=2.305 nncv=0.420 clump=11.8% bytes=0.102MB segs=6
+B t=3.12m n=51008 gapmean=1.228 p95=2.212 p99=2.585 nnmean=1.665 nncv=0.406 clump=11.1% bytes=0.196MB segs=10
+B t=2.21m n=99994 gapmean=0.861 p95=1.561 p99=1.834 nnmean=1.203 nncv=0.397 clump=9.7% bytes=0.384MB segs=19
+B t=1.56m n=192320 gapmean=0.598 p95=1.114 p99=1.299 nnmean=0.885 nncv=0.367 clump=8.3% bytes=0.714MB segs=28
+B t=1.10m n=362149 gapmean=0.398 p95=0.778 p99=0.917 nnmean=0.647 nncv=0.354 clump=7.7% bytes=1.336MB segs=64
+B t=0.78m n=662871 gapmean=0.244 p95=0.561 p99=0.655 nnmean=0.478 nncv=0.353 clump=7.4% bytes=2.345MB segs=100
+B t=0.55m n=1152816 gapmean=0.120 p95=0.382 p99=0.457 nnmean=0.359 nncv=0.379 clump=7.5% bytes=4.066MB segs=226
+B t=0.39m n=1646179 gapmean=0.046 p95=0.254 p99=0.324 nnmean=0.291 nncv=0.426 clump=8.0% bytes=5.693MB segs=348

@@ -1,0 +1,3 @@
+import fs from 'fs';import zlib from 'zlib';import * as F from './proto/format.mjs';
+const K=await F.createCodec(fs.readFileSync('proto/codec.wasm')),f=fs.readFileSync(process.argv[2]),h=F.readHeader(f);F.readDirectory(h,zlib.inflateRawSync(f.subarray(h.dirOff,h.dirOff+h.dirLen)));K.setModel(h.model);const X=K.X;
+for(let r=0;r<5;r++){let t=0,raw=0;for(const nd of h.trees[0]){if(!nd.n)continue;const st={};const t0=performance.now();for(let s=0;s<3;s++)if(nd.segLen[s])K.decode(f.subarray(nd.seg[s],nd.seg[s]+nd.segLen[s]),nd.n,s,st);t+=performance.now()-t0}console.log(r,t.toFixed(0)+'ms',(h.points/t/1e3).toFixed(1),'Mpt/s')}
