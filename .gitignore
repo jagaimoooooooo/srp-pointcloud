@@ -3,6 +3,7 @@ node_modules/
 # 大きなサンプル点群（計 約80 MB）。履歴に残ると消せないため、置き場所を決めるまでコミットしない（output.md を参照）
 engine/demo-*.bin
 engine/tiles-*.bin
+site/
 *.srp
 *.las
 *.laz
