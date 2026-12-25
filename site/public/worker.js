@@ -6,9 +6,9 @@ const jobs = {
   async init(m) { await MeshoptDecoder.ready; if (m.wasm) laz = await createLazPerf({ wasmBinary: m.wasm }); if (m.srp) { K = await SRP.createCodec(m.srp); K.setModel(m.model); } return {}; },
   inflate: async m => ({ data: await inflate(m.buf) }),
   // SRP: segments 0..k of a node; returns the points of the new ones only. Nothing is kept here between calls
-  async srp(m) { const { pos, rgba } = K.decode(m.parts, m.n, m.cut, m.from); return { pos, rgba }; },
+  async srp(m) { const { pos, rgba } = K.decode(m.parts, m.count, m.from); return { pos, rgba }; },
   // exact low bits, in the order the points went to the GPU
-  async fine(m) { const l = SRP.decodeFine(m.buf, m.n, m.lb), o = SRP.mortonIndex(m.n, m.cut), low = new Uint32Array(m.n); for (let i = 0; i < m.n; i++) { const q = 3 * o[i]; low[i] = SRP.packLow(l[q], l[q + 1], l[q + 2], m.lb); } return { low }; },
+  async fine(m) { const l = SRP.decodeFine(m.buf, m.n, m.lb), low = new Uint32Array(m.n); for (let i = 0; i < m.n; i++) { const q = 3 * i; low[i] = SRP.packLow(l[q], l[q + 1], l[q + 2], m.lb); } return { low }; },
   // COPC: LAZ chunk (point format 7) through laz-perf, positions as float32 relative to the node
   async copc(m) {
     const b = m.parts[0], n = m.n, p = laz._malloc(b.length), d = laz._malloc(36), pos = new Float32Array(3 * n), rgba = new Uint8Array(4 * n), dec = new laz.ChunkDecoder(); laz.HEAPU8.set(b, p); dec.open(7, 36, p); let H = laz.HEAPU8, I = laz.HEAP32;
@@ -23,8 +23,9 @@ const jobs = {
   },
   // click: the point of this node closest to the ray, with exact coordinates
   async pick(m) {
-    const n = m.n, { pos } = K.decode(m.parts, n, m.cut), low = SRP.decodeFine(m.fine, n, m.lb), at = SRP.mortonIndex(n, m.cut), k = 2 ** m.lb, [ox, oy, oz] = m.o, [dx, dy, dz] = m.dir; let best = Infinity, bi = -1, bt = 0, bq = null;
-    for (let j = 0; j < n; j++) { const i = at[j], q = [0, 1, 2].map(a => (pos[j] >>> 10 * a & 1023) * k + low[3 * i + a]), x = q[0] - ox, y = q[1] - oy, z = q[2] - oz, t = x * dx + y * dy + z * dz; if (t <= 0) continue; const a = (x * x + y * y + z * z - t * t) / (t * t); if (a < best) { best = a; bi = i; bt = t; bq = q; } } return { angle: best, t: bt, i: bi, q: bq };
+    const n = m.n, { pos } = K.decode(m.parts, m.count), low = SRP.decodeFine(m.fine, n, m.lb), k = 2 ** m.lb, [ox, oy, oz] = m.o, [dx, dy, dz] = m.dir; let best = Infinity, bi = -1, bt = 0, bq = null;
+    for (let j = 0; j < n; j++) { const q = [0, 1, 2].map(a => (pos[j] >>> 10 * a & 1023) * k + low[3 * j + a]), x = q[0] - ox, y = q[1] - oy, z = q[2] - oz, t = x * dx + y * dy + z * dz; if (t <= 0) continue; const a = (x * x + y * y + z * z - t * t) / (t * t); if (a < best) { best = a; bi = j; bt = t; bq = q; } } if (bi >= 0) bi = SRP.mortonOrder(SRP.mortonKeys(pos)).indexOf(bi); // attributes are stored in Morton order
+    return { angle: best, t: bt, i: bi, q: bq };
   },
   async cold(m) { const A = await SRP.decodeAttributes({ info: m.info }, m.n, m.style, m.cold, inflate, ['intensity', 'class', 'returns', 'angle', 'gps']), v = (k, f, w) => { const d = new DataView(A[k].buffer, A[k].byteOffset + m.i * w, w); return d[f](0, true); }; const r = A.returns[m.i]; return { intensity: v('intensity', 'getUint16', 2), cls: A.class[m.i], strip: v('source', 'getUint16', 2), ret: r & 15, rets: r >> 4, angle: v('angle', 'getInt16', 2) * 0.006, gps: v('gps', 'getFloat64', 8) }; },
 };

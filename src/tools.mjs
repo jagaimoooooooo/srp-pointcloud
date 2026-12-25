@@ -7,8 +7,9 @@ export async function open(path) {
   return { f, h, K, nodes, pages, meta, block, crcs };
 }
 export async function records({ f, h, K }, nd) { // -> { rec, file } in Morton order, on the first source's grid
-  const { n, lb } = nd, RL = h.info.recordLength, out = Buffer.alloc(n * RL), { pos, rgba } = K.decode(nd.seg.map((o, s) => f.subarray(o, o + nd.segLen[s])), n, h.cut), at = F.mortonIndex(n, h.cut), lo = F.decodeFine(f.subarray(nd.fine, nd.fine + nd.fineLen), n, lb), o = [0, 1, 2].map(a => F.nodeOrigin(h, nd, a)), c = h.info.color;
-  for (let j = 0; j < n; j++) { const i = at[j], p = i * RL; for (let a = 0; a < 3; a++) out.writeInt32LE(o[a] + (pos[j] >>> 10 * a & 1023) * 2 ** lb + lo[3 * i + a], p + 4 * a); if (c.from === 'rgb') c.bytes.forEach((b, k) => { out[p + b] = rgba[4 * j + k]; }); else if (c.exact) out.writeUInt16LE(rgba[4 * j + 1] << c.shift, p + 12); }
+  const { n, lb } = nd, RL = h.info.recordLength, out = Buffer.alloc(n * RL), { pos, rgba } = K.decode(nd.seg.map((o, s) => f.subarray(o, o + nd.segLen[s])), nd.count), order = F.mortonOrder(F.mortonKeys(pos)), to = new Uint32Array(n), lo = F.decodeFine(f.subarray(nd.fine, nd.fine + nd.fineLen), n, lb), o = [0, 1, 2].map(a => F.nodeOrigin(h, nd, a)), c = h.info.color;
+  for (let i = 0; i < n; i++) to[order[i]] = i;
+  for (let j = 0; j < n; j++) { const p = to[j] * RL; for (let a = 0; a < 3; a++) out.writeInt32LE(o[a] + (pos[j] >>> 10 * a & 1023) * 2 ** lb + lo[3 * j + a], p + 4 * a); if (c.from === 'rgb') c.bytes.forEach((b, k) => { out[p + b] = rgba[4 * j + k]; }); else if (c.exact) out.writeUInt16LE(rgba[4 * j + 1] << c.shift, p + 12); }
   const A = await F.decodeAttributes(h, n, f.subarray(nd.style, nd.style + nd.styleLen), f.subarray(nd.cold, nd.cold + nd.coldLen), b => zlib.inflateRawSync(b)); for (const q of h.info.fields) if (q.offset >= 0) for (let i = 0; i < n; i++) for (let k = 0; k < q.width; k++) out[i * RL + q.offset + k] = A[q.name][i * q.width + k];
   return { rec: out, file: A.file || null };
 }
