@@ -4,6 +4,7 @@ Set CHROME to the path of the browser if Playwright has not installed one.
 """
 import functools, http.server, os, re, shutil, threading
 
+WINDOWS_CHROME = [os.path.expandvars(p) for p in (r'%ProgramFiles%\Google\Chrome\Application\chrome.exe', r'%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe', r'%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe')]
 PUBLIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'engine')
 
 
@@ -37,7 +38,7 @@ def serve(directory=PUBLIC, ranged=True):
 
 
 async def open_demo(p, url, width, height, errors):
-    path = os.environ.get('CHROME') or shutil.which('google-chrome') or shutil.which('chromium')
+    path = os.environ.get('CHROME') or shutil.which('google-chrome') or shutil.which('chromium') or next((c for c in WINDOWS_CHROME if os.path.isfile(c)), None)
     browser = await p.chromium.launch(executable_path=path, args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
     page = await browser.new_page(viewport={'width': width, 'height': height})
     page.on('pageerror', lambda e: errors.append(str(e)))
