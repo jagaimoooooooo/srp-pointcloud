@@ -47,11 +47,13 @@
 
 ## デモの点群
 
-Gitには入っていない。GitHub Releasesのタグ `demo-data-v0.7` から取ってくる。
+Gitには入っていない。GitHub Releasesのタグ `shizuoka-data-v0.8` から取ってくる（静岡08ND8704。既定の表示の `shizuoka-08ND8704.srp` と、比較デモの5ファイル）。
 
 ```sh
-gh release download demo-data-v0.7 --dir viewer
+gh release download shizuoka-data-v0.8 --dir viewer
 ```
+
+作り直すときは、元のLAZ（このPCでは `..\srp-data\shizuoka\08ND8704_org.laz`）から：`npm run build:demo -- --source <LAZ>`（比較デモ）と `npm run convert -- <LAZ> viewer/shizuoka-08ND8704.srp`（既定の表示）。そのあと `python research/v0.7/ranges.py --write --shots`（ページの図と読み取り範囲）。
 
 照合用のSHA-256は `scripts/demo-data.sha256`。`main` にpushすると、`.github/workflows/pages.yml` が点群を取ってきて、`viewer/` と一緒にGitHub Pagesへ載せる。
 
@@ -104,6 +106,13 @@ npm run setup    # npm ci と、.venv に requirements-dev.txt（numpy、lazrs�
 6. `docs/metrics.md` の基準値、`docs/benchmarks.md`、README、`.claude/CLAUDE.md`（Releasesのタグと「確認済みの実データ」）
 7. Releases は `shizuoka-data-v0.8` 1つに、既定のSRPと比較の3形式を全部置く。`scripts/demo-data.sha256` と `.github/workflows/pages.yml`（`demo-data-*` を取るのをやめる）
 8. u-kitazawa さんの開いている PR #5、#6 はAutzenで測っている。一本化の PR の説明に影響を書く
+
+進み具合（2026-12-25 夜）：
+- 手順1〜6は済み（コミット済み）。基準値は1区画で測り直した（`docs/metrics.md`、`bench/results/2026-12-25-shizuoka.jsonl`）。9区画は1回2分かかり重いので、`npm run bench` の既定を1区画にした
+- 手順7：`scripts/demo-data.sha256` と `pages.yml` は新しいタグに直した。**Releases の `shizuoka-data-v0.8` はまだ作っていない**（本人の確認待ち）。上げるのは `viewer/` の6ファイル（約330 MB）
+- 手順8：PR の説明はまだ（push と PR の作成も本人の確認待ち）
+- 残り：「点の間隔をそろえて間引く」「必要な細かさで止められる」の図5枚（`viewer/img/ratio`、`even`、`step1〜3`）はAutzenのまま。作ったスクリプト（`research/v0.5/img.py`）は、もう無い一時ファイルに頼っていて、作り直すには書き直しが要る。ページ下の出典は、この図だけに絞って残した
+- 比較デモの「重い」設定（25区画）は、静岡では1.91億点になる（Autzenのときは5,464万点）。表示の上限で抑えられるが、GPUのない端末では3 fps程度だった
 
 ## 作業の進め方（本人の希望）
 
