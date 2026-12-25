@@ -31,5 +31,6 @@ SRPは、Webビューワー向けの1ファイル点群形式です。経緯は 
 - 確認済みの実データ：分類済みのAutzen、元のAutzen、lone-star、ellipsoid（PDALなどの公開サンプル。大きいのでリポジトリには入れていない）
 - `format/` と `engine/` のコードは1行が長い書き方。整形だけの変更はしない
 - `engine/format.js` と `engine/srp-codec.bin` は生成物。直接編集しない
-- デモの点群は合わせて約80 MB（5ファイル）ある。作り直すたびに履歴が増えるので、必要なときだけコミットする
+- デモの点群（約80 MB、5ファイル）はGitに入れない。GitHub Releasesのタグ `demo-data-v0.6` に置き、`gh release download demo-data-v0.6 --dir engine` で取ってくる。作り直したら新しいタグで上げ、`tools/demo-data.sha256` と `.github/workflows/pages.yml` のタグを直す
+- `main` にpushすると、`engine/` がGitHub Pagesに載る（`.github/workflows/pages.yml`）。pushは毎回本人に確認する
 - サイトの文章と見た目は、AIらしい定型表現を避けるHallmarkの指針に合わせている

@@ -67,7 +67,7 @@
 - 現状：GitHubの `main` は最初のコミット 8eba704 だけ。手元の `restructure` ブランチは、bundleの履歴（版0.3〜0.6のタグ付き）に組み替えのコミットを足したもの
 - 影響：bundleの履歴には、デモの点群（約80 MB、1ファイル18 MB以下）が入っている。一度pushすると、履歴から消すのが難しい
 - 選択肢：(a) そのままpushする (b) 点群を履歴から除いてからpushし、点群はGitHub Releasesに置く (c) Git LFSに移す
-- 仮の選択：まだpushしていない。おすすめは (b)。知り合いがcloneするたびに80 MBを落とさずに済む。ただし、履歴を書き換えるのでコミットのIDが変わる
+- **決定（2026-12-25）：(b)。** 点群を履歴から除き（`git filter-repo --strip-blobs-bigger-than 10M`）、Releasesのタグ `demo-data-v0.6` に置く。Pagesへは `.github/workflows/pages.yml` が取ってきて載せる。bundleの元の履歴は `Downloads\srp\srp-point-cloud.bundle` に残っている
 
 ## 頼まれた方針から変えた点
 

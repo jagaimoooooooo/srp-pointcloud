@@ -1,0 +1,46 @@
+# engine/ を GitHub Pages に載せる。デモの点群は Git に入れず、Releases（タグ demo-data-v0.6）から取ってきて一緒に載せる
+name: pages
+
+on:
+  push:
+    branches: [main]
+    paths: ['engine/**', 'tools/demo-data.sha256', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  DEMO_DATA_TAG: demo-data-v0.6
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: デモの点群を Releases から取ってくる
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$DEMO_DATA_TAG" --dir engine --pattern '*.bin'
+          (cd engine && sha256sum --check ../tools/demo-data.sha256)
+      - name: 試作ツールの zip を作る（ページの「試作ツールを入手する」）
+        run: |
+          node tools/package.mjs
+          cp dist/srp-prototype.zip engine/srp-tools.zip
+          rm engine/README.md
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: engine
+      - id: deployment
+        uses: actions/deploy-pages@v4

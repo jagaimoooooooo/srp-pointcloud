@@ -37,6 +37,15 @@
 - ブラウザでの3D表示と計測（`npm run test:viewer`、`npm run bench`）。Playwright と Chrome の用意が要る
 - 復号器のビルド（`npm run build:codec`）。zig が入っていない
 
+## デモの点群
+
+Gitには入っていない。GitHub Releasesのタグ `demo-data-v0.6` から取ってくる。
+
+```sh
+gh release download demo-data-v0.6 --dir engine
+```n
+照合用のSHA-256は `tools/demo-data.sha256`。`main` にpushすると、`.github/workflows/pages.yml` が点群を取ってきて、`engine/` と一緒にGitHub Pagesへ載せる。
+
 ## Windowsでの注意
 
 - `package.json` は `python3` を呼ぶが、このPCには `python` しかない。`npm test` の代わりに、`npm run test:node` と `python test/roundtrip.py` を実行する

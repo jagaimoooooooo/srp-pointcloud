@@ -3,3 +3,10 @@ dist/
 __pycache__/
 *.pyc
 .DS_Store
+
+# デモの点群（約80 MB）はGitHub Releasesに置く。Pagesへはワークフローが取ってきて載せる
+engine/demo-*.bin
+engine/tiles-*-[0-9].bin
+*.srp
+*.las
+*.laz
