@@ -213,24 +213,27 @@ void EX(decPath)(int n, const Pt *pt, const u8 *in, const u32 *T, int timed, dou
           else if (!(period > 0)) { if (t == 63) LONG(v) else v = posVal(t, &acc, &used); k = zag64(v); m = 0; } else { if (t == 63) { LONG(v) k = zag64(v); m = 0; } else { m = 1 + (i64)posVal(t, &acc, &used); WIDE(REST + (m < 2 ? 0 : m < 4 ? 1 : m < 10 ? 2 : 3), v) k = roundd((double)m * period) + zag64(v); if (r >= 0) per = per > 0 ? per * .9 + .1 * dist / (double)m : dist / (double)m; } }
           learn(&S, k, x - pa, y - pb, line); if (unit > 0) { WIDE(FINE_ + (m < 1 ? 0 : m < 4 ? 1 : m < 20 ? 2 : 3), v) time[j] = ofBits(bitsOf(tp + (double)k * unit) + zag64(v)); } else time[j] = ofBits(bitsOf(tp) + k); } } }
     if (r < 0) { a = x; b = y; c = 17; } else { a = min(max(2 * x - pa, 0), 1023); b = min(max(2 * y - pb, 0), 1023); c = min(r, 16); } pa = x; pb = y; } }
-// ---- thinning: point i gets the first step k at which it keeps a distance of r0 * 2^(-k/per) to every point chosen before.
-// I: n * (x, y, z). st: result. Scratch: D n floats, L n, nx n, hd 4^hs, id n, P 3n (all 32 bit). Points left at the end get the last step.
-// neighbouring cells sit close together in the table, so a look around a point stays in the cache
-#define CELL(a, b, c) ((((u32)(a) + (u32)(c) * 40503u) & hm) | (((u32)(b) + (u32)(c) * 30011u) & hm) << hs)
-int EX(thin)(int n, const int *I, int *P, u32 *id, u8 *st, float *D, u32 *L, int *nx, int *hd, int hs, u32 *tile, int tb, int J, double r0, double f, double rmin, int kmax) {
-  // visiting order: random inside small tiles, tile after tile, so that neighbours are close in memory
-  u32 bits = 1; while (bits < 31 && (1u << bits) < (u32)n) bits++; u32 mask = (1u << bits) - 1; for (u32 i = 0; i <= 1u << tb; i++) tile[i] = 0;
-#define TILE(i) ((((u32)I[3 * (i)] >> J) + ((u32)I[3 * (i) + 1] >> J) * 40503u) & ((1u << tb) - 1))
-  for (int i = 0; i < n; i++) tile[TILE(i) + 1]++; for (u32 i = 0; i < 1u << tb; i++) tile[i + 1] += tile[i];
-  for (u32 q = 0; q <= mask; q++) { u32 x = q * 0x2c1b3c6du & mask; x ^= x >> (bits / 2 + 1); x = x * 0x297a2d39u & mask; x ^= x >> (bits / 2 + 1); if (x < (u32)n) id[tile[TILE(x)]++] = x; }
-  for (int j = 0; j < n; j++) { const int *p = I + 3 * id[j]; P[3 * j] = p[0]; P[3 * j + 1] = p[1]; P[3 * j + 2] = p[2]; L[j] = j; } const u32 hm = (1u << hs) - 1;
-  int nl = n, na = 0, k = 0; double r = r0; for (int i = 0; i < n; i++) { D[i] = 1e30f; st[i] = 255; } // chosen points are kept at the end of L
-  for (; k < kmax && nl && r >= rmin; k++, r *= f) { double inv = 1 / r; float r2 = (float)(r * r); for (u32 i = 0; i < 1u << 2 * hs; i++) hd[i] = -1;
-    for (int j = n - na; j < n; j++) { u32 i = L[j], h = CELL((int)(P[3 * i] * inv), (int)(P[3 * i + 1] * inv), (int)(P[3 * i + 2] * inv)); nx[i] = hd[h]; hd[h] = i; }
-    int w = 0, end = nl; for (int j = 0; j < end; j++) { u32 i = L[j]; if (D[i] < r2) { L[w++] = i; continue; } int x = P[3 * i], y = P[3 * i + 1], z = P[3 * i + 2], a = (int)(x * inv), b = (int)(y * inv), c = (int)(z * inv); float best = 1e30f;
-      for (int g = hd[CELL(a, b, c)]; g >= 0; g = nx[g]) { float dx = x - P[3 * g], dy = y - P[3 * g + 1], dz = z - P[3 * g + 2], d = dx * dx + dy * dy + dz * dz; if (d < best) best = d; }
-      if (best >= r2) for (int q = 0; q < 27 && best >= r2; q++) { if (q == 13) continue; for (int g = hd[CELL(a + q % 3 - 1, b + q / 3 % 3 - 1, c + q / 9 - 1)]; g >= 0; g = nx[g]) { float dx = x - P[3 * g], dy = y - P[3 * g + 1], dz = z - P[3 * g + 2], d = dx * dx + dy * dy + dz * dz; if (d < best) best = d; } }
-      if (best < r2) { D[i] = best; L[w++] = i; } else { st[i] = (u8)k; u32 h = CELL(a, b, c); nx[i] = hd[h]; hd[h] = i; na++; } }
-    for (int i = n - 1, e = n - 1; e >= n - na; i--) if (st[i] != 255) L[e--] = i; nl = w; }
-  for (int i = 0; i < n; i++) { L[i] = st[i] == 255 ? k : st[i]; } for (int i = 0; i < n; i++) st[id[i]] = (u8)L[i]; return k + 1;
-}
+// ---- thinning, tile by tile: point i gets the first step k at which it keeps a distance of r0 * 2^(-k/2) to every point chosen before.
+// A tile is a cube of the octree grid. Tiles that touch never run at the same time, so the result does not depend on the number of cores.
+// P: n * (x, y, z), already moved to the lower corner of all points. All scratch memory comes from the caller
+typedef struct { int x, y, z; } P3; typedef struct { int x, y, z, st; } PS;
+// visiting order: small cells (2^J units) in Morton order inside the tile, random inside a cell. b: bits per axis. e: 8^b + 1 words, key and out: n
+void EX(orderTile)(int n, const P3 *P, int J, int b, u32 *e, u32 *key, u32 *out) { const u32 m = (1u << b) - 1, nc = 1u << 3 * b; int bits = 1; while (bits < 31 && (1u << bits) < (u32)n) bits++; const u32 mask = (1u << bits) - 1; for (u32 i = 0; i <= nc; i++) e[i] = 0;
+  for (int i = 0; i < n; i++) e[(key[i] = S3[(u32)P[i].x >> J & m] | S3[(u32)P[i].y >> J & m] << 1 | S3[(u32)P[i].z >> J & m] << 2) + 1]++; for (u32 i = 0; i < nc; i++) e[i + 1] += e[i];
+  for (u32 q = 0; q <= mask; q++) { u32 x = q * 0x2c1b3c6du & mask; x ^= x >> (bits / 2 + 1); x = x * 0x297a2d39u & mask; x ^= x >> (bits / 2 + 1); if (x < (u32)n) out[e[key[x]]++] = x; } }
+IN u32 cellHash(int a, int b, int c, u32 m) { return (((u32)a * 73856093u ^ (u32)b * 19349663u ^ (u32)c * 83492791u) * 2654435761u) >> 7 & m; }
+static const i8 AROUND[27][3] = {{0,0,0},{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1},{1,1,0},{1,-1,0},{-1,1,0},{-1,-1,0},{1,0,1},{1,0,-1},{-1,0,1},{-1,0,-1},{0,1,1},{0,1,-1},{0,-1,1},{0,-1,-1},{1,1,1},{1,1,-1},{1,-1,1},{1,-1,-1},{-1,1,1},{-1,1,-1},{-1,-1,1},{-1,-1,-1}};
+// steps k0 to k1 - 1 of one tile. st: 255 = not chosen yet. D: distance to a chosen point, squared. F: nf chosen points of the tiles around it.
+// A chosen point of a later step in a neighbouring tile must keep its own spacing too. Scratch: L n, A n, nx nf + n, hd 2^21
+void EX(thinTile)(int n, const P3 *P, u8 *st, float *D, int nf, const PS *F, int ox, int oy, int oz, int side, double r0, int k0, int k1, int *L, PS *A, int *nx, int *hd) {
+  float lim[64]; double r = r0; for (int k = 0; k < 64; k++) { lim[k] = (float)(r * r); r *= 0.70710678118654752; } r = r0; for (int k = 0; k < k0; k++) r *= 0.70710678118654752;
+  int nl = 0, na = 0; for (int i = 0; i < n; i++) if (st[i] == 255) L[nl++] = i; else A[na++] = (PS){P[i].x, P[i].y, P[i].z, st[i]};
+#define AT(v) ((int)(((v) + r) * inv))
+#define ENTER(q, i) { u32 h_ = cellHash(AT((q).x), AT((q).y), AT((q).z), m); nx[i] = hd[h_]; hd[h_] = i; }
+  for (int k = k0; k < k1 && nl && r >= 2; k++, r *= 0.70710678118654752) { const float r2 = lim[k]; const double inv = 1 / r; int bits = 7; while (bits < 21 && (1u << (bits - 1)) < (u32)(2 * (na + nf) + 256)) bits++; const u32 m = (1u << bits) - 1; for (u32 i = 0; i <= m; i++) hd[i] = -1;
+    for (int i = 0; i < nf; i++) { double x = (double)F[i].x - ox, y = (double)F[i].y - oy, z = (double)F[i].z - oz; if (x >= -r && x <= side + r && y >= -r && y <= side + r && z >= -r && z <= side + r) ENTER(F[i], i) }
+    for (int i = 0; i < na; i++) ENTER(A[i], nf + i)
+    int w = 0; for (int j = 0; j < nl; j++) { int i = L[j]; if (D[i] < r2) { L[w++] = i; continue; } int x = P[i].x, y = P[i].y, z = P[i].z, a = AT(x), b = AT(y), c = AT(z), hit = 0; float best = 1e30f;
+      for (int q = 0; q < 27 && !hit; q++) for (int g = hd[cellHash(a + AROUND[q][0], b + AROUND[q][1], c + AROUND[q][2], m)]; g >= 0; g = nx[g]) { const PS *t = g < nf ? &F[g] : &A[g - nf]; float dx = x - t->x, dy = y - t->y, dz = z - t->z, d = dx * dx + dy * dy + dz * dz; if (d < (t->st > k ? lim[t->st] : r2)) { hit = 1; if (d < best) best = d; } }
+      if (hit) { D[i] = best; L[w++] = i; } else { st[i] = (u8)k; A[na] = (PS){x, y, z, k}; ENTER(A[na], nf + na) na++; } }
+    nl = w; } }
