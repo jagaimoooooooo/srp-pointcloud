@@ -1,0 +1,19 @@
+srp-convert：LAS / LAZ / COPC を .srp（SRP 0.8、仕様は草案）に変換する
+
+  srp-convert input.laz output.srp                 1つを変換
+  srp-convert a.laz,b.laz merged.srp               1つの計測としてまとめる
+  srp-convert 2019=old.laz 2024=new.laz city.srp   時期ごとのレイヤーにする
+  srp-convert append city.srp 2026.laz             後から計測を足す
+
+引数なしで動かすと、指定できるものの一覧が出ます。
+変換中は、出力先と同じ場所に一時フォルダーを作ります。空き容量は、展開した点の約2.5倍が必要です。
+点の並び順は元のファイルと変わります。原本は消さないでください。
+
+macOS：署名をしていないので、ブラウザで取ってきたものは最初に止められます。次のコマンドで外せます。
+  xattr -d com.apple.quarantine srp-convert
+Windows：署名をしていないので、警告が出ることがあります。
+
+検査とLASへの復元には、リポジトリのNode.jsのツールを使います。
+https://github.com/jagaimoooooooo/srp-pointcloud
+
+使っているライブラリのライセンスは THIRD-PARTY-LICENSES.txt にあります。srp-convert 自体のライセンスは未定です。

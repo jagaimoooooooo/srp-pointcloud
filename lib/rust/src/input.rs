@@ -1,11 +1,11 @@
 //! Steps 1 and 2: where the points are in every input, then all records sorted by tile. A record in the temporary files carries two more
 //! bytes: the number of its input file, and the step at which the thinning took it (255 = not yet).
 use crate::util::*;
-use laz::laszip::{ChunkTable, LazVlr};
+use laz::laszip::{ChunkTable, LasZipDecompressor, LazVlr};
 use laz::record::{LayeredPointRecordDecompressor, RecordDecompressor, SequentialPointRecordDecompressor};
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{Cursor, Seek, SeekFrom};
+use std::io::{self, BufReader, Cursor, Read, Seek, SeekFrom};
 
 /// A run of points in an input file
 #[derive(Clone, Copy)]
@@ -34,6 +34,8 @@ pub struct Input {
     pub wkt: Option<String>,
     laz: Option<LazVlr>,
     chunks: Vec<Chunk>,
+    /// LAZ without a usable table of chunks: only a pass from front to back can unpack it, see `unroll`
+    pub rolled: bool,
     /// onto the grid of the first file: x * k + d
     pub k: [i64; 3],
     pub d: [i64; 3],
@@ -73,7 +75,7 @@ impl Input {
             vec![]
         };
         // VLRs: coordinate system, LASzip, COPC
-        let (mut wkt, mut laz, mut copc) = (None, None, None);
+        let (mut wkt, mut laz, mut copc, mut laz_way) = (None, None, None, 0);
         let mut o = u16_at(&head, 94) as usize;
         for _ in 0..u32_at(&head, 100) {
             if o + 54 > head.len() {
@@ -85,6 +87,7 @@ impl Input {
                 wkt = Some(String::from_utf8_lossy(data).trim_end_matches('\0').to_string());
             } else if user.starts_with(b"laszip encoded") && id == 22204 {
                 laz = Some(LazVlr::from_buffer(data)?);
+                laz_way = u16_at(data, 0); // 1: all points in one piece, without the 8 bytes for the place of a table
             } else if user.starts_with(b"copc\0") && id == 1 && data.len() >= 160 {
                 copc = Some((u64_at(data, 40), u64_at(data, 48)));
             }
@@ -95,18 +98,22 @@ impl Input {
         } else if laz.is_none() {
             return Err("compressed, but there is no LASzip record".into());
         }
-        let mut chunks = vec![];
+        let (mut chunks, mut rolled) = (vec![], false);
         if let Some(v) = &laz {
             if v.items_size() != rl as u64 {
                 return Err("the LASzip record does not fit the record length".into());
             }
             if let Some(root) = copc {
                 chunks = copc_chunks(&file, size, root)?;
+                if chunks.iter().map(|c| c.points).sum::<usize>() != count {
+                    return Err("the header and the COPC hierarchy disagree about the number of points".into());
+                }
             } else {
                 let mut f = &file;
                 f.seek(SeekFrom::Start(start))?;
-                // a few very old writers leave it out
-                let table = ChunkTable::read_from(&mut f, v).map_err(|e| format!("no usable table of LAZ chunks ({e}). The Node.js converter can read such a file"))?;
+                // very old writers have no chunks, some later ones leave the table out, and a broken copy may have lost it
+                let chunked = laz_way != 1;
+                let table = chunked.then(|| ChunkTable::read_from(&mut f, v).ok()).flatten().unwrap_or_default();
                 let mut at = start + 8;
                 let mut left = count;
                 for c in &table {
@@ -118,22 +125,31 @@ impl Input {
                     at += c.byte_count;
                 }
             }
-            if chunks.iter().map(|c| c.points).sum::<usize>() != count {
-                return Err("the header and the list of LAZ chunks disagree about the number of points".into());
-            }
+            rolled = chunks.iter().map(|c| c.points).sum::<usize>() != count;
         } else {
             if start + count as u64 * rl as u64 > size {
                 return Err("file ends before the last point".into());
             }
-            let mut i = 0;
-            while i < count {
-                let points = (count - i).min(50000);
-                chunks.push(Chunk { points, at: start + i as u64 * rl as u64, bytes: points * rl });
-                i += points;
-            }
+            chunks = plain_chunks(start, count, rl);
         }
         let f3 = |o: usize, step: usize| [0, 1, 2].map(|a| f64_at(&h, o + step * a));
-        Ok(Input { path: path.into(), survey, pf, rl, count, scale: f3(131, 8), offset: f3(155, 8), max: f3(179, 16), min: f3(187, 16), head, tail, wkt, laz, chunks, k: [1; 3], d: [0; 3], file })
+        Ok(Input { path: path.into(), survey, pf, rl, count, scale: f3(131, 8), offset: f3(155, 8), max: f3(179, 16), min: f3(187, 16), head, tail, wkt, laz, chunks, rolled, k: [1; 3], d: [0; 3], file })
+    }
+    /// Unpacks a rolled file into `to`, from `base` on. From then on it is read from there, like a plain LAS file
+    pub fn unroll(&self, base: u64, to: &Store) -> Res<()> {
+        let bad = |e: String| format!("{}: damaged LAZ data ({e})", self.path);
+        let mut f = BufReader::with_capacity(1 << 20, File::open(&self.path)?);
+        f.seek(SeekFrom::Start(self.head.len() as u64))?;
+        let mut d = LasZipDecompressor::new(Forward(f), self.laz.clone().unwrap()).map_err(|e| bad(e.to_string()))?;
+        for c in plain_chunks(base, self.count, self.rl) {
+            let mut b = vec![0; c.bytes];
+            d.decompress_many(&mut b).map_err(|e| bad(e.to_string()))?;
+            to.write(c.at, &b)?;
+        }
+        Ok(())
+    }
+    pub fn unrolled(&mut self, base: u64) {
+        self.chunks = plain_chunks(base, self.count, self.rl);
     }
     /// Moves this input onto the integer grid of the first one, or refuses if that would round anything
     pub fn align(&mut self, scale: [f64; 3], offset: [f64; 3]) -> Res<()> {
@@ -147,6 +163,26 @@ impl Input {
         }
         Ok(())
     }
+}
+
+/// A file that cannot go back. Then the decompressor does not look for a table, and starts at the first point
+struct Forward<R>(R);
+impl<R: Read> Read for Forward<R> {
+    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+        self.0.read(b)
+    }
+}
+impl<R> Seek for Forward<R> {
+    fn seek(&mut self, _: SeekFrom) -> io::Result<u64> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+fn plain_chunks(start: u64, count: usize, rl: usize) -> Vec<Chunk> {
+    (0..count).step_by(50000).map(|i| {
+        let points = (count - i).min(50000);
+        Chunk { points, at: start + i as u64 * rl as u64, bytes: points * rl }
+    }).collect()
 }
 
 /// Bytes of a record without extra bytes, by point format
@@ -177,6 +213,8 @@ fn copc_chunks(file: &File, size: u64, root: (u64, u64)) -> Res<Vec<Chunk>> {
 /// What the sorting needs to know about all inputs
 pub struct Sort<'a> {
     pub inputs: &'a [Input],
+    /// the points of the rolled ones
+    pub plain: &'a Store,
     pub rl: usize,
     /// lower corner and log2 of the side of a tile, tiles per axis
     pub min: [i64; 3],
@@ -232,6 +270,10 @@ impl Sort<'_> {
         for c in &job.chunks {
             let out = &mut raw[o..o + c.points * self.rl];
             o += out.len();
+            if q.rolled {
+                self.plain.read_into(c.at, out)?;
+                continue;
+            }
             let Some(v) = &q.laz else {
                 read_at(&q.file, out, c.at)?;
                 continue;

@@ -1,0 +1,119 @@
+# Rust版の変換ツールを、OSごとに作って試験する。タグ srp-convert-v… を付けると、試験に全部通った後で Releases に載せる
+name: converter
+
+on:
+  pull_request:
+    paths: ['lib/rust/**', 'lib/core/codec.c', 'lib/node/**', 'test/roundtrip.py', 'test/same_output.py', 'test/las.py', '.github/workflows/converter.yml']
+  push:
+    tags: ['srp-convert-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: converter-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST: 1.100.1
+
+jobs:
+  # LinuxとWindows用は同じLinuxの上で作る。Linux用は古い版のglibc（2.17）でも動くように、zigでつなぐ
+  build:
+    strategy:
+      matrix:
+        include:
+          - { name: linux-x64, target: x86_64-unknown-linux-gnu, os: ubuntu-24.04 }
+          - { name: linux-arm64, target: aarch64-unknown-linux-gnu, os: ubuntu-24.04 }
+          - { name: windows-x64, target: x86_64-pc-windows-gnu, os: ubuntu-24.04 }
+          - { name: macos-arm64, target: aarch64-apple-darwin, os: macos-latest }
+          - { name: macos-x64, target: x86_64-apple-darwin, os: macos-latest }
+    runs-on: ${{ matrix.os }}
+    env:
+      TARGET: ${{ matrix.target }}
+      NAME: srp-convert-${{ matrix.name }}
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          rustup toolchain install "$RUST" --profile minimal --target "$TARGET"
+          rustup default "$RUST"
+      - name: 作る
+        working-directory: lib/rust
+        run: |
+          case "$TARGET" in
+            *linux*) pip install --break-system-packages cargo-zigbuild==0.25.1 ziglang==0.17.1; cargo zigbuild --locked --release --target "$TARGET.2.17" ;;
+            *windows*) sudo apt-get update -q; sudo apt-get install -yq --no-install-recommends gcc-mingw-w64-x86-64; cargo build --locked --release --target "$TARGET" ;;
+            *) cargo build --locked --release --target "$TARGET" ;;
+          esac
+      - name: 使い方とライセンスの条文を添えて、1つにまとめる
+        working-directory: lib/rust
+        run: |
+          mkdir "$NAME"
+          cp target/"$TARGET"/release/srp-convert"$([[ $TARGET = *windows* ]] && echo .exe)" release/README.txt "$NAME"
+          node licenses.mjs "$TARGET" > "$NAME/THIRD-PARTY-LICENSES.txt"
+          if [[ $TARGET = *windows* ]]; then zip -r "$NAME.zip" "$NAME"; else tar czf "$NAME.tar.gz" "$NAME"; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: lib/rust/srp-convert-*.*
+          if-no-files-found: error
+
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64, os: ubuntu-24.04 }
+          - { name: linux-arm64, os: ubuntu-24.04-arm }
+          - { name: windows-x64, os: windows-latest }
+          - { name: macos-arm64, os: macos-latest }
+          - { name: macos-x64, os: macos-latest } # Appleシリコンの上で、Rosettaを通して動かす
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      NAME: srp-convert-${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.24.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+      - run: |
+          npm ci --omit=dev --ignore-scripts
+          pip install numpy lazrs
+          if [ -f "$NAME.zip" ]; then unzip -q "$NAME.zip"; else tar xzf "$NAME.tar.gz"; fi
+          ls -l "$NAME"
+      - name: どのOSでも同じ中身のファイルになるか
+        run: python test/same_output.py "$NAME/srp-convert"*
+      - name: 全レコードが元に戻るか
+        run: SRP_CONVERT="$(echo "$NAME/srp-convert"*)" python test/roundtrip.py
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$GITHUB_REF_NAME" = "srp-convert-v$(sed -n 's/^version = "\(.*\)"/\1/p' lib/rust/Cargo.toml | head -1)"
+          cd files
+          sha256sum srp-convert-* > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "変換ツール ${GITHUB_REF_NAME#srp-convert-}" --notes-file ../lib/rust/release/NOTES.md *

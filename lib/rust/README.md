@@ -1,13 +1,14 @@
 # Rust版の変換ツール（試作）
 
-LAS / LAZ / COPC を `.srp` に変換します。手順は `lib/node/convert.mjs` と同じで、圧縮と間引きの計算は、同じ `lib/core/codec.c` を取り込んで直接動かします。検査、復元、追記は、これまでどおり `lib/node/` を使います。
+LAS / LAZ / COPC を `.srp` に変換します。手順は `lib/node/convert.mjs` と同じで、圧縮と間引きの計算は、同じ `lib/core/codec.c` を取り込んで直接動かします。検査と復元は、これまでどおり `lib/node/` を使います。
 
 ```sh
 cargo build --release          # Rust と、Cコンパイラー（GCC か clang）が必要
 target/release/srp-convert input.laz output.srp
+target/release/srp-convert append city.srp 2026.laz   # 後から計測を足す
 ```
 
-指定できるのは `--page`、`--no-overlap`、`--threads`、`--box` です。意味は [docs/tools.md](../../docs/tools.md) と同じです。
+指定できるのは `--page`、`--no-overlap`、`--threads`、`--box`、`--dump` です。意味は [docs/tools.md](../../docs/tools.md) と同じです。
 
 ## Node版との比較（2026-12-25）
 
@@ -28,17 +29,22 @@ target/release/srp-convert input.laz output.srp
 
 - 3つの点群とも、八分木、表示用の点、精密座標、強度と分類の符号が、Node版とバイト単位で同じ。違うのはdeflateのライブラリ（zlibとlibdeflate）を通る部分だけ
 - 3つの点群とも、`verify.mjs` で全点一致。`restore.mjs` でLASに戻し、全レコードの全バイトが元と一致（並び順を除く）
-- `test/roundtrip.py` の74件に全部合格：`SRP_CONVERT=lib/rust/target/release/srp-convert python3 test/roundtrip.py`
+- `test/roundtrip.py` に全部合格（80件）：`SRP_CONVERT=lib/rust/target/release/srp-convert python3 test/roundtrip.py`
 - ビューワーで、Node版の出力と同じ画面になり、点の属性も読める。索引を分割したファイルも表示できる
 - コア数（静岡で1と4、Autzenで2と4）、GCCとclang、SSE4.1を使う版と使わない版で、出力が同じ
 
 ## 劣る点と、まだのこと
 
 - 間引きの手順、八分木、後ろ側の列、索引の書き出しは、Node版と二重の実装になる（Rustで約2,500行）。形式を変えると両方を直すことになる。`codec.c` は共通
-- OSごとにビルドと配布が要る。Windows用はLinux上でビルドが通るところまでで、動かしていない。Macは試していない
-- 塊の表がない古いLAZは読めず、エラーで止まる。Node版は読める
-- `--dump`（デモデータ作り）と `--live` はない
+- OSごとにビルドと配布が要る。`.github/workflows/converter.yml` が作って試験し、タグ `srp-convert-v…` を付けるとReleasesに載せる。署名はしていない
+- wasmでは、追記と `--dump` は使えない
 - 1ファイル2,292万点より大きい点群では試していない
+
+## 追記、`--dump`、古いLAZ（2026-12-26）
+
+- 追記は、足す部分を元のファイルの後ろへ直接書く。最後に先頭部分の8バイトを書き換えるまで、読む側には元のファイルのままに見える。途中で失敗したら元の長さに戻す。静岡08ND8704にAutzen（1,065万点）を足して9.2秒、最大144 MB、`verify.mjs` で全点一致
+- `--dump` の `rec.bin` と `nodes.json` は、静岡08ND8704でNode版とバイト単位で同じ
+- 塊の表がないLAZと、塊に分かれていない最初期のLAZは、先頭から1コアで展開してから変換する。試したのは合成したファイルだけで、古いソフトが書いた実物では試していない。同じファイルで、Node版はlaz-perfの中のエラーで止まった
 
 ## 仕組み
 

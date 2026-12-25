@@ -24,6 +24,10 @@ impl Wire for bool {
         u8::get(from) != 0
     }
 }
+impl Wire for () {
+    fn put(&self, _: &mut Vec<u8>) {}
+    fn get(_: &mut &[u8]) -> Self {}
+}
 impl<T: Wire> Wire for Vec<T> {
     fn put(&self, out: &mut Vec<u8>) {
         self.len().put(out);
