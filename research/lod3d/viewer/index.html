@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>点群の読み方くらべ</title>
+<meta name="claude:search" content="点群ビューワーの試作。街路と合成の建物の中を動き回り、画面に必要な塊の選び方（今の方式、放射線と密度、粗い点の奥行きなど）を切り替えて、通信量と待ち時間を比べる。全画面の3D表示に、移動ボタンと数値が重なる。">
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#17191b;color:#f1efe9;font:15px/1.5 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+form{position:fixed;inset:0 0 auto;display:flex;gap:8px;padding:8px;overflow-x:auto;background:#17191bd9}label{display:grid;flex:none;font-size:13px;color:#c5c1b7}select{font:inherit;font-size:16px;color:#f1efe9;background:#2a2e31;border:1px solid #565b60;border-radius:4px;min-height:44px;padding:0 8px;max-width:210px}
+#s{position:fixed;inset:auto 0 0;padding:8px 12px 12px;background:#17191bd9;font-variant-numeric:tabular-nums;min-height:4em}#s b{color:#f0bd55;font-weight:600}#s small{display:block;font-size:13px;color:#c5c1b7}
+.pad{position:fixed;bottom:104px;display:grid;gap:6px;user-select:none;-webkit-user-select:none}#mv{left:12px;grid-template-columns:repeat(3,52px)}#ud{right:12px}
+button{width:52px;height:52px;font:inherit;color:#f1efe9;background:#2a2e31cc;border:1px solid #565b60;border-radius:4px;touch-action:none}button:active{background:#f0bd55;color:#17191b}[data-k=w]{grid-column:2}[data-k=a]{grid-column:1}
+:focus-visible{outline:3px solid #f0bd55;outline-offset:-3px}#c{position:fixed;right:12px;top:78px;font-size:13px;color:#c5c1b7}#c a{color:inherit}#c summary{cursor:pointer;padding:6px 10px;width:fit-content;margin-left:auto;background:#17191bd9;text-align:right}#c p{margin:0;max-width:300px;background:#17191bd9;padding:8px}
+</style></head><body>
+<canvas id="cv" tabindex="0" aria-label="点群。ドラッグで見回し、W A S D で移動、Q E で上下"></canvas>
+<form><label>選び方<select id="method"><option value="now">今の選び方</option><option value="first">今の選び方、粗い点を先に</option><option value="rays">放射線＋密度</option><option value="depth">粗い点の奥行き</option><option value="cells">密度表で画面外だけ除く</option><option value="both">粗い点の奥行き＋密度表</option></select></label>
+<label>データ<select id="scene"></select></label><label>視点<select id="view"></select></label><label>回線<select id="net"><option value="20,50">20 Mbps（模擬）</option><option value="5,100">5 Mbps（模擬）</option><option value="100,20">100 Mbps（模擬）</option><option value="0,0">制限なし</option></select></label>
+<label>並び順<select id="order"><option value="3">3Dヒルベルト</option><option value="2">2Dヒルベルト</option></select></label></form>
+<div class="pad" id="mv"><button type="button" data-k="w">前</button><button type="button" data-k="a">左</button><button type="button" data-k="s">後</button><button type="button" data-k="d">右</button></div><div class="pad" id="ud"><button type="button" data-k="e">上</button><button type="button" data-k="q">下</button></div>
+<details id="c"><summary>使い方と出典</summary><p>1本指で見回し、2本指を広げると前へ進みます。選び方や視点を変えると、最初から読み直します。数値は、その選び方が必要とした量です。並び順を変えても見た目は同じで、要求の回数だけが変わります。<br>街路は <a href="https://registry.opendata.aws/virtual_shizuoka">Virtual Shizuoka</a>（静岡県 08OC7203、<a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>、2026年12月25日取得）を変換したものです。建物は合成データです。</p></details>
+<div id="s">読み込んでいます</div><script type="module" src="app.js"></script></body></html>
