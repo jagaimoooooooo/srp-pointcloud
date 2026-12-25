@@ -42,6 +42,6 @@ SRPは、Webビューワー向けの1ファイル点群形式です。経緯は 
 - 確認済みの実データ：分類済みのAutzen、元のAutzen、lone-star、ellipsoid（PDALなどの公開サンプル。大きいのでリポジトリには入れていない）
 - `lib/` と `viewer/` のコードは1行が長い書き方。整形だけの変更はしない
 - `viewer/format.js` と `viewer/srp-codec.bin` は生成物。直接編集しない
-- デモの点群（約80 MB、5ファイル）はGitに入れない。GitHub Releasesのタグ `demo-data-v0.6` に置き、`gh release download demo-data-v0.6 --dir viewer` で取ってくる。作り直したら新しいタグで上げ、`scripts/demo-data.sha256` と `.github/workflows/pages.yml` のタグを直す
+- デモの点群（約80 MB、5ファイル）はGitに入れない。GitHub Releasesのタグ `demo-data-v0.7` に置き、`gh release download demo-data-v0.7 --dir viewer` で取ってくる。作り直したら新しいタグで上げ、`scripts/demo-data.sha256` と `.github/workflows/pages.yml` のタグを直す
 - `main` にpushすると、`viewer/` がGitHub Pagesに載る（`.github/workflows/pages.yml`）。pushは毎回本人に確認する
 - サイトの文章と見た目は、AIらしい定型表現を避けるHallmarkの指針に合わせている

@@ -65,7 +65,7 @@ npm run site                                                 # 公式サイト�
 
 ```sh
 npm run setup                          # npm ci と、.venv に requirements-dev.txt（試験、計測、WebAssemblyのビルドに使う）
-gh release download demo-data-v0.6 --dir viewer   # デモの点群（約80 MB）
+gh release download demo-data-v0.7 --dir viewer   # デモの点群（約80 MB）
 npm test                               # 全LAS形式の往復試験とデモデータの照合（Windowsでも動く）
 npm run test:viewer                    # ブラウザで3形式を表示（Chromeが必要）
 npm run bench                          # 模擬回線での計測

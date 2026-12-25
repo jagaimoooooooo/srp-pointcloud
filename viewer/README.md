@@ -17,7 +17,7 @@
 | `?compare` | Autzen Stadiumの点群（PDALの公開サンプル、CC BY 4.0）を、COPC、3D Tiles、SRPで同時に。`npm run bench` と `npm run test:viewer` はこちらを使う |
 | `?srp=<ファイル名>` | 同じフォルダーのSRPファイル1つ。隣に `<名前>.json`（`title` と、出典のHTMLの `credit`）を置くと、説明と出典を差し替える |
 
-静岡のファイルはタグ `shizuoka-data-v0.6`、Autzenのファイルはタグ `demo-data-v0.6` のReleasesにあります。
+静岡のファイルはタグ `shizuoka-data-v0.7`、Autzenのファイルはタグ `demo-data-v0.7` のReleasesにあります。
 
 ## 開発
 
