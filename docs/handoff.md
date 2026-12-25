@@ -32,7 +32,12 @@
 - `python test/roundtrip.py`：全件合格（点形式0〜10、レイヤー、追記、壊れたファイルの検出）
 - `npm start` で `engine/` が配信され、範囲取得が206で返る
 
-まだ確かめていないこと：
+クラウド環境（Linux、GPUなし）で確かめたこと：
+
+- `test/viewer.py`：3形式の表示と点の選択。索引を分割したSRPも、分割しない場合と同じ点数を表示する
+- 数千万点以上の実データで索引が分割された場合の表示は、まだ試していない
+
+このPCでまだ確かめていないこと：
 
 - ブラウザでの3D表示と計測（`npm run test:viewer`、`npm run bench`）。Playwright と Chrome の用意が要る
 - 復号器のビルド（`npm run build:codec`）。zig が入っていない

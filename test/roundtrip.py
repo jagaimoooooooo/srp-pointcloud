@@ -116,6 +116,21 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     run('convert', p('s.las'), p('s.srp'))
     check('file with 3 points', *intact(p('s.srp')))
 
+    for pf in (3, 7):  # a cut-out: the restored header must describe the points that are left
+        make(p('a.las'), pf, 0, 20 + pf)
+        run('convert', p('a.las'), p('box.srp'), '--box=0,0,200,200')
+        run('restore', p('box.srp'), p('b.las'))
+        b = load(p('b.las'))
+        off, size = struct.unpack_from('<I', b, 96)[0], LEN[pf]
+        R = np.frombuffer(b, np.uint8, offset=off).reshape(-1, size)
+        xyz = R[:, :12].copy().view('<i4')
+        rets = np.bincount(R[:, 14] & (15 if pf > 5 else 7), minlength=16)
+        got = struct.unpack_from('<16Q', b, 247) if pf > 5 else struct.unpack_from('<6I', b, 107)
+        bounds = np.stack([xyz.max(0), xyz.min(0)], 1).reshape(-1) * .001
+        check(f'format {pf} box: header fits the points', 0 < len(R) < 70000 and got == (len(R), *rets[1:16 if pf > 5 else 6]) and np.allclose(struct.unpack_from('<6d', b, 179), bounds, 0, 1e-9))
+    r = run('convert', ','.join(f'f{i}.las' for i in range(257)), p('many.srp'))
+    check('more than 256 input files are refused', r.returncode != 0 and 'at most 256' in r.stderr)
+
     before = load(p('l.srp'))
     with open(p('ap.srp'), 'wb') as f:
         f.write(before)

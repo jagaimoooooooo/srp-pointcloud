@@ -1,7 +1,31 @@
-"""The demo in a real browser: all three formats load completely, a click shows the attributes. usage: python3 test/viewer.py"""
-import asyncio, sys
+"""The demo in a real browser: all three formats load completely, a click shows the attributes,
+and a file whose index is split into pages shows as many points as the same file in one page. usage: python3 test/viewer.py"""
+import asyncio, os, shutil, subprocess, sys, tempfile
 from playwright.async_api import async_playwright
-from browser import open_demo, serve
+from browser import PUBLIC, open_demo, serve
+
+TOOLS = os.path.join(PUBLIC, '..', 'format')
+
+
+async def split_index(p, errors):
+    """the demo points again, once with the index in one page and once in many: returns the points shown for both"""
+    shown = []
+    with tempfile.TemporaryDirectory(prefix='srp-view-') as T:
+        tool = lambda name, *a: subprocess.run(['node', '--max-old-space-size=6000', os.path.join(TOOLS, name + '.mjs'), *a], check=True, capture_output=True)
+        site, las = os.path.join(T, 'site'), os.path.join(T, 'a.las')
+        shutil.copytree(PUBLIC, site, ignore=shutil.ignore_patterns('demo-*.bin', 'tiles-*.bin'))
+        tool('restore', os.path.join(PUBLIC, 'demo-srp.bin'), las)
+        for page in (4096, 20):
+            tool('convert', las, os.path.join(site, 'demo-srp.bin'), '--no-overlap', f'--page={page}')
+            browser, view = await open_demo(p, serve(site), 1280, 800, errors)
+            await view.select_option('#preset', 'light')
+            await view.select_option('#copies', '1')
+            await view.wait_for_timeout(600)
+            await view.evaluate("fly(false);cam.dist=300;cam.pitch=.9;cam.yaw=-.8;cam.x=cam.y=0")
+            await view.wait_for_timeout(6000)
+            shown.append(await view.evaluate("({shown:eng.srp.shown,want:eng.srp.want,pages:eng.srp.pages.size})"))
+            await browser.close()
+    return shown
 
 
 async def main():
@@ -23,6 +47,10 @@ async def main():
             if 'GPS' not in info:
                 bad.append('click')
             await browser.close()
+        one, many = await split_index(p, errors)
+        print('index in one page', one, 'in many', many, sep='\n  ')
+        if not (one['pages'] == 0 < many['pages'] and one['shown'] == one['want'] == many['shown'] == many['want'] > 0):
+            bad.append('split index')
     print('errors:', errors or 'none', '| not complete:', bad or 'none')
     return 1 if errors or bad else 0
 
