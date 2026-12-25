@@ -20,6 +20,8 @@ async function read(path) {
   return { path, H, pf, RL, head, evlr, rec, wkt };
 }
 const surveys = list.map((a, i) => { const m = /^([^=/\\]+)=(.+)$/.exec(a); return { name: m ? m[1] : list.length > 1 ? `layer ${i + 1}` : 'points', files: (m ? m[2] : a).split(',') }; }), inputs = [];
+// the file number of a point is stored in one byte; more files would be mixed up without any error
+{ const n = surveys.reduce((s, v) => s + v.files.length, 0); if (n > 256) throw new Error(`${n} input files: one conversion takes at most 256. Merge some of them first, or add the rest with append.mjs`); }
 for (const [s, v] of surveys.entries()) for (const f of v.files) { const q = await read(f); q.survey = s; inputs.push(q); }
 const { H, pf, RL } = inputs[0]; for (const q of inputs) if (q.pf !== pf || q.RL !== RL) throw new Error(`${q.path}: point format ${q.pf} (${q.RL} bytes) differs from ${pf} (${RL} bytes). Convert the inputs to one point format first`);
 let N = 0, rec = Buffer.from(new SharedArrayBuffer(inputs.reduce((s, q) => s + q.rec.length, 0))), fileOf = shared(Uint8Array, rec.length / RL); { let o = 0; for (const q of inputs) { rec.set(q.rec, o); o += q.rec.length; } }

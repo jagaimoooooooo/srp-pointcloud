@@ -30,4 +30,4 @@ node scripts/build-site.mjs 別の点群.srp   # site/ ができる
 - **大きさ：** GitHubは1ファイル100 MBまで、Pagesはサイト全体で1 GBまで。静岡県全体のような大規模データは載らないので、範囲取得（HTTP 206）に対応したオブジェクトストレージに置く
 - **出典：** `engine/index.html` の最下部にある出典とライセンスを、その点群のものに書き換える
 
-COPCと3D Tilesの比較用ファイル（`demo-copc.bin`、`tiles-*.bin`）が `engine/` に無ければ、SRPだけを表示する。
+COPCと3D Tilesの比較用ファイル（`demo-copc.bin`、`tiles-*.bin`）が `engine/` に無いとき、またはSRPの索引が分割されているとき（標準では1レイヤーの塊が4,096個を超えると分かれる）は、SRPだけを表示する。

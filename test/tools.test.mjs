@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,7 +27,33 @@ function las(n) {
 }
 const records = b => { const from = b.readUInt32LE(96), rl = b.readUInt16LE(105), r = []; for (let o = from; o < from + rl * b.readUInt32LE(107); o += rl) r.push(b.toString('hex', o, o + rl)); return r.sort(); };
 
-test('LASを変換・検査・復元すると、全点の全バイトが元に戻る', { skip: !existsSync(at('tools/node_modules')) && 'format/tools で npm install を実行すると試験できます' }, () => {
+const skip = !existsSync(at('tools/node_modules')) && 'format/tools で npm install を実行すると試験できます';
+test('--box で切り出して戻すと、ヘッダーの点数と範囲が実際の点と合う', { skip }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'srp-')), p = f => join(dir, f), run = (tool, ...a) => execFileSync(process.execPath, [at('tools/' + tool), ...a], { encoding: 'utf8' });
+  try {
+    for (const v14 of [false, true]) {
+      let src = las(6000);
+      if (v14) { // 同じ点を、LAS 1.4のヘッダー（375バイト）で書く
+        const h = Buffer.alloc(375); src.copy(h, 0, 0, 227); h[25] = 4; h.writeUInt16LE(375, 94); h.writeUInt32LE(375, 96); h.writeBigUInt64LE(6000n, 247); src = Buffer.concat([h, src.subarray(227)]);
+      }
+      writeFileSync(p('a.las'), src);
+      run('convert.mjs', p('a.las'), p('a.srp'), '--threads=1', '--box=0,1000,50,1050');
+      run('restore.mjs', p('a.srp'), p('b.las'));
+      const b = readFileSync(p('b.las')), from = b.readUInt32LE(96), n = (b.length - from) / 34, axis = a => Array.from({ length: n }, (_, i) => b.readInt32LE(from + 34 * i + 4 * a));
+      assert.ok(n > 0 && n < 6000);
+      assert.equal(b.readUInt32LE(107), n); assert.equal(b.readUInt32LE(111), n); assert.equal(b.readUInt32LE(115), 0); // 試験用の点はすべて1番目の反射
+      if (v14) { assert.equal(Number(b.readBigUInt64LE(247)), n); assert.equal(Number(b.readBigUInt64LE(255)), n); }
+      for (let a = 0; a < 3; a++) { const v = axis(a); assert.equal(b.readDoubleLE(179 + 16 * a), Math.max(...v) * 0.001 + 1000 * a); assert.equal(b.readDoubleLE(187 + 16 * a), Math.min(...v) * 0.001 + 1000 * a); }
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('257ファイル以上は変換せずに止める', { skip }, () => {
+  const r = spawnSync(process.execPath, [at('tools/convert.mjs'), Array.from({ length: 257 }, (_, i) => `f${i}.las`).join(','), 'out.srp'], { encoding: 'utf8' });
+  assert.notEqual(r.status, 0); assert.match(r.stderr, /257 input files.*at most 256/);
+});
+
+test('LASを変換・検査・復元すると、全点の全バイトが元に戻る', { skip }, () => {
   const dir = mkdtempSync(join(tmpdir(), 'srp-')), p = f => join(dir, f), run = (tool, ...a) => execFileSync(process.execPath, [at('tools/' + tool), ...a], { encoding: 'utf8' });
   try {
     const src = las(6000); writeFileSync(p('a.las'), src);
@@ -35,5 +61,6 @@ test('LASを変換・検査・復元すると、全点の全バイトが元に�
     assert.match(run('verify.mjs', p('a.srp')), /all records identical/);
     run('restore.mjs', p('a.srp'), p('b.las'));
     assert.deepEqual(records(readFileSync(p('b.las'))), records(src));
+    assert.ok(readFileSync(p('b.las')).subarray(0, 227).equals(src.subarray(0, 227)), '全点を戻すときはヘッダーも変えない');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
