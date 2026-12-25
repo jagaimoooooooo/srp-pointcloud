@@ -9,8 +9,8 @@
   "compatibility_date": "2026-06-01",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
-  "durable_objects": { "bindings": [{ "name": "CONVERTER", "class_name": "Converter" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Converter"] }],
+  "durable_objects": { "bindings": [{ "name": "CONVERTER", "class_name": "Converter" }, { "name": "TILE", "class_name": "Tile" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Converter"] }, { "tag": "v2", "new_sqlite_classes": ["Tile"] }],
   // 点群の名前とURL。ここに書いたファイルだけを読む。NEARは変換する場所の目安で、ファイルの近くにする
-  "vars": { "NEAR": "enam", "SOURCES": "{\"autzen\":\"https://s3.amazonaws.com/hobu-lidar/autzen-classified.copc.laz\",\"sofi\":\"https://s3.amazonaws.com/hobu-lidar/sofi.copc.laz\"}" }
+  "vars": { "NEAR": "enam", "SOURCES": "{\"shizuoka\":{\"title\":\"静岡市の中心部（LAZ 36ファイル、2.5億点）\",\"credit\":\"VIRTUAL SHIZUOKA 静岡県 3次元点群データ（静岡県、CC BY 4.0）\",\"url\":\"https://virtual-shizuoka.s3.ap-northeast-1.amazonaws.com/JGD2024/2021/02/LP/Original/08/ND/87/*_org.laz\",\"near\":\"apac\",\"box\":[-10800,-116700,-8400,-114900,20],\"files\":[\"08ND8733\",\"08ND8734\",\"08ND8735\",\"08ND8736\",\"08ND8737\",\"08ND8738\",\"08ND8743\",\"08ND8744\",\"08ND8745\",\"08ND8746\",\"08ND8747\",\"08ND8748\",\"08ND8753\",\"08ND8754\",\"08ND8755\",\"08ND8756\",\"08ND8757\",\"08ND8758\",\"08ND8763\",\"08ND8764\",\"08ND8765\",\"08ND8766\",\"08ND8767\",\"08ND8768\",\"08ND8773\",\"08ND8774\",\"08ND8775\",\"08ND8776\",\"08ND8777\",\"08ND8778\",\"08ND8783\",\"08ND8784\",\"08ND8785\",\"08ND8786\",\"08ND8787\",\"08ND8788\"]},\"paris\":{\"url\":\"https://s3.amazonaws.com/hobu-lidar/paris-2020-copc.laz\",\"title\":\"パリ（33.7億点、21.7 GB）\"},\"newyork\":{\"url\":\"https://s3.amazonaws.com/hobu-lidar/nyc.copc.laz\",\"title\":\"ニューヨーク（47.6億点、26.5 GB）\"},\"montreal\":{\"url\":\"https://s3.amazonaws.com/hobu-lidar/montreal-2015.copc.laz\",\"title\":\"モントリオール（97.2億点、51.9 GB）\"},\"sofi\":{\"url\":\"https://s3.amazonaws.com/hobu-lidar/sofi.copc.laz\",\"title\":\"SoFiスタジアム（3.6億点、2.0 GB）\"},\"autzen\":{\"url\":\"https://s3.amazonaws.com/hobu-lidar/autzen-classified.copc.laz\",\"title\":\"Autzenスタジアム（1,065万点、81 MB）\"}}" }
 }

@@ -33,7 +33,7 @@
 
 COPCの塊には `Server-Timing` が付きます。`read` は元のファイルの読み取り、`convert` は変換の時間（ミリ秒）です。覚えていた塊を返したときは `cache` だけです。塊のパスに `?fresh=1` を付けると、覚えていても変換し直します。
 
-合言葉を付けたサーバーは、クッキーのない要求に401を返します。`/health` だけは答えます。Cloudflare版（`lib/cloudflare/`）は同じ形式ですが、LASとLAZ、`/files/`、`/viewer/`、`ETag` はありません。
+合言葉を付けたサーバーは、クッキーのない要求に401を返します。`/health` だけは答えます。Cloudflare版（`lib/cloudflare/`）は同じ形式ですが、`/files/`、`/viewer/`、`ETag` はなく、LAZは下の「LAZの集まり」の形で返します。
 
 ## 索引
 
@@ -87,3 +87,19 @@ JSONの項目：`relay`（この形式の版。1）、`points`、`pointFormat`�
 - `preview` と `sample` は、塊が1つだけの点群。点の間引きは均一ではない
 - `live` の塊は、`.srp` と同じ八分木の塊。最上位の箱の原点は点の最小座標、一辺は2の累乗
 - 段階が進んでも、前の段階は約30秒は読める。その後は404になる
+
+## LAZの集まり（Cloudflare版だけ）
+
+`/catalog` の `kind` が `set` のものは、同じ計測を区画に分けた複数のLAZです。ファイルごとに1つの点群として読みます。
+
+| パス | 中身 |
+| --- | --- |
+| `/{set}/parts` | ファイルの名前（`files`）、最初に映す範囲（`box`）、出典（`credit`） |
+| `/{set}/state` | ファイルごとの段階（`tiles`、`files` と同じ順） |
+| `/{set}/again` | すべて変換し直す。1日3回まで |
+| `/{set}~{file}/{stage}/index` | その段階の索引 |
+| `/{set}~{file}/{stage}/{d}/{x}/{y}/{z}` | その段階の塊 |
+
+- 段階は `new`、`preview`、`reading`、`sample`、`full`、`kept` の順。`full` と `kept` は、どちらも `{stage}` に `full` を使う
+- `preview` は読み始めるきっかけにもなる。`preview` と `sample` は塊が1つだけ
+- `fine` と `point` はない。返すのは表示用の点だけ

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ja"><head><link rel="icon" href="data:,"><meta charset="utf-8"><title>COPCのリアルタイム変換</title><meta name="robots" content="noindex">
+<html lang="ja"><head><link rel="icon" href="data:,"><meta charset="utf-8"><title>点群のリアルタイム変換</title><meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0a2325);--ink:light-dark(#0b2b2e,#eef6f4);--dim:light-dark(#49666a,#a3bfbf);--lane:light-dark(#e6eeec,#143539);--hot:#ff3d78;--soft:light-dark(#8fb5b3,#4d8482);--line:light-dark(#cfdcda,#22484b);--key:light-dark(#0b2b2e,#eef6f4);--on-key:light-dark(#fff,#0a2325)}
@@ -21,9 +21,10 @@ h2{font-size:21px;font-weight:900;line-height:1.3;margin:36px 0 8px}p{max-width:
 pre{overflow-x:auto;margin:0;padding:12px;background:var(--lane);border-radius:4px;font:500 14px/1.7 ui-monospace,monospace}.src{font-size:13px;color:var(--dim);margin-top:32px}.src a{color:inherit}
 @media(max-width:600px){.nums{grid-template-columns:repeat(2,minmax(0,1fr))}table{font-size:14px}.acts>*{flex:1 1 auto;justify-content:center}}
 </style></head><body>
-<div id="stage"><canvas id="view" tabindex="0" aria-label="点群の3D表示。1本指で回転、2本指で移動と拡大。矢印キーでも回転"></canvas><header><h1>COPCのリアルタイム変換</h1><p id="size"></p></header><div class="zoom"><button id="in" type="button" aria-label="近づく">＋</button><button id="out" type="button" aria-label="離れる">−</button></div></div>
+<div id="stage"><canvas id="view" tabindex="0" aria-label="点群の3D表示。1本指で回転、2本指で移動と拡大。矢印キーでも回転"></canvas><header><h1>点群のリアルタイム変換</h1><p id="size"></p></header><div class="zoom"><button id="in" type="button" aria-label="近づく">＋</button><button id="out" type="button" aria-label="離れる">−</button></div></div>
 <main>
 <p id="state" aria-live="off">準備しています</p>
+<p id="files"></p>
 <canvas id="lanes" role="img" aria-label="塊を頼んでから届くまでの時間と、その中の変換の時間を並べた帯"></canvas>
 <p class="note">帯の1本が1つの塊です。頼んでから届くまでの長さで、ピンクの部分がサーバーでの変換です。</p>
 <dl class="nums"><div><dt>届いた塊</dt><dd id="n">0</dd></div><div><dt>サーバーでの変換（中央値）</dt><dd id="ms">–</dd></div><div><dt>頼んで届くまで（中央値）</dt><dd id="trip">–</dd></div><div><dt>最初の塊が出るまで</dt><dd id="first">–</dd></div></dl>
@@ -31,7 +32,8 @@ pre{overflow-x:auto;margin:0;padding:12px;background:var(--lane);border-radius:4
 <div class="acts"><button id="again" type="button">最初から変換する</button><button id="slow" type="button" aria-pressed="false">1塊ずつゆっくり</button><button id="turn" type="button" aria-pressed="true">自動で回す</button></div>
 <label class="sel">点群 <select id="source"></select></label><label class="sel">色 <select id="paint"><option value="own">元の色</option><option value="height">高さ</option></select></label><label class="sw"><input type="checkbox" id="glow" checked>変換した塊を光らせる</label>
 <p>近づくと、その場所に必要な細かい塊だけが新しく変換されます。1本指で回転、2本指で移動と拡大ができます。2回続けて押すと、その場所へ近づきます。</p>
-<p class="note">元のファイルはCOPCのままです。画面に必要な塊だけをサーバーが読み、SRPの符号に変えて送っています。「最初から変換する」を押すと、サーバーが覚えている塊も変換し直します。</p>
+<p class="note">元のファイルはCOPCやLAZのままです。COPCは、画面に必要な塊だけをその場で変換します。LAZは点の並びに決まりがないので、先に一部の点だけを見せ、裏でファイル全体を並べ替えます。</p>
+<p class="note" id="credit"></p>
 </main>
 <script type="module" src="live.js"></script>
 </body></html>
