@@ -1,0 +1,8 @@
+// dist/srp-prototype.zip (the tools) and dist/srp-site.zip (the site, ready for a static server with Range support). Needs the zip command
+import fs from 'fs'; import path from 'path'; import { execFileSync } from 'child_process'; import { fileURLToPath } from 'url';
+const root = fileURLToPath(new URL('..', import.meta.url)), dist = path.join(root, 'dist'), P = path.join(dist, 'srp-prototype'), S = path.join(dist, 'srp-site'); fs.rmSync(dist, { recursive: true, force: true }); fs.mkdirSync(P, { recursive: true });
+const zip = name => { execFileSync('zip', ['-qr', name + '.zip', name], { cwd: dist }); console.log(`dist/${name}.zip ${fs.statSync(path.join(dist, name + '.zip')).size} bytes`); };
+for (const d of ['lib', 'format']) fs.cpSync(path.join(root, d), path.join(P, d), { recursive: true }); fs.copyFileSync(path.join(root, 'docs/tools.md'), path.join(P, 'README.md'));
+const { name, version, type, engines, exports, scripts, dependencies } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')), keep = ['convert', 'append', 'verify', 'restore', 'build:codec'];
+fs.writeFileSync(path.join(P, 'package.json'), JSON.stringify({ name, version, private: true, type, engines, exports, scripts: Object.fromEntries(keep.map(k => [k, scripts[k]])), dependencies }, null, 2) + '\n'); zip('srp-prototype');
+fs.cpSync(path.join(root, 'viewer'), path.join(S, 'public'), { recursive: true, filter: f => path.basename(f) !== 'README.md' }); fs.copyFileSync(path.join(root, 'scripts/serve.mjs'), path.join(S, 'serve.mjs')); fs.copyFileSync(path.join(root, 'viewer/README.md'), path.join(S, 'README.md')); fs.copyFileSync(path.join(dist, 'srp-prototype.zip'), path.join(S, 'public/srp-tools.zip')); zip('srp-site');

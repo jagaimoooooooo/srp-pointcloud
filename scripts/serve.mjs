@@ -1,6 +1,6 @@
-// 範囲取得（Range）に対応した確認用サーバー: node serve.mjs [port]。隣に public/ があればそれを（配布用zip）、無ければ ../engine/ を配信する
+// 範囲取得（Range）に対応した確認用サーバー: node serve.mjs [port]。隣に public/ があればそれを（配布用zip）、無ければ ../viewer/ を配信する
 import http from 'http'; import fs from 'fs'; import path from 'path';
-const near = path.join(import.meta.dirname, 'public'), root = fs.existsSync(near) ? near : path.join(import.meta.dirname, '..', 'engine'), port = +process.argv[2] || 8080;
+const near = path.join(import.meta.dirname, 'public'), root = fs.existsSync(near) ? near : path.join(import.meta.dirname, '..', 'viewer'), port = +process.argv[2] || 8080;
 const type = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webp': 'image/webp', '.txt': 'text/plain; charset=utf-8', '.zip': 'application/zip' };
 http.createServer((q, r) => {
   let p; try { p = path.normalize(decodeURIComponent(new URL(q.url, 'http://x').pathname)); } catch { r.writeHead(400).end(); return; }

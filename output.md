@@ -7,6 +7,7 @@
 - 2026-12-25：表示データは VIRTUAL SHIZUOKA（静岡県の3次元点群）にする（本人の希望）。調べた内容は下の「VIRTUAL SHIZUOKA」。まず1タイルで試す
 - 2026-12-25：評価指標を先に決め、AIが指標を見ながら改良を繰り返せるようにする。草案は [docs/metrics.md](docs/metrics.md)。しきい値は仮置き
 - 2026-12-25：bundleの履歴を土台に、`engine/`・`format/` の構成へ組み替えた（`docs/handoff.md`）
+- 2026-12-25：役割ごとの構成に整えた。`engine/` は `viewer/` に、`format/` のコードは `lib/core/` と `lib/node/` に、`tools/` は `scripts/` に移した。`format/` は仕様書だけにした
 
 ## VIRTUAL SHIZUOKA（2026-12-25に確認）
 
@@ -23,7 +24,7 @@
 ### 1. サイトの公開場所
 - 現状：claude.aiの共有リンク（リンクを知っている人全員向け）では、デモの点群データが配信されない。説明、図、計測結果は読める
 - 影響：社外の人にデモまで動かしてもらうには、別の配信先が必要
-- 仮の選択：`engine/` をそのまま置けば動く形にした。`npm run package` で配布用のzipも作れる
+- 仮の選択：`viewer/` をそのまま置けば動く形にした。`npm run package` で配布用のzipも作れる
 - おすすめ：HTTPの範囲取得（Range）に対応した静的サーバー。S3 + CloudFrontなど
 
 ### 2. 主な表示先

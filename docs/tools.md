@@ -1,16 +1,16 @@
 # SRP 試作ツール（版0.6、仕様は草案）
 
-LAS / LAZ / COPC を `.srp` に変換し、検査、後からの追記、LASへの復元をします。リポジトリでは `format/` に、配布用のzipではこのファイルと同じ場所にあります。
+LAS / LAZ / COPC を `.srp` に変換し、検査、後からの追記、LASへの復元をします。コードは `lib/` にあります。コマンドは、`package.json` のある場所で実行します。
 
 ```sh
 npm install
-node --max-old-space-size=6000 convert.mjs input.laz output.srp                  # 重なりを別レイヤーに分ける
-node --max-old-space-size=6000 convert.mjs a.laz,b.laz merged.srp                # 1つの計測として統合
-node --max-old-space-size=6000 convert.mjs 2019=old.laz 2024=new.laz city.srp    # 時期ごとのレイヤーにする
-node --max-old-space-size=6000 append.mjs city.srp 2026.laz                      # 後から計測を足す
-node --max-old-space-size=6000 verify.mjs output.srp                             # 全点を塊ごとのCRC32で検査
-node --max-old-space-size=6000 restore.mjs output.srp restored.las               # LASへ戻す
-node --max-old-space-size=6000 restore.mjs city.srp 2026.las 2                   # 3つ目の入力だけを戻す（0から数える）
+npm run convert -- input.laz output.srp                  # 重なりを別レイヤーに分ける
+npm run convert -- a.laz,b.laz merged.srp                # 1つの計測として統合
+npm run convert -- 2019=old.laz 2024=new.laz city.srp    # 時期ごとのレイヤーにする
+npm run append -- city.srp 2026.laz                      # 後から計測を足す
+npm run verify -- output.srp                             # 全点を塊ごとのCRC32で検査
+npm run restore -- output.srp restored.las               # LASへ戻す
+npm run restore -- city.srp 2026.las 2                   # 3つ目の入力だけを戻す（0から数える）
 ```
 
 変換のオプション
@@ -25,11 +25,11 @@ node --max-old-space-size=6000 restore.mjs city.srp 2026.las 2                  
 
 | ファイル | 内容 |
 | --- | --- |
-| `format.mjs` | ヘッダー、索引、展開、段ごとの点間隔（Nodeとブラウザ共用） |
-| `codec.c` / `codec.wasm` | 間引き、圧縮、展開。`build.sh` で再ビルド（`pip install ziglang` が必要） |
-| `convert.mjs` / `node-coder.mjs` | 変換。塊ごとの圧縮は複数のコアで行う |
-| `append.mjs` | 追記。すでにある点と索引は書き換えない |
-| `verify.mjs` / `restore.mjs` / `tools.mjs` | 検査と復元 |
+| `lib/core/format.mjs` | ヘッダー、索引、展開、段ごとの点間隔（Nodeとブラウザ共用） |
+| `lib/core/codec.c`、`codec.wasm` | 間引き、圧縮、展開。`npm run build:codec` で再ビルド（`pip install ziglang` が必要） |
+| `lib/node/convert.mjs`、`node-coder.mjs` | 変換。塊ごとの圧縮は複数のコアで行う |
+| `lib/node/append.mjs` | 追記。すでにある点と索引は書き換えない |
+| `lib/node/verify.mjs`、`restore.mjs`、`tools.mjs` | 検査と復元 |
 
 - 点の並び順は元のファイルと変わります。原本は消さないでください。
 - 1回に変換できる入力は256ファイルまでです。それより多いときは、先にまとめるか、残りを `append.mjs` で足してください。

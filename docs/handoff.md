@@ -1,6 +1,6 @@
 # 引き継ぎ書
 
-2026-12-25時点。最初に `CLAUDE.md`、次にこのファイルを読む。
+2026-12-25時点。最初に `.claude/CLAUDE.md`、次にこのファイルを読む。
 
 ## 目的
 
@@ -14,15 +14,19 @@
 
 ## 構成
 
-| 場所 | 中身 | 元の場所（bundle） |
-| --- | --- | --- |
-| `format/` | 仕様 `SPEC.md`、読み書き `format.mjs`、変換・追記・検査・復元、復号器 `codec.c` | `src/`、`docs/format.md` |
-| `engine/` | ビューワーと比較デモ。そのまま静的サーバーに置ける | `site/public/` |
-| `scripts/` | `build.mjs`（`engine/format.js` と `srp-codec.bin` を作る）、`serve.mjs` | `site/` |
-| `docs/` | 設計、計測、要件、文献、[評価指標](metrics.md)、この引き継ぎ書 | 同じ |
-| `test/`、`bench/`、`tools/`、`research/` | 試験、計測、デモデータ作り、当時の実験 | 同じ |
+いまの構成は [README.md](../README.md#構成) にある。2026-12-25に、役割ごとに分け直した。古い記録やコミットを読むときの対応は次のとおり。
 
-`engine/format.js` と `engine/srp-codec.bin` は生成物。`format/` を直したら `npm run build:site`。
+| いまの場所 | 直前の場所 | bundle |
+| --- | --- | --- |
+| `format/SPEC.md` | 同じ | `docs/format.md` |
+| `lib/core/`（`format.mjs`、`codec.c`、`codec.wasm`、`build.sh`） | `format/` | `src/` |
+| `lib/node/`（変換、追記、検査、復元） | `format/` | `src/` |
+| `viewer/` | `engine/` | `site/public/` |
+| `scripts/` | `scripts/`、`tools/` | `site/`、`tools/` |
+| `.claude/CLAUDE.md` | `CLAUDE.md` | |
+| `examples/` | なし | |
+
+`viewer/format.js` と `viewer/srp-codec.bin` は生成物。`lib/core/` を直したら `npm run build:site`。
 
 ## このPC（Windows）で確かめたこと
 
@@ -30,7 +34,7 @@
 - `node --test test/format.test.mjs`：6件合格
 - `node test/demo.mjs`：218万点で、SRPとCOPCの全レコードが一致。壊れた塊は0。デバッグ情報を外した復号器（41,734バイト）で確認した
 - `python test/roundtrip.py`：全件合格（点形式0〜10、レイヤー、追記、壊れたファイルの検出）
-- `npm start` で `engine/` が配信され、範囲取得が206で返る
+- `npm start` で `viewer/` が配信され、範囲取得が206で返る
 
 クラウド環境（Linux、GPUなし）で確かめたこと：
 
@@ -47,9 +51,9 @@
 Gitには入っていない。GitHub Releasesのタグ `demo-data-v0.6` から取ってくる。
 
 ```sh
-gh release download demo-data-v0.6 --dir engine
+gh release download demo-data-v0.6 --dir viewer
 ```n
-照合用のSHA-256は `tools/demo-data.sha256`。`main` にpushすると、`.github/workflows/pages.yml` が点群を取ってきて、`engine/` と一緒にGitHub Pagesへ載せる。
+照合用のSHA-256は `scripts/demo-data.sha256`。`main` にpushすると、`.github/workflows/pages.yml` が点群を取ってきて、`viewer/` と一緒にGitHub Pagesへ載せる。
 
 ## Windowsでの注意
 
