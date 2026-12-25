@@ -13,11 +13,11 @@
 
 | URL | 表示 |
 | --- | --- |
-| `index.html` | 静岡駅周辺の点群（`shizuoka-08ND8704.srp`、VIRTUAL SHIZUOKA、CC BY 4.0）をSRPだけで。このファイルが無ければ、下の比較になる |
-| `?compare` | 同じ静岡の点群（形式7に移したもの）を、COPC、3D Tiles、SRPで同時に。`npm run bench` と `npm run test:viewer` はこちらを使う |
+| `index.html` | 静岡市中心部の6,218万点（`shizuoka-center.srp`、559 MB、VIRTUAL SHIZUOKA、CC BY 4.0）をSRPだけで。模擬回線は、ファイル全体をメモリに読むので選べない。このファイルが無ければ、下の比較になる |
+| `?compare` | このうち静岡駅周辺の763万点（図郭08ND8704を形式7に移したもの）を、COPC、3D Tiles、SRPで同時に。`npm run bench` と `npm run test:viewer` はこちらを使う |
 | `?srp=<ファイル名>` | 同じフォルダーのSRPファイル1つ。隣に `<名前>.json`（`title` と、出典のHTMLの `credit`）を置くと、説明と出典を差し替える |
 
-点群はどちらも、タグ `shizuoka-data-v0.8` のReleasesにあります（`gh release download shizuoka-data-v0.8 --dir viewer`）。
+既定の表示の点群は `npm run build:center` で、公開されているLAZから作ります。比較の点群は、タグ `shizuoka-data-v0.8` のReleasesにあります（`gh release download shizuoka-data-v0.8 --dir viewer --pattern '*.bin'`）。
 
 ## 開発
 

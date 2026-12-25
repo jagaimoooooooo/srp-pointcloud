@@ -65,7 +65,8 @@ npm run site                                                 # 公式サイト�
 
 ```sh
 npm run setup                          # npm ci と、.venv に requirements-dev.txt（試験、計測、WebAssemblyのビルドに使う）
-gh release download shizuoka-data-v0.8 --dir viewer   # 静岡の点群（約330 MB、既定の表示と比較デモ）
+gh release download shizuoka-data-v0.8 --dir viewer --pattern '*.bin'   # 比較デモの点群（約280 MB）
+npm run build:center                   # 既定の表示の点群（559 MB）を、公開されているLAZ 8ファイルから作る（数分）
 npm test                               # 全LAS形式の往復試験とデモデータの照合（Windowsでも動く）
 npm run test:viewer                    # ブラウザで3形式を表示（Chromeが必要）
 npm run bench                          # 模擬回線での計測
@@ -74,4 +75,4 @@ npm run build:codec && npm run build:site   # lib/core/ を変えた後
 
 ## ライセンス
 
-このリポジトリのコードのライセンスは未定です。同梱しているlaz-perf（Apache License 2.0）とmeshoptimizer（MIT License）の条文は `viewer/licenses/` にあります。デモの点群は、VIRTUAL SHIZUOKA 静岡県 3次元点群データ（静岡県、CC BY 4.0）の図郭08ND8704を変換したものです。出典は `viewer/shizuoka-08ND8704.json` にあります。
+このリポジトリのコードのライセンスは未定です。同梱しているlaz-perf（Apache License 2.0）とmeshoptimizer（MIT License）の条文は `viewer/licenses/` にあります。デモの点群は、VIRTUAL SHIZUOKA 静岡県 3次元点群データ（静岡県、CC BY 4.0）を変換したものです。出典は `viewer/shizuoka-center.json` と `viewer/shizuoka-08ND8704.json` にあります。

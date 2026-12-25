@@ -5,7 +5,7 @@ from playwright.async_api import async_playwright
 from browser import PUBLIC, open_demo, serve
 
 TOOLS = os.path.join(PUBLIC, '..', 'lib', 'node')
-HOME = 'shizuoka-08ND8704.srp'
+HOME = 'shizuoka-center.srp'
 
 
 async def split_index(p, errors):
