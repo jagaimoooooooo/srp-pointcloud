@@ -29,8 +29,8 @@ const jobs = {
     const view = i => { const e = v[i].extensions?.EXT_meshopt_compression, o = e ?? v[i], s = b.subarray(bin + o.byteOffset, bin + o.byteOffset + o.byteLength); if (!e) return s.slice(); const out = new Uint8Array(e.count * e.byteStride); MeshoptDecoder.decodeGltfBuffer(out, e.count, e.byteStride, s, e.mode, e.filter); return out; };
     const P = view(0), rgba = view(1); return { pos: g.accessors[0].componentType === 5126 ? new Float32Array(P.buffer) : new Uint16Array(P.buffer), rgba, scale: nd.scale ? nd.scale[0] : 1 };
   },
-  // classes of the first points of a node (whole steps), padded with 255 = not known yet
-  async classes(m) { if (!attr) { K.setAttributeModel(new Uint16Array((await inflate(m.model)).buffer)); attr = true; } const c = K.style(m.style, m.count, m.nd, m.pos).class, cls = new Uint8Array(m.cap).fill(255), has = new Set(); for (let i = 0; i < c.length; i++) has.add(cls[i] = m.old ? c[i] & 31 : c[i]); return { classes: cls, cap: m.cap, k: c.length, has: [...has] }; },
+  // classes of the first points of a node (whole steps), padded with 255 = not known yet, so class 255 is stored as 254 (both are drawn grey)
+  async classes(m) { if (!attr) { K.setAttributeModel(new Uint16Array((await inflate(m.model)).buffer)); attr = true; } const c = K.style(m.style, m.count, m.nd, m.pos).class, cls = new Uint8Array(m.cap).fill(255), has = new Set(); for (let i = 0; i < c.length; i++) { const v = m.old ? c[i] & 31 : c[i]; has.add(v); cls[i] = Math.min(v, 254); } return { classes: cls, cap: m.cap, k: c.length, has: [...has] }; },
   // everything else about one point: the style and cold regions of its node
   async cold(m) {
     if (!attr) { K.setAttributeModel(new Uint16Array((await inflate(m.model)).buffer)); attr = true; }
