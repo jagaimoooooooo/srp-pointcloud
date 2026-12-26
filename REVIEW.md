@@ -84,13 +84,14 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 
 | すぐマージしてよい | 承認が要る |
 | --- | --- |
-| 文書（`docs/`、`output.md`、`README.md`、`research/`） | 形式の仕様（`format/`） |
+| 文書（`docs/`、`output.md`、`README.md`、`research/`。`docs/metrics.md` を除く） | 形式の仕様（`format/`） |
 | 試験を足すだけ（`test/`） | 読み書きの核（`lib/core/`） |
 | 計測の記録（`bench/results/`） | 出力のバイト列が変わる、変換ツールの変更 |
 | 例（`examples/`） | 版を上げる変更 |
-| 変換ツールの内部の変更で、出力のバイト列が前と同じもの（`scripts/metrics.mjs` の `sha256` が一致） | 自動化（`.github/`）、依存（`package.json`、`Cargo.toml`） |
+| 変換ツールの内部の変更で、出力のバイト列が前と同じもの（`npm run metrics -- --only=file` の「出力のバイト列」が「前と同じ」） | 自動化（`.github/`）、依存（`package.json`、`Cargo.toml`） |
 | ビューワーの文言や見た目の小さな修正 | デモデータ（`scripts/demo-data.sha256`、Releases） |
 | 試しの実装（`exp/` ブランチ、`lib/` に入らないもの） | 決まりの文書（`CONTRIBUTING.md`、`REVIEW.md`、`.claude/`） |
+| | 判定のしかた（`docs/metrics.md`、`bench/`、`viewer/app.js` の `measure()`、`lib/node/verify.mjs`、`test/`の既存の試験） |
 | | 主な指標のどれかが3%以上悪くなる変更 |
 
 迷ったら承認を待つ。マージした後で問題が見つかったら、直すPRを出すか、`git revert` でマージを戻す。
@@ -107,4 +108,4 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 - マージ: すぐマージしてよい（文書だけ）
 ```
 
-`commit` には、レビューしたときの最新の commit を書く。自動チェックは、`commit` がこのPRの commit の1つであることと、重要が0であることを確かめる。最新でないときは警告を出す。
+`commit` には、レビューしたときの最新の commit を書く。自動チェックは、`commit` がこのPRの最新の commit であることと、重要が0であることを確かめる。レビューの後にコミットを足したら、足した分をレビューして書き換えるまで落ちる。

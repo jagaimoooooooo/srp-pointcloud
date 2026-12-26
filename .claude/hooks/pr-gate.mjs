@@ -9,15 +9,17 @@ const ev = JSON.parse(raw || '{}'), tool = ev.tool_name || '', inp = ev.tool_inp
 // a statement (`gh`, `gh.exe`, a path to it or a variable such as $gh). Draft and help are told by the flags outside the quoted text
 function gate(cmd) {
   const bare = cmd.replace(/@'[\s\S]*?\n'@|@"[\s\S]*?\n"@/g, ' ').replace(/<<-?\s*['"]?(\w+)['"]?[^\n]*\n[\s\S]*?\n\s*\1\b/g, ' ').replace(/"(?:[^"\\`]|\\.|`.)*"|'[^']*'/g, m => /(?:^["']|[\\/])gh(?:\.exe)?["']$/.test(m) ? 'gh' : '""');
-  const at = /(?:^|[;\n|]|&&|\|\|)\s*(?:&\s*)?(?:\S*[\\/])?(?:gh(?:\.exe)?|\$\{?\w*gh\w*\}?)\s+pr\s+create\b([^;\n|]*)/i.exec(bare);
-  return !!at && !/(?:^|\s)(?:--draft|-d|--help|-h)(?=\s|=|$)/.test(at[1]);
+  const at = /(?:^|[;\n|&(]|\b(?:then|do|else)\b)\s*(?:\w+=\S*\s+)*(?:&\s*)?(?:\S*[\\/])?(?:gh(?:\.exe)?|\$(?:env:)?\{?\w*gh\w*\}?)\s+pr\s+create\b([^;\n|&)]*)/i.exec(bare);
+  if (!at) return null;
+  return /(?:^|\s)(?:--draft(?!=false)|-d|--help|-h)(?=\s|=|$)/.test(at[1]) ? null : at.index;
 }
 let body = null;
 if (/create_pull_request$/.test(tool)) { if (!inp.draft) body = inp.body || ''; }
-else if (typeof inp.command === 'string' && gate(inp.command)) {
-  const file = /(?:--body-file|-F)[\s=]+("([^"]+)"|'([^']+)'|(\S+))/.exec(inp.command);
-  const p = file && (file[2] || file[3] || file[4]);
-  body = p && p !== '-' && fs.existsSync(path.resolve(ev.cwd || process.cwd(), p)) ? fs.readFileSync(path.resolve(ev.cwd || process.cwd(), p), 'utf8') : inp.command;
+else if (typeof inp.command === 'string' && gate(inp.command) != null) {
+  // the body file of this gh pr create only. A path that needs the shell to expand it ($env:TEMP, ~, %X%) cannot be read here: let it pass, the CI check still reads the PR
+  const seg = inp.command.slice(inp.command.search(/\bpr\s+create\b/)).split(/&&|\|\||[;\n]/)[0], file = /(?:--body-file|-F)[\s=]+("([^"]+)"|'([^']+)'|(\S+))/.exec(seg);
+  const p = file && (file[2] || file[3] || file[4]), at = p && path.resolve(ev.cwd || process.cwd(), p);
+  body = !file ? inp.command : p === '-' || /[$~%]/.test(p) ? null : fs.existsSync(at) ? fs.readFileSync(at, 'utf8') : '';
 }
 if (body !== null) {
   const r = check(body);

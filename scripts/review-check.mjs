@@ -15,7 +15,7 @@ export function check(body, shas = []) {
   if (commit && shas.length) {
     const i = shas.findIndex(x => x.toLowerCase().startsWith(commit.toLowerCase()));
     if (i < 0) errors.push(`commit ${commit} はこのPRの commit にない`);
-    else if (i < shas.length - 1) warnings.push(`レビューは ${commit} まで。その後の ${shas.length - 1 - i} 件の commit はレビューの記録がない`);
+    else if (i < shas.length - 1) errors.push(`レビューは ${commit} まで。その後の ${shas.length - 1 - i} 件の commit をレビューし、「- commit: 」を最新に書き換える`);
   }
   return { ok: !errors.length, errors, warnings };
 }

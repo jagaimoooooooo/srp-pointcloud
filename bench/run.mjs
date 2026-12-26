@@ -5,7 +5,7 @@
 //   npm run metrics -- --only=file   or --only=viewer;  --line=net5,cpu4 for some of the lines
 //   npm run metrics -- --build       rebuild the demo data of this checkout from the LAZ first (after a change to the format)
 //   npm run metrics -- --laz=file    the Shizuoka tile, if not at ../srp-data/shizuoka/08ND8704_org.laz
-import { spawnSync } from 'node:child_process'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process'; import { createHash } from 'node:crypto'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), win = process.platform === 'win32';
 const opt = Object.fromEntries(process.argv.slice(2).filter(a => a.startsWith('--')).map(a => { const [k, ...v] = a.slice(2).split('='); return [k, v.length ? v.join('=') : true]; }));
 const runs = opt.quick ? 1 : 3, only = opt.only || 'all', local = path.join(root, 'bench', '.local'), py = path.join(root, '.venv', win ? 'Scripts/python.exe' : 'bin/python');
@@ -29,7 +29,10 @@ function measure(dir, label) {
     data(dir);
     for (const [key, net, cpu] of LINES) {
       const all = [];
-      for (let i = 0; i < runs; i++) { log(`[${label}] 表示 ${key} ${i + 1}/${runs}`); all.push(JSON.parse(sh(py, [path.join(root, 'bench', 'viewer.py'), '--net', net, '--cpu', cpu, '--site', path.join(dir, 'viewer')], { cwd: root }).split('\n').pop())); }
+      for (let i = 0; i < runs; i++) {
+        log(`[${label}] 表示 ${key} ${i + 1}/${runs}`); const r = JSON.parse(sh(py, [path.join(root, 'bench', 'viewer.py'), '--net', net, '--cpu', cpu, '--site', path.join(dir, 'viewer')], { cwd: root }).split('\n').pop());
+        if (r.errors?.length) throw new Error(`[${label}] ページでエラーが出た。この計測は使えない：${r.errors.slice(0, 3).join(' / ')}`); all.push(r);
+      }
       out[key] = {}; for (const f of Object.keys(all[0].results)) { out[key][f] = {}; for (const k of new Set(all.flatMap(r => Object.keys(r.results[f])))) { const v = all.map(r => r.results[f][k] ?? 0).sort((a, b) => a - b); out[key][f][k] = v[v.length >> 1]; } }
     }
   }
@@ -37,17 +40,26 @@ function measure(dir, label) {
 }
 // the demo data of a checkout, from the Releases tag its pages.yml names (once)
 function data(dir) {
-  if (fs.existsSync(path.join(dir, 'viewer', 'demo-srp.bin'))) return;
+  // the files must be the ones this checkout's scripts/demo-data.sha256 names: an old tag left in viewer/ would make the two sides incomparable
+  const want = fs.readFileSync(path.join(dir, 'scripts', 'demo-data.sha256'), 'utf8').split('\n').map(l => l.trim().split(/\s+/)).filter(([h, n]) => h && /\.bin$/.test(n || ''));
+  const good = want.every(([h, n]) => { const p = path.join(dir, 'viewer', n); return fs.existsSync(p) && createHash('sha256').update(fs.readFileSync(p)).digest('hex') === h; });
+  if (good) return;
   const tag = /DATA_TAG:\s*(\S+)/.exec(fs.readFileSync(path.join(dir, '.github', 'workflows', 'pages.yml'), 'utf8'))?.[1];
   if (!tag) throw new Error(`${dir}: pages.yml に DATA_TAG がない`);
-  log(`デモデータ ${tag} を取ってくる（${path.relative(root, dir) || '.'}）`); sh(gh, ['release', 'download', tag, '--dir', path.join(dir, 'viewer'), '--pattern', '*.bin'], { cwd: root });
+  log(`デモデータ ${tag} を取ってくる（${path.relative(root, dir) || '.'}）`); sh(gh, ['release', 'download', tag, '--dir', path.join(dir, 'viewer'), '--pattern', '*.bin', '--clobber'], { cwd: root });
 }
-// "before": a clean worktree of that commit in dist/, with its own demo data from Releases. Kept per commit: main is measured once on this PC
+// "before": a clean worktree of that commit, with its own demo data from Releases. Kept per commit: main is measured once on this PC
+// The key holds everything that shapes the numbers: the commit, what is measured, the LAZ, the lines and the measuring tools themselves.
+// The worktrees live beside the repository, not in it (searches would find them twice), and only the newest two are kept
+const TOOLS = createHash('sha256').update(['file.mjs', 'viewer.py'].map(f => fs.readFileSync(path.join(root, 'bench', f))).join('') + JSON.stringify([LINES, LAZ, only, runs])).digest('hex').slice(0, 10);
+const BASES = path.join(root, '..', `${path.basename(root)}-bench-base`);
 function before(ref) {
-  const sha = git('rev-parse', ref), file = path.join(local, 'commits', `${sha.slice(0, 12)}-${only}${opt.line ? '-' + opt.line : ''}${opt.quick ? '-quick' : ''}.json`);
+  const sha = git('rev-parse', ref), file = path.join(local, 'commits', `${sha.slice(0, 12)}-${TOOLS}.json`);
   if (fs.existsSync(file)) { log(`[before] ${sha.slice(0, 7)} の結果を使う（${path.relative(root, file)}）`); return JSON.parse(fs.readFileSync(file, 'utf8')); }
-  const dir = path.join(root, 'dist', 'base', sha.slice(0, 12));
-  if (!fs.existsSync(dir)) { git('worktree', 'prune'); git('worktree', 'add', '--detach', dir, sha); } // prune: dist/ may have been wiped (npm run package)
+  const dir = path.join(BASES, sha.slice(0, 12));
+  if (!fs.existsSync(dir)) { git('worktree', 'prune'); git('worktree', 'add', '--detach', dir, sha); }
+  const old = fs.readdirSync(BASES).map(n => path.join(BASES, n)).filter(p => p !== dir).sort((p, q) => fs.statSync(q).mtimeMs - fs.statSync(p).mtimeMs).slice(1);
+  for (const p of old) { log(`[before] 古い作業コピーを消す：${p}`); git('worktree', 'remove', '--force', p); }
   const r = measure(dir, `before ${sha.slice(0, 7)}`); fs.writeFileSync(file, JSON.stringify(r, null, 1)); return r;
 }
 
@@ -62,7 +74,9 @@ function table(a, b) {
   const lines = [`| 指標 | 前 ${a.commit.slice(0, 7)} | 後 ${b.commit.slice(0, 7)}${b.dirty ? '+未コミット' : ''} | 差 | |`, '| --- | --- | --- | --- | --- |'], verdict = { better: [], worse: [], bad: [] };
   for (const [g, k, name, main, up] of ROWS) {
     const get = r => g === 'file' ? r.file?.[k] : r[g]?.srp?.[k], x = get(a), y = get(b), label = `${GROUP[g]}：${name}${main ? '（主）' : ''}`;
-    if (y == null) continue; if (x == null) { lines.push(`| ${label} | — | ${y} | | 前の版に無い |`); continue; }
+    if (y == null && x == null) continue;
+    if (y == null) { if (main) verdict.bad.push(label); else verdict.worse.push(label); lines.push(`| ${label} | ${x} | — | | **後で測れなくなった** |`); continue; }
+    if (x == null) { lines.push(`| ${label} | — | ${y} | | 前の版に無い |`); continue; }
     // the decision follows docs/metrics.md: the file and 5 Mbps by the 3% / 10% rule. The other lines only must not get worse by 10% (main metrics)
     const strict = g === 'file' || g === 'net5', delta = y - x, d = x ? delta / x * 100 : delta ? Infinity * Math.sign(delta) : 0, good = up ? d : -d, real = Math.abs(delta) >= (k === 'mem' && g === 'file' ? 20 : NOISE[k] ?? 0);
     const missed = k.startsWith('first') && b[g]?.srp?.first_missed && !a[g]?.srp?.first_missed;
@@ -81,4 +95,5 @@ if (opt.build) { log('[after] デモデータを LAZ から作り直す'); sh('n
 // before: by default where this branch left main, so that what others merged since is not counted as this change
 const a = before(opt.base || git('merge-base', 'origin/main', 'HEAD')), b = measure(root, 'after'), md = table(a, b), stamp = `${b.date.slice(0, 19).replaceAll(':', '')}-${b.commit.slice(0, 7)}`;
 fs.writeFileSync(path.join(local, `${stamp}.json`), JSON.stringify({ before: a, after: b }, null, 1)); fs.writeFileSync(path.join(local, 'last.md'), md + '\n');
+for (const n of fs.readdirSync(local).filter(n => /^\d{4}-.*\.json$/.test(n)).sort().slice(0, -20)) fs.rmSync(path.join(local, n)); // the newest 20 runs are enough
 console.log(md); log(`\nPR本文に貼る表：bench/.local/last.md`);

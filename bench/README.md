@@ -36,7 +36,7 @@ bench/
   .local/        手元の結果（Gitに入れない）
     commits/     前（main など）の結果。commit ごと
     last.md      最後の表
-dist/base/<commit>/   前を測るための main の作業コピー（git worktree）。消してよい
+../<このフォルダの名前>-bench-base/<commit>/   前を測るための作業コピー（git worktree）。リポジトリの外に置き、新しい2つだけ残す
 ```
 
 ## 測るもの
