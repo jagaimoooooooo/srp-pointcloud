@@ -111,6 +111,24 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
             if good:
                 run('restore', p('rest.srp'), p('b.las'))
             check(f'LAZ format {pf}, {n} points, behind them {name}: {"read" if good else "refused"}', (c.returncode == 0 and same(rec, body(load(p('b.las'))))) if good else c.returncode != 0 and not os.path.exists(p('rest.srp')), c.stderr[-300:])
+    for pf in (4, 9) if os.environ.get('SRP_CONVERT') else ():
+        rec = make(p('a.las'), pf, 0, 90 + pf)
+        b = bytearray(load(p('a.las'))[:(375 if pf > 5 else 235) + rec.size])
+        if pf == 4:
+            struct.pack_into('<Q', b, 227, len(b) + 100)
+        with open(p('few.las'), 'wb') as f:
+            f.write(b)
+        c = run('convert', p('few.las'), p('few.srp'))
+        check(f'format {pf}, cut off before its waveforms, is refused', c.returncode != 0 and 'waveforms' in c.stderr and not os.path.exists(p('few.srp')), c.stderr[-300:])
+    rec = make(p('a.las'), 7, 0, 87, 120000)
+    if os.environ.get('SRP_CONVERT'):  # the writer never came to fill in the header, and the points begin with zeros
+        b = bytearray(whole[:start] + struct.pack('<q', -1) + bytes(5000))
+        struct.pack_into('<Q', b, 247, 0)
+        struct.pack_into('<I', b, 107, 0)
+        with open(p('few.laz'), 'wb') as f:
+            f.write(b)
+        c = run('convert', p('a.las') + ',' + p('few.laz'), p('few.srp'))
+        check('a LAZ with data but 0 points in the header is refused', c.returncode != 0 and 'behind the 0 points' in c.stderr and not os.path.exists(p('few.srp')), c.stderr[-300:])
     pack(p('a.las'), p('a.laz'), 7, 0, [50000, 20000, 50000])
     b = load(p('a.laz'))
     start, = struct.unpack_from('<I', b, 96)

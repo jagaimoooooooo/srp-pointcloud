@@ -74,6 +74,9 @@ impl Input {
         let head = slice(&file, 0, start)?;
         let evlrs = if minor == 4 && u32_at(&h, 243) > 0 { u64_at(&h, 235) } else { 0 };
         let wave = if minor == 3 && h.len() >= 235 { u64_at(&h, 227) } else { 0 };
+        if evlrs > 0 && evlrs >= size || wave > size && matches!(pf, 4 | 5) {
+            return Err("the file ends before the EVLRs or waveforms that the header names".into());
+        }
         let tail = if evlrs > 0 {
             slice(&file, evlrs, size)?
         } else if wave > 0 && wave < size {
@@ -206,7 +209,7 @@ impl Input {
         chunks.write_to(&mut list, v)?;
         let mut found = vec![];
         f.take(rest.min(list.len() as u64)).read_to_end(&mut found)?;
-        if found.len() < 8 || !list.starts_with(&found) {
+        if found.len() < 8 || !list.starts_with(&found) || self.count == 0 && rest > 8 {
             return Err(format!("{}: {rest} bytes behind the {} points of the header are not the list of their chunks. There may be more points than the header says", self.path, self.count).into());
         }
         Ok(())

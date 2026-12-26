@@ -29,7 +29,7 @@ target/release/srp-convert append city.srp 2026.laz   # 後から計測を足す
 
 - 3つの点群とも、八分木、表示用の点、精密座標、強度と分類の符号が、Node版とバイト単位で同じ。違うのはdeflateのライブラリ（zlibとlibdeflate）を通る部分だけ
 - 3つの点群とも、`verify.mjs` で全点一致。`restore.mjs` でLASに戻し、全レコードの全バイトが元と一致（並び順を除く）
-- `test/roundtrip.py` に全部合格（134件）：`SRP_CONVERT=lib/rust/target/release/srp-convert python3 test/roundtrip.py`
+- `test/roundtrip.py` に全部合格（137件）：`SRP_CONVERT=lib/rust/target/release/srp-convert python3 test/roundtrip.py`
 - ビューワーで、Node版の出力と同じ画面になり、点の属性も読める。索引を分割したファイルも表示できる
 - コア数（静岡で1と4、Autzenで2と4）、GCCとclang、SSE4.1を使う版と使わない版で、出力が同じ
 
@@ -44,7 +44,7 @@ target/release/srp-convert append city.srp 2026.laz   # 後から計測を足す
 
 - 追記は、足す部分を元のファイルの後ろへ直接書く。最後に先頭部分の8バイトを書き換えるまで、読む側には元のファイルのままに見える。途中で失敗したら元の長さに戻す。途中で止められて残った書きかけは、次の追記で消える。静岡08ND8704にAutzen（1,065万点）を足して9.2秒、最大144 MB、`verify.mjs` で全点一致
 - `--dump` の `rec.bin` と `nodes.json` は、静岡08ND8704でNode版とバイト単位で同じ
-- LAZは、ヘッダーの点数と中の点の数が合わないと、エラーで止める。塊がまるごと余る場合も止める
+- LAZは、ヘッダーの点数と中の点の数が合わないと、エラーで止める。塊がまるごと余る場合も止める。EVLRや波形の手前で切れたファイルも止める
 - 塊の表がないLAZでは、点の後ろにあるものも見る。読んだ塊の一覧と一致する表なら、途中で切れていても（8バイト以上）読み飛ばす。ほかのもの（0だけの詰め物も）が続くときは、点が残っているかもしれないので止める
 - 追記は、部分の長さ（位置152）が、索引や付加情報の終わりより短いファイルには足さない
 - 塊の表がないLAZと、塊に分かれていない最初期のLAZは、先頭から1コアで展開してから変換する。表の位置を消した公開サンプル8個と静岡08ND8704（書いたのはLAStools、PDAL、TerraScanなど）は読めた。表をはじめから書かない古いソフトの実物では試していない。同じファイルで、Node版はlaz-perfの中のエラーで止まった
@@ -87,7 +87,7 @@ target/release/srp-convert append city.srp 2026.laz   # 後から計測を足す
 | 分類済みAutzen（1,065万点） | wasm、Node 22 | 4 | 12.2秒 | 396 MB |
 | 静岡08ME2849（2,292万点） | wasm、Node 22 | 4 | 33.9秒 | 646 MB |
 
-- 出力は、どれも直接実行と1バイトも違わない。Node上のwasmで `test/roundtrip.py` の128件に合格
+- 出力は、どれも直接実行と1バイトも違わない。Node上のwasmで `test/roundtrip.py` の131件に合格
 - ブラウザで複数コアを使えるのは、OPFSのファイルを複数のWorkerから同時に開ける場合だけ（Chrome 121以降の `readwrite-unsafe`）。開けないブラウザでは1コアで動く。この切り替えは、Chromiumで開けないことにして確かめた。SafariとFirefoxの実機では試していない
 - 直接実行より約3割遅い（静岡08ND8704）。メモリは、どのwasmも点以外の計画を丸ごと持つので多い
 - ブラウザでは途中のファイルと出力をOPFSに置く。空き容量が足りないとエラーで止まる
