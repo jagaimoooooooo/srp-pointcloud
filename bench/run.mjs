@@ -100,9 +100,15 @@ function table(a, b) {
 }
 
 if (opt.build) { log('[after] デモデータを LAZ から作り直す'); sh('npm', ['run', 'build:site'], { cwd: root, shell: true, stdio: 'inherit' }); sh('npm', ['run', 'build:demo', '--', '--source', `"${LAZ}"`], { cwd: root, shell: true, stdio: 'inherit' }); }
-// before: by default where this branch left develop (or main, for a branch of main), so that what others merged since is not counted as this change
-const trunk = ['origin/develop', 'origin/main'].find(r => { try { git('rev-parse', '--verify', '--quiet', r); return true; } catch { return false; } }) || 'origin/main';
-const a = before(opt.base || git('merge-base', trunk, 'HEAD')), b = measure(root, 'after'), md = table(a, b), stamp = `${b.date.slice(0, 19).replaceAll(':', '')}-${b.commit.slice(0, 7)}`;
+// before: by default where this branch left develop, or main for a hotfix: of the two merge-bases, the one nearest HEAD. So what others merged since is not counted as this change
+function fork() {
+  const has = r => { try { git('rev-parse', '--verify', '--quiet', r); return true; } catch { return false; } };
+  const all = ['origin/develop', 'origin/main'].filter(has).map(r => { const mb = git('merge-base', r, 'HEAD'); return { r, mb, n: +git('rev-list', '--count', `${mb}..HEAD`) }; });
+  if (!all.length) throw new Error('origin/develop も origin/main も無い。git fetch origin develop main してから測る（または --base=...）');
+  if (!all.some(x => x.r === 'origin/develop')) log('注意：origin/develop が無いので origin/main と比べる。develop から切ったブランチなら git fetch origin develop してから測る');
+  const pick = all.sort((p, q) => p.n - q.n)[0]; log(`[before] ${pick.r} から分かれた時点 ${pick.mb.slice(0, 7)} と比べる`); return pick.mb;
+}
+const a = before(opt.base || fork()), b = measure(root, 'after'), md = table(a, b), stamp = `${b.date.slice(0, 19).replaceAll(':', '')}-${b.commit.slice(0, 7)}`;
 fs.writeFileSync(path.join(local, `${stamp}.json`), JSON.stringify({ before: a, after: b }, null, 1)); fs.writeFileSync(path.join(local, 'last.md'), md + '\n');
 for (const n of fs.readdirSync(local).filter(n => /^\d{4}-.*\.json$/.test(n)).sort().slice(0, -20)) fs.rmSync(path.join(local, n)); // the newest 20 runs are enough
 console.log(md); log(`\nPR本文に貼る表：bench/.local/last.md`);
