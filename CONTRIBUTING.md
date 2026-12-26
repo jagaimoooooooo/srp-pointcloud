@@ -72,3 +72,13 @@ Claudeのプロジェクトが自動で付ける `claude/...` もそのまま使
 | `documentation` 文書 | `bench` 計測 |
 
 - 試して見送った案は、結果を書いてから閉じる（理由は「not planned」）。`output.md` の「試算して見送った案」にも1行残す
+
+## 文書
+
+文書はAIが毎回読むので、膨らませない。
+
+- **いまの状態だけを書く。** 経緯や「前はこうだった」は、コミットとPRとイシューに残す。経緯を書くと決めたファイル（`CHANGELOG.md`、方針を変えた理由の `docs/requirements.md`、決まりの理由の `docs/dev-process.md`、判定を変えた理由の `docs/metrics.md`）だけは別
+- **計測の生の結果は Git に入れない。** `npm run metrics` の表は `bench/.local/` に残り、PR本文に貼る。採用して基準の値が変わるときだけ、基準の値を書き換える。置き場所は `docs/metrics.md`（判定に使う）、`docs/benchmarks.md`、`README.md`、`viewer/index.html` の `self.REFERENCE` で、全部そろえる。書き換えた値には、表を貼ったPRの番号を添える
+- 試して見送った案は、`output.md` に1行（何を、結果、イシュー番号）。詳しくはイシューに書く
+- 調べたことや作業の記録を、新しい `.md` にしない。イシューのコメントにする
+- 1ファイル16 KBを目安にする。超えたら、古い部分をイシューに移すか分ける

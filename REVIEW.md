@@ -88,7 +88,7 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 | --- | --- |
 | 文書（`docs/`、`output.md`、`README.md`、`research/`、`bench/README.md`、`lib/rust/README.md`。`docs/metrics.md` を除く） | 形式の仕様（`format/`） |
 | | 読み書きの核（`lib/core/`） |
-| 計測の記録（`bench/results/`） | 出力のバイト列が変わる、変換ツールの変更 |
+| | 出力のバイト列が変わる、変換ツールの変更 |
 | 例（`examples/`） | 版を上げる変更 |
 | Node版の変換ツール（`lib/node/`）の内部の変更で、出力のバイト列が前と同じで（`npm run metrics -- --only=file` の「出力のバイト列」が「前と同じ」）、自動チェックの `test`（往復試験で点形式0〜10、追記、レイヤー）も通ったもの。`--no-overlap` や追記だけに効く変更は、それも前後で確かめる | Rust版とWebAssembly版の変換ツール（`lib/rust/`。`README.md` を除く）。いまの `test` と「出力のバイト列」はNode版しか動かさない。#18 の `converter` のチェックが入るまでは、ここに置く |
 | ビューワーの文言や見た目の小さな修正 | 自動化（`.github/`）、依存（`package.json`、`Cargo.toml`）、デモデータ（`scripts/demo-data.sha256`、Releases） |
