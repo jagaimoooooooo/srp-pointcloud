@@ -61,6 +61,7 @@ async def colours(p, errors):
         pass
     # 255 in the buffer of a node: class not known yet
     r = await page.evaluate("""() => { const g = document.getElementById('cv').getContext('webgl2'); let points = 0, unknown = 0; for (const s of eng.srp.state.values()) { if (s.stamp !== eng.srp.stamp || !s.drawn || !s.buf[3]) continue; const o = new Uint8Array(s.clsN); g.bindBuffer(g.COPY_READ_BUFFER, s.buf[3]); g.getBufferSubData(g.COPY_READ_BUFFER, 0, o); points += o.length; unknown += o.filter(c => c === 255).length; } return { points, unknown, shown: eng.srp.shown }; }""")
+    r['regions'] = await page.evaluate("[...eng.srp.state.values()].filter(s=>s.stamp===eng.srp.stamp&&s.drawn).reduce((a,s)=>a+s.nd.styleLen,0)")
     r |= {'failed once': sorted(failed) == ['model', 'node'] and said, 'legend': await page.inner_text('#legend'), 'bytes': await page.evaluate("eng.srp.bytes") - before}
     now = await page.evaluate("eng.srp.bytes")
     await page.select_option('#color', 'rgb')
@@ -114,7 +115,7 @@ async def main():
             print('Shizuoka alone: skipped,', HOME, 'is not in viewer/')
         paint = await colours(p, errors)
         print('colours by class', paint, sep='\n  ')
-        if not (paint['points'] == paint['shown'] > 0 and paint['unknown'] == 0 and paint['failed once'] and paint['legend'] == '2 地表\n6 建物' and paint['bytes'] > 0 and paint['back'] == 0):
+        if not (paint['points'] == paint['shown'] > 0 and paint['unknown'] == 0 and paint['failed once'] and paint['legend'] == '2 地表\n6 建物' and paint['regions'] <= paint['bytes'] < 1.15 * paint['regions'] and paint['back'] == 0):
             bad.append('colours by class')
         one, many = await split_index(p, errors)
         print('index in one page', one, 'in many', many, sep='\n  ')
