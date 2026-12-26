@@ -69,7 +69,7 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 
 ### G. 自動化と配布（`.github/`、`scripts/`、`package.json`）
 
-- G1. ワークフローが、PRとmainへのpushの両方で正しく動くか。秘密の値を出力していないか
+- G1. ワークフローが、PR（`develop` へ、`main` へ）と `main` へのpushの両方で正しく動くか。秘密の値を出力していないか
 - G2. 依存を足したなら、ライセンスと大きさを確かめたか
 - G3. デモデータやReleasesのタグを変えたら、`scripts/demo-data.sha256` と `.github/workflows/pages.yml` も直したか
 

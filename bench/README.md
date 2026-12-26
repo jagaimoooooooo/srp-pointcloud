@@ -1,6 +1,6 @@
 # 計測
 
-`npm run metrics` 1回で、`docs/metrics.md` の数字を前（このブランチが `main` から分かれた時点）と後（いまの作業）で測り、比べた表と採用の判定を出す。表は `bench/.local/last.md` にも書くので、そのままPR本文に貼る。
+`npm run metrics` 1回で、`docs/metrics.md` の数字を前（このブランチが `develop` から分かれた時点）と後（いまの作業）で測り、比べた表と採用の判定を出す。表は `bench/.local/last.md` にも書くので、そのままPR本文に貼る。
 
 ## 最初に1回だけ
 
@@ -19,10 +19,10 @@ npm run setup            # npm の依存、.venv、Playwright
 | `npm run metrics -- --quick` | 1回ずつ。当たりを付けるとき |
 | `npm run metrics -- --only=file` | 変換だけ（大きさ、時間、メモリ、可逆、出力のバイト列） |
 | `npm run metrics -- --only=viewer --line=net5` | 表示だけ、5 Mbpsだけ |
-| `npm run metrics -- --base=ブランチかcommit` | main 以外と比べる |
+| `npm run metrics -- --base=ブランチかcommit` | develop から分かれた時点以外と比べる |
 | `npm run metrics -- --build` | 形式を変えたとき。先にデモデータを作り直してから測る |
 
-前の結果は commit ごとに `bench/.local/commits/` に残すので、main が変わらない限り、前は1回しか測らない。結果はPCごとに違うので、同じPCで測った前後だけを比べる。
+前の結果は commit ごとに `bench/.local/commits/` に残すので、分かれた時点が変わらない限り、前は1回しか測らない。結果はPCごとに違うので、同じPCで測った前後だけを比べる。
 
 ## 置き場所
 
@@ -34,7 +34,7 @@ bench/
   decode.mjs     展開だけの速さ（npm run bench:decode）
   results/       残しておく計測の記録（Gitに入れる）。採用を決めた計測はここに追記する
   .local/        手元の結果（Gitに入れない）
-    commits/     前（main など）の結果。commit ごと
+    commits/     前（分かれた時点など）の結果。commit ごと
     last.md      最後の表
 ../<このフォルダの名前>-bench-base/<commit>/   前を測るための作業コピー（git worktree）。リポジトリの外に置き、新しい2つだけ残す
 ```

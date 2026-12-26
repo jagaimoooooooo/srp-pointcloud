@@ -1,5 +1,5 @@
 // npm run metrics: every number of docs/metrics.md in one go, compared with a baseline. See bench/README.md
-//   npm run metrics                  this checkout, against the commit where it branched from main (git merge-base origin/main HEAD), on this PC (the before side is measured once per commit, then kept)
+//   npm run metrics                  this checkout, against the commit where it branched from develop (git merge-base origin/develop HEAD), on this PC (the before side is measured once per commit, then kept)
 //   npm run metrics -- --quick       1 run instead of 3 (a first look; adopt only on 3)
 //   npm run metrics -- --base=ref    compare against another commit or branch
 //   npm run metrics -- --only=file   or --only=viewer;  --line=net5,cpu4 for some of the lines
@@ -100,8 +100,9 @@ function table(a, b) {
 }
 
 if (opt.build) { log('[after] デモデータを LAZ から作り直す'); sh('npm', ['run', 'build:site'], { cwd: root, shell: true, stdio: 'inherit' }); sh('npm', ['run', 'build:demo', '--', '--source', `"${LAZ}"`], { cwd: root, shell: true, stdio: 'inherit' }); }
-// before: by default where this branch left main, so that what others merged since is not counted as this change
-const a = before(opt.base || git('merge-base', 'origin/main', 'HEAD')), b = measure(root, 'after'), md = table(a, b), stamp = `${b.date.slice(0, 19).replaceAll(':', '')}-${b.commit.slice(0, 7)}`;
+// before: by default where this branch left develop (or main, for a branch of main), so that what others merged since is not counted as this change
+const trunk = ['origin/develop', 'origin/main'].find(r => { try { git('rev-parse', '--verify', '--quiet', r); return true; } catch { return false; } }) || 'origin/main';
+const a = before(opt.base || git('merge-base', trunk, 'HEAD')), b = measure(root, 'after'), md = table(a, b), stamp = `${b.date.slice(0, 19).replaceAll(':', '')}-${b.commit.slice(0, 7)}`;
 fs.writeFileSync(path.join(local, `${stamp}.json`), JSON.stringify({ before: a, after: b }, null, 1)); fs.writeFileSync(path.join(local, 'last.md'), md + '\n');
 for (const n of fs.readdirSync(local).filter(n => /^\d{4}-.*\.json$/.test(n)).sort().slice(0, -20)) fs.rmSync(path.join(local, n)); // the newest 20 runs are enough
 console.log(md); log(`\nPR本文に貼る表：bench/.local/last.md`);
