@@ -35,13 +35,16 @@ async def colours(p, errors):
     await page.evaluate("fly(false);cam.dist=300;cam.pitch=.9;cam.yaw=-.8;cam.x=cam.y=0")
     await page.wait_for_function("eng.srp.want>0&&eng.srp.shown>=eng.srp.want&&!eng.srp.jobs.size&&!eng.srp.near.some(s=>!s.fine)", timeout=40000)
     before = await page.evaluate("eng.srp.bytes")
-    # the first try to read the model of the classes fails: the page says so below the points, not over them, and tries again
+    # the first try to read the classes, and the first to read their model, fails: the page says so below the points, not over them, and tries again
     with open(os.path.join(PUBLIC, 'demo-srp.bin'), 'rb') as f:
-        model, failed = int.from_bytes(f.read(256)[200:208], 'little'), []
+        head = f.read(256)
+    style, model, failed = int.from_bytes(head[128:136], 'little'), int.from_bytes(head[200:208], 'little'), []
 
     async def broken(route):
-        if not failed and (route.request.headers.get('range') or '').startswith(f'bytes={model}-'):
-            failed.append(1)
+        start = int((route.request.headers.get('range') or 'bytes=0-').split('=')[1].split('-')[0])
+        kind = 'model' if start == model else 'node' if start > style else None  # and the first request for the classes of some nodes
+        if kind and kind not in failed:
+            failed.append(kind)
             return await route.abort()
         await route.continue_()
     await page.route('**/demo-srp.bin', broken)
@@ -53,11 +56,12 @@ async def colours(p, errors):
         said = False
     try:
         await page.wait_for_function("(l=>l.length&&l.every(s=>s.clsN>=s.drawn))([...eng.srp.state.values()].filter(s=>s.stamp===eng.srp.stamp&&s.drawn))", timeout=40000)
+        await page.wait_for_function("!document.getElementById('legend').innerText.includes('分類を読めなかった')", timeout=5000)  # the panel is brought up to date about 5 times a second
     except Exception:
         pass
     # 255 in the buffer of a node: class not known yet
     r = await page.evaluate("""() => { const g = document.getElementById('cv').getContext('webgl2'); let points = 0, unknown = 0; for (const s of eng.srp.state.values()) { if (s.stamp !== eng.srp.stamp || !s.drawn || !s.buf[3]) continue; const o = new Uint8Array(s.clsN); g.bindBuffer(g.COPY_READ_BUFFER, s.buf[3]); g.getBufferSubData(g.COPY_READ_BUFFER, 0, o); points += o.length; unknown += o.filter(c => c === 255).length; } return { points, unknown, shown: eng.srp.shown }; }""")
-    r |= {'failed once': len(failed) == 1 and said, 'legend': await page.inner_text('#legend'), 'bytes': await page.evaluate("eng.srp.bytes") - before}
+    r |= {'failed once': sorted(failed) == ['model', 'node'] and said, 'legend': await page.inner_text('#legend'), 'bytes': await page.evaluate("eng.srp.bytes") - before}
     now = await page.evaluate("eng.srp.bytes")
     await page.select_option('#color', 'rgb')
     await page.wait_for_timeout(1000)
