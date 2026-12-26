@@ -7,7 +7,7 @@ use crate::tree::{Leaf, Tree, GRID, PER};
 use crate::util::*;
 use libdeflater::Compressor;
 use std::fs::File;
-use std::io::{BufWriter, Write};
+use std::io::{BufWriter, Seek, SeekFrom, Write};
 
 const HEADER: u64 = 256;
 const HI: u8 = 10;
@@ -142,7 +142,8 @@ impl Survey<'_> {
     }
 
     /// Writes the file and returns a line about its parts
-    pub fn write(&self, path: &std::path::Path, codes: &Store) -> Res<String> {
+    /// append: as one more part behind the ones that are in the file
+    pub fn write(&self, path: &std::path::Path, append: bool, codes: &Store) -> Res<String> {
         let mut z = compressor(LEVEL);
         let le = |v: &[u16]| v.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
         let attrs = squeeze(&mut z, &le(&self.attrs.freq));
@@ -243,7 +244,8 @@ impl Survey<'_> {
         let mut h = [0u8; HEADER as usize];
         let mut put = |o: usize, b: &[u8]| h[o..o + b.len()].copy_from_slice(b);
         put(0, b"SRP\x1a");
-        put(4, &[0, 8, PER as u8]);
+        put(4, &VERSION);
+        put(6, &[PER as u8]);
         put(8, &(self.points as u64).to_le_bytes());
         put(16, &(self.nodes.len() as u64).to_le_bytes());
         for a in 0..3 {
@@ -269,34 +271,92 @@ impl Survey<'_> {
         put(200, &start[2].to_le_bytes());
         put(208, &(attrs.len() as u32).to_le_bytes());
 
-        let mut out = BufWriter::with_capacity(4 << 20, File::create(path).map_err(|e| format!("{}: {e}", path.display()))?);
-        let copy = |out: &mut BufWriter<File>, (at, len): (u64, usize)| -> Res<()> { Ok(out.write_all(&codes.read(at, len)?)?) };
-        out.write_all(&h)?;
-        out.write_all(&directory)?;
-        for (_, g) in runs.iter().flatten() {
-            copy(&mut out, (g.at, g.len))?;
-        }
-        for &q in &order {
-            copy(&mut out, self.coded[q].fine)?;
-        }
-        out.write_all(&attrs)?;
-        for &q in &order {
-            copy(&mut out, self.coded[q].style)?;
-        }
-        for &q in &order {
-            copy(&mut out, self.coded[q].cold)?;
-        }
-        for p in &below.0 {
-            out.write_all(p)?;
-        }
-        out.write_all(&(json.len() as u32).to_le_bytes())?;
-        out.write_all(json.as_bytes())?;
-        out.write_all(&data)?;
-        out.flush()?;
+        let body = |out: &mut dyn Write| -> Res<()> {
+            let copy = |out: &mut dyn Write, (at, len): (u64, usize)| -> Res<()> { Ok(out.write_all(&codes.read(at, len)?)?) };
+            out.write_all(&h)?;
+            out.write_all(&directory)?;
+            for (_, g) in runs.iter().flatten() {
+                copy(out, (g.at, g.len))?;
+            }
+            for &q in &order {
+                copy(out, self.coded[q].fine)?;
+            }
+            out.write_all(&attrs)?;
+            for &q in &order {
+                copy(out, self.coded[q].style)?;
+            }
+            for &q in &order {
+                copy(out, self.coded[q].cold)?;
+            }
+            for p in &below.0 {
+                out.write_all(p)?;
+            }
+            out.write_all(&(json.len() as u32).to_le_bytes())?;
+            out.write_all(json.as_bytes())?;
+            out.write_all(&data)?;
+            out.flush()?;
+            Ok(())
+        };
         let per = |v: u64| v as f64 / self.points as f64;
-        Ok(format!(
+        let done = format!(
             "wrote {total} bytes = {:.3} B/pt; core {:.3}, fine {:.3}, style {:.3}, cold {:.3}; directory {}, index pages {} ({} bytes), first read {}, {} segments",
             per(total), per(size[0]), per(size[1]), per(size[2]), per(size[3]), used.0, below.0.len(), below.1, start[0] + first, runs.iter().map(Vec::len).sum::<usize>()
-        ))
+        );
+        let named = |e: std::io::Error| format!("{}: {e}", path.display());
+        if !append {
+            body(&mut BufWriter::with_capacity(4 << 20, File::create(path).map_err(named)?))?;
+            return Ok(done);
+        }
+        // a complete part behind the old end. The pointer to it is written last: until then readers see the old file
+        let (pointer, old) = last_part(path)?;
+        let mut f = File::options().read(true).write(true).open(path).map_err(named)?;
+        let at = old.next_multiple_of(16);
+        f.set_len(old).map_err(named)?;
+        f.seek(SeekFrom::Start(at))?;
+        let mut w = BufWriter::with_capacity(4 << 20, &f);
+        let wrote = body(&mut w);
+        // on failure, throw the buffer away before cutting back: dropping the writer would flush it behind the old end again
+        let _ = w.into_parts();
+        if let Err(e) = wrote.and_then(|_| Ok(f.sync_all()?)) {
+            let _ = f.set_len(old);
+            return Err(e);
+        }
+        write_at(&f, &at.to_le_bytes(), pointer)?;
+        f.sync_all()?;
+        Ok(format!("{done}\nadded {total} bytes at {at}; the first {old} bytes stay as they were except for the pointer at {pointer}"))
+    }
+}
+
+/// of the format
+const VERSION: [u8; 2] = [0, 8];
+
+/// Where the last part of a file has its pointer to the next one, and where it ends. What follows is left from an append that was interrupted
+pub fn last_part(path: &std::path::Path) -> Res<(u64, u64)> {
+    let bad = |e: &str| format!("{}: {e}, nothing was added", path.display());
+    let f = File::options().read(true).write(true).open(path).map_err(|e| bad(&e.to_string()))?;
+    let size = f.metadata()?.len();
+    let mut at = 0;
+    loop {
+        if size.saturating_sub(at) < HEADER {
+            return Err(bad("the file is incomplete").into());
+        }
+        let h = slice(&f, at, at + HEADER)?;
+        if &h[..4] != b"SRP\x1a" || h[4..6] != VERSION {
+            return Err(bad("not an SRP file of the version that this converter writes").into());
+        }
+        let (length, next) = (u64_at(&h, 152), u64_at(&h, 216));
+        if length < HEADER {
+            return Err(bad("the file is damaged").into());
+        }
+        if size - at < length {
+            return Err(bad("the file is incomplete").into());
+        }
+        if next == 0 {
+            return Ok((at + 216, at + length));
+        }
+        if next < at + length {
+            return Err(bad("its parts overlap").into());
+        }
+        at = next;
     }
 }

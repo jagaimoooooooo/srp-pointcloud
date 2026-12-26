@@ -24,7 +24,9 @@ def same(a, b):
 
 def run(tool, *args):
     if tool == 'convert' and os.environ.get('SRP_CONVERT'):  # another converter, e.g. lib/rust/target/release/srp-convert
-        return subprocess.run([os.path.abspath(os.environ['SRP_CONVERT']), *args], capture_output=True, text=True)
+        return subprocess.run([os.path.abspath(os.environ['SRP_CONVERT']), *args], capture_output=True, text=True, timeout=60)
+    if tool == 'append' and (os.environ.get('SRP_CONVERT') or '.mjs')[-4:] != '.mjs':  # a program can append as well, the WebAssembly module cannot
+        return run('convert', 'append', *args)
     return subprocess.run(['node', os.path.join(SRC, tool + '.mjs'), *args], capture_output=True, text=True)
 
 
@@ -61,6 +63,30 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
                 pass
             r = subprocess.run(['node', '--input-type=module', '-e', f"import fs from 'fs'; import {{ Las }} from 'copc'; import {{ lazChunks }} from {json.dumps(pathlib.Path(SRC, 'laz.mjs').resolve().as_uri())}; const p = {json.dumps(p('a.laz'))}, b = fs.readFileSync(p), H = Las.Header.parse(b); console.log(JSON.stringify((await lazChunks(b.subarray(0, H.pointDataOffset), H, b.length, (at, n) => b.subarray(at, at + n)))?.map(c => c[0]) || null))"], capture_output=True, text=True, cwd=os.path.join(SRC, '..', '..'))
             check(f'LAZ format {pf} chunk table', r.returncode == 0 and json.loads(r.stdout) == (sizes or [50000, 20000]), (r.stdout + r.stderr)[-300:])
+
+    # files of old writers: they can only be unpacked from front to back. The Node.js converter stops at them with an error inside laz-perf
+    for pf, old in ((1, 'no table'), (3, 'one piece'), (7, 'no table')) if os.environ.get('SRP_CONVERT') else ():
+        rec = make(p('a.las'), pf, 0, 60 + pf, 120000)
+        pack(p('a.las'), p('a.laz'), pf, 0, [120000] if old == 'one piece' else None, old)
+        c = run('convert', p('a.laz'), p('a.srp'))
+        run('restore', p('a.srp'), p('b.las'))
+        check(f'LAZ format {pf}, {old}', c.returncode == 0 and same(rec, body(load(p('b.las')))), c.stderr[-300:])
+        with open(p('b.las'), 'wb'):
+            pass
+    for pf, old in ((3, None), (7, None), (1, 'no table'), (3, 'one piece'), (7, 'no table')) if os.environ.get('SRP_CONVERT') else ():
+        make(p('a.las'), pf, 0, 60 + pf, 120000)
+        pack(p('a.las'), p('few.laz'), pf, 0, [120000] if old == 'one piece' else None, old)
+        b = bytearray(load(p('few.laz')))
+        struct.pack_into('<I', b, 247 if pf > 5 else 107, 119999)
+        with open(p('few.laz'), 'wb') as f:
+            f.write(b)
+        c = run('convert', p('few.laz'), p('few.srp'))
+        check(f'LAZ format {pf}, {old or "with a table"}: a point too few in the header is noticed', c.returncode != 0 and not os.path.exists(p('few.srp')), c.stderr[-300:])
+    b = load(p('a.laz'))
+    with open(p('half.laz'), 'wb') as f:
+        f.write(b[:len(b) // 2])
+    c = run('convert', p('half.laz'), p('half.srp'))
+    check('half a LAZ file is refused', c.returncode != 0 and not os.path.exists(p('half.srp')), c.stderr[-300:])
 
     A, B, C = make(p('e1.las'), 7, 0, 1), make(p('e2.las'), 7, 0, 2, 50000, 3000), make(p('e3.las'), 7, 0, 3, 900, 9000)
     run('convert', '2019=' + p('e1.las'), '2024=' + p('e2.las') + ',' + p('e3.las'), p('l.srp'), '--page=1')
@@ -115,6 +141,35 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     with open(p('cut.srp'), 'wb') as f:
         f.write(after[:-9])
     check('cut file is refused', run('verify', p('cut.srp')).returncode != 0)
+    r = run('append', p('cut.srp'), p('e4.las'))
+    check('nothing is appended to a cut file', r.returncode != 0 and load(p('cut.srp')) == after[:-9], r.stderr[-300:])
+
+    if (os.environ.get('SRP_CONVERT') or '.mjs')[-4:] != '.mjs':
+        with open(p('rest.srp'), 'wb') as f:  # an append that was killed leaves something behind the last part
+            f.write(before + b'x' * 100001)
+        run('append', p('rest.srp'), p('e4.las'))
+        run('append', p('rest.srp'), p('e5.las'))
+        check('the rest of an interrupted append goes away', load(p('rest.srp')) == after)
+        for name, length, nx in (('itself', 0, 0), ('a short part', 100, 5000)):  # the pointer of the second part
+            b, at = bytearray(after), struct.unpack_from('<Q', after, 216)[0]
+            struct.pack_into('<Q', b, at + 152, length)
+            struct.pack_into('<Q', b, at + 216, at + nx)
+            with open(p('loop.srp'), 'wb') as f:
+                f.write(b)
+            r = run('append', p('loop.srp'), p('e5.las'))
+            check(f'a file whose part points to {name} is refused', r.returncode != 0 and load(p('loop.srp')) == b, r.stderr[-300:])
+
+    if (os.environ.get('SRP_CONVERT') or '')[-4:] != '.mjs':
+        run('convert', p('e2.las'), p('d.srp'), '--no-overlap', '--dump=' + p('dump'))
+        with open(p('dump/nodes.json')) as f:
+            nodes = json.load(f)
+        at, inside = 0, True
+        rec = np.fromfile(p('dump/rec.bin'), np.uint8).reshape(-1, LEN[7])
+        for _, d, x, y, z, n, _ in nodes['nodes']:  # every node holds the records that lie in its cube
+            v = (rec[at:at + n, :12].copy().view('<i4').reshape(n, 3) - nodes['root']) // 2 ** (nodes['R'] - d)
+            inside &= bool((v == [x, y, z]).all())
+            at += n
+        check('dump', inside and at == len(rec) and same(B, rec))
 
 print(f'{len(failed)} failed' if failed else 'all passed')
 sys.exit(1 if failed else 0)
