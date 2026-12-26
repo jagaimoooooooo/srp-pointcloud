@@ -143,11 +143,11 @@ fn parse(s: &[u8], p: &mut usize) -> Option<J> {
 
 // ---------- the parts of a file
 fn inflate(b: &[u8], size: usize) -> Res<Vec<u8>> {
-    let (mut d, mut out) = (Decompressor::new(), vec![0u8; size.max(64)]);
+    let (mut d, mut out) = (Decompressor::new(), vec![0u8; size.clamp(64, 1 << 26)]);
     loop {
         match d.deflate_decompress(b, &mut out) {
             Ok(n) => { out.truncate(n); return Ok(out); }
-            Err(DecompressionError::InsufficientSpace) if out.len() < 1 << 32 => { let l = 2 * out.len(); out.resize(l, 0); }
+            Err(DecompressionError::InsufficientSpace) if (out.len() as u64) < 1 << 32 => { let l = 2 * out.len(); out.resize(l, 0); }
             Err(_) => return Err("the file is damaged: a deflate stream cannot be read".into()),
         }
     }
@@ -160,6 +160,13 @@ fn sub(b: &[u8], from: usize, to: usize) -> &[u8] {
     let from = from.min(b.len());
     &b[from..to.clamp(from, b.len())]
 }
+/// at..at + len of the file. Checked against its size before anything is allocated: the lengths come from the file
+fn read(f: &File, size: u64, at: u64, len: u64) -> Res<Vec<u8>> {
+    match at.checked_add(len) {
+        Some(end) if end <= size => Ok(slice(f, at, end)?),
+        _ => Err("the file is damaged: it points past its end".into()),
+    }
+}
 fn get(b: &[u8], o: usize) -> u8 {
     b.get(o).copied().unwrap_or(0)
 }
@@ -169,6 +176,7 @@ fn damaged() -> Box<dyn std::error::Error + Send + Sync> {
 
 struct Head {
     base: u64,
+    points: u64,
     root: [i64; 3],
     root_log2: u32,
     hi_bits: u32,
@@ -192,6 +200,7 @@ fn head(b: &[u8], base: u64) -> Res<Head> {
     let at = |o| base.saturating_add(u64_at(b, o));
     Ok(Head {
         base,
+        points: u64_at(b, 8),
         root: [0, 4, 8].map(|i| i32_at(b, 72 + i) as i64),
         root_log2: b[84] as u32,
         hi_bits: b[86] as u32,
@@ -259,6 +268,8 @@ pub struct Part {
     model: Tables,
     attrs: Tables,
     crcs: Vec<u32>,
+    /// of the whole file
+    size: u64,
 }
 /// a file is one part, or several parts one after the other when surveys were appended later
 fn open(f: &File) -> Res<Vec<Part>> {
@@ -285,7 +296,7 @@ fn part(f: &File, size: u64, base: u64) -> Res<Part> {
     if size < base.saturating_add(h.file_len) {
         return Err(ends(base.saturating_add(h.file_len)).into());
     }
-    let dz = slice(f, h.dir.0, h.dir.0.saturating_add(h.dir.1 as u64))?;
+    let dz = read(f, size, h.dir.0, h.dir.1 as u64)?;
     if crc32fast::hash(&dz) != h.dir_crc {
         return Err("directory is damaged".into());
     }
@@ -295,9 +306,9 @@ fn part(f: &File, size: u64, base: u64) -> Res<Part> {
     let mut o = 4 + jl;
     let model = Tables::new(&u16s(dir.get(o..o + NCTX * 128).ok_or_else(damaged)?)).ok_or_else(damaged)?;
     o += NCTX * 128;
-    let attr = inflate(&slice(f, h.attr.0, h.attr.0.saturating_add(h.attr.1 as u64))?, ACTX * 128)?;
+    let attr = inflate(&read(f, size, h.attr.0, h.attr.1 as u64)?, ACTX * 128)?;
     let attrs = Tables::new(&u16s(attr.get(..ACTX * 128).ok_or_else(damaged)?)).ok_or_else(damaged)?;
-    let mut p = Part { h, info, meta: J::Null, blocks: 0, nodes: vec![], order: vec![], pages: 0, model, attrs, crcs: vec![] };
+    let mut p = Part { h, info, meta: J::Null, blocks: 0, nodes: vec![], order: vec![], pages: 0, model, attrs, crcs: vec![], size };
     let mut roots = vec![];
     for _ in 0..p.info["trees"].list().len() {
         let len = u32_at(dir.get(o..o + 4).ok_or_else(damaged)?, 0) as usize;
@@ -316,16 +327,16 @@ fn part(f: &File, size: u64, base: u64) -> Res<Part> {
         }
     }
     let m = p.h.meta;
-    let jl = u32_at(&slice(f, m, m.saturating_add(4))?, 0) as u64;
-    p.meta = json(&slice(f, m + 4, m + 4 + jl)?)?;
+    let jl = u32_at(&read(f, size, m, 4)?, 0) as u64;
+    p.meta = json(&read(f, size, m + 4, jl)?)?;
     p.blocks = m + 4 + jl;
-    p.crcs = p.block(f, "crc32")?.chunks_exact(4).map(|c| u32_at(c, 0)).collect();
+    p.crcs = p.block(f, "crc32")?.ok_or("the file has no checksums")?.chunks_exact(4).map(|c| u32_at(c, 0)).collect();
     Ok(p)
 }
 impl Part {
     fn load(&mut self, f: &File, q: usize) -> Res<()> {
         if let Some((off, len, raw)) = self.nodes[q].page {
-            let page = inflate(&slice(f, off, off.saturating_add(len as u64))?, raw)?;
+            let page = inflate(&read(f, self.size, off, len as u64)?, raw)?;
             self.page(Some(q), &page)?;
             self.pages += 1;
         }
@@ -334,10 +345,11 @@ impl Part {
         }
         Ok(())
     }
-    fn block(&self, f: &File, name: &str) -> Res<Vec<u8>> {
-        let b = self.meta["blocks"].list().iter().find(|b| b["name"].text() == name).ok_or_else(|| format!("the file has no block \"{name}\""))?;
-        let (at, len) = (self.blocks + b["offset"].num() as u64, b["length"].num() as u64);
-        Ok(slice(f, at, at.saturating_add(len))?)
+    /// None if the metadata has no block of this name
+    fn block(&self, f: &File, name: &str) -> Res<Option<Vec<u8>>> {
+        let Some(b) = self.meta["blocks"].list().iter().find(|b| b["name"].text() == name) else { return Ok(None) };
+        let at = self.blocks.checked_add(b["offset"].num() as u64).ok_or_else(damaged)?;
+        Ok(Some(read(f, self.size, at, b["length"].num() as u64)?))
     }
     /// One index page: consecutive levels of a subtree. See readPage in format.mjs
     fn page(&mut self, owner: Option<usize>, b: &[u8]) -> Res<Vec<usize>> {
@@ -377,6 +389,9 @@ impl Part {
                     nd.seg_len.push(u32_at(b, e + 4));
                 }
                 nd.n = nd.count.iter().map(|&c| c as usize).sum();
+                if nd.n as u64 > self.h.points {
+                    return Err(damaged());
+                }
                 nd.fine.1 = (3 * nd.lb as usize * nd.n).div_ceil(8);
                 nd.style.1 = u32_at(b, o + 8) as usize;
                 nd.cold.1 = u32_at(b, o + 12) as usize;
@@ -427,9 +442,9 @@ impl Part {
     fn records(&self, f: &File, nd: &Nd) -> Res<(Vec<u8>, Option<Vec<u8>>)> {
         let (h, n, lb) = (&self.h, nd.n, nd.lb);
         let rl = self.info["recordLength"].num() as usize;
-        let segs: Vec<Vec<u8>> = nd.seg.iter().zip(&nd.seg_len).map(|(&a, &l)| slice(f, a, a.saturating_add(l as u64))).collect::<Result<_, _>>()?;
+        let segs: Vec<Vec<u8>> = nd.seg.iter().zip(&nd.seg_len).map(|(&a, &l)| read(f, self.size, a, l as u64)).collect::<Res<_>>()?;
         let (pos, rgba) = codec::display_points(nd.cubic, nd.axis, &segs, &nd.count, &self.model).ok_or_else(damaged)?;
-        let fine = slice(f, nd.fine.0, nd.fine.0.saturating_add(nd.fine.1 as u64))?;
+        let fine = read(f, self.size, nd.fine.0, nd.fine.1 as u64)?;
         let mut low = vec![0u32; 3 * n];
         if lb > 0 {
             let (k, mut acc, mut have, mut p) = ((1u64 << lb) - 1, 0u64, 0, 0);
@@ -493,7 +508,7 @@ impl Part {
     fn attributes(&self, f: &File, nd: &Nd, pos: &[u32]) -> Res<Vec<(String, Vec<u8>)>> {
         let n = nd.n;
         let mut out = vec![];
-        let style = slice(f, nd.style.0, nd.style.0.saturating_add(nd.style.1 as u64))?;
+        let style = read(f, self.size, nd.style.0, nd.style.1 as u64)?;
         if style.len() >= 4 && style[0] > 0 {
             let has = style[0];
             let (mut i, c) = codec::style_values(nd.cubic, nd.axis, &style[4..], has, &nd.count, pos, &self.attrs).ok_or_else(damaged)?;
@@ -508,7 +523,7 @@ impl Part {
                 out.push(("class".to_string(), c));
             }
         }
-        let cold = slice(f, nd.cold.0, nd.cold.0.saturating_add(nd.cold.1 as u64))?;
+        let cold = read(f, self.size, nd.cold.0, nd.cold.1 as u64)?;
         if cold.is_empty() {
             return Ok(out);
         }
@@ -696,7 +711,7 @@ fn restore(inp: &str, outp: &str, which: &str) -> Res<()> {
     let src = &s.meta["sources"].list()[w];
     let (k, d) = ([0, 1, 2].map(|a| src["k"].list().get(a).map_or(1.0, J::num)), [0, 1, 2].map(|a| src["d"].list().get(a).map_or(0.0, J::num)));
     let rl = s.info["recordLength"].num() as usize;
-    let head = inflate(&s.block(&f, &format!("header {w}"))?, 4096)?;
+    let head = inflate(&s.block(&f, &format!("header {w}"))?.ok_or("the file has no LAS header of this source")?, 4096)?;
     let short = || -> Box<dyn std::error::Error + Send + Sync> { "the file is damaged: the stored LAS header is too short".into() };
     if head.len() < 227 {
         return Err(short());
@@ -760,7 +775,7 @@ fn restore(inp: &str, outp: &str, which: &str) -> Res<()> {
     if minor >= 3 {
         let wave = u64_at(head.get(..235).ok_or_else(short)?, 227);
         let (mut end, mut count, mut moved) = (end0, 0u32, wave);
-        if let Ok(e) = s.block(&f, &format!("evlr {w}")) {
+        if let Some(e) = s.block(&f, &format!("evlr {w}"))? {
             let b = inflate(&e, 1 << 16)?;
             if minor == 3 {
                 moved = end;
