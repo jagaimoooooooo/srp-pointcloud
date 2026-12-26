@@ -10,6 +10,8 @@ const h = Buffer.alloc(255), fd = fs.openSync(laz, 'r'); fs.readSync(fd, h, 0, 2
 const points = h[25] >= 4 && h.readBigUInt64LE(247) ? Number(h.readBigUInt64LE(247)) : h.readUInt32LE(107);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'srp-metrics-')), out = path.join(tmp, 'out.srp'), peak = path.join(tmp, 'peak.mjs'), peakFile = path.join(tmp, 'peak.txt');
 fs.writeFileSync(peak, `import fs from 'node:fs'; process.on('exit', () => fs.writeFileSync(${JSON.stringify(peakFile)}, String(process.resourceUsage().maxRSS)));`);
+// read the LAZ once untimed: the side measured first would otherwise pay for the cold disk cache (35 s against 15 s for the same code, 2026-12-26)
+fs.readFileSync(laz);
 const med = a => [...a].sort((x, y) => x - y)[a.length >> 1], sec = [], mem = []; let bytes = 0, sha = '';
 try {
   for (let i = 0; i < runs; i++) {
