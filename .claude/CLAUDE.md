@@ -46,4 +46,5 @@ SRPは、Webビューワー向けの1ファイル点群形式です。経緯は 
 - `viewer/format.js` と `viewer/srp-codec.bin` は生成物。直接編集しない
 - 点群はGitに入れない。既定の表示の `shizuoka-center.srp`（559 MB）は `npm run build:center` で公開LAZから作り、Pagesのワークフローも同じ手順で作る。比較デモの5ファイル（約280 MB）はGitHub Releasesのタグ `shizuoka-data-v0.8` に置き、`gh release download shizuoka-data-v0.8 --dir viewer --pattern '*.bin'` で取ってくる。どちらかを作り直したら、`scripts/demo-data.sha256`（と、タグを変えたら `.github/workflows/pages.yml`）を直す。Pagesのサイトは全部で1 GBまで（いま約860 MB）
 - `main` にpushすると、`viewer/` がGitHub Pagesに載る（`.github/workflows/pages.yml`）。pushは毎回本人に確認する
+- ブランチ、コミット、PR、イシューの決まりは `CONTRIBUTING.md`。作業ブランチは `develop` から切り、PRも `develop` へ出す
 - サイトの文章と見た目は、AIらしい定型表現を避けるHallmarkの指針に合わせている
