@@ -32,7 +32,7 @@ bench/
   file.mjs       変換の指標（1つの checkout の変換ツールで静岡を変換する）
   viewer.py      表示の指標（ブラウザで比較デモの「1形式ずつ計測する」を動かす。--net、--cpu）
   decode.mjs     展開だけの速さ（npm run bench:decode）
-  results/       残しておく計測の記録（Gitに入れる）。採用を決めた計測はここに追記する
+  results/       2026-12-25までの古い計測の記録。もう足さない。新しい結果は .local/ に残り、PR本文に貼る
   .local/        手元の結果（Gitに入れない）
     commits/     前（main など）の結果。commit ごと
     last.md      最後の表
