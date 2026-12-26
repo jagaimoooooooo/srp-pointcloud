@@ -1,4 +1,4 @@
-//! LAS / LAZ / COPC -> SRP. As a program see main.rs, as a WebAssembly module wasm.rs.
+//! LAS / LAZ / COPC -> SRP, and back (read.rs). As a program see main.rs, as a WebAssembly module wasm.rs.
 mod clock;
 mod codec;
 pub mod convert;
@@ -6,6 +6,7 @@ mod crew;
 mod input;
 mod layout;
 mod node;
+pub mod read;
 mod tree;
 mod util;
 #[cfg(target_family = "wasm")]

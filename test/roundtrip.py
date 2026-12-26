@@ -28,7 +28,19 @@ def run(tool, *args):
         return subprocess.run([os.path.abspath(os.environ['SRP_CONVERT']), *args], capture_output=True, text=True, timeout=60)
     if tool == 'append' and (os.environ.get('SRP_CONVERT') or '.mjs')[-4:] != '.mjs':  # a program can append as well, the WebAssembly module cannot
         return run('convert', 'append', *args)
-    return subprocess.run(['node', os.path.join(SRC, tool + '.mjs'), *args], capture_output=True, text=True)
+    r = subprocess.run(['node', os.path.join(SRC, tool + '.mjs'), *args], capture_output=True, text=True)
+    prog = os.environ.get('SRP_CONVERT') or '.mjs'
+    if tool in ('verify', 'restore') and prog[-4:] != '.mjs':  # the program verifies and restores as well: it must agree with the Node.js tools
+        out = [*args]
+        if tool == 'restore':
+            out[1] += '.rs.las'
+        q = subprocess.run([os.path.abspath(prog), tool, *out], capture_output=True, text=True, timeout=120)
+        if tool == 'verify':
+            ok = q.returncode == r.returncode and q.stdout == r.stdout
+        else:
+            ok = q.returncode == r.returncode and (r.returncode != 0 or pathlib.Path(args[1]).read_bytes() == pathlib.Path(out[1]).read_bytes())
+        check(f'{tool} by the program agrees ({os.path.basename(args[0])})', ok, (q.stdout + q.stderr)[-300:] if not ok else '')
+    return r
 
 
 def intact(path):
