@@ -242,7 +242,9 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         with open(p('disk.cjs'), 'w') as f:
             f.write("""const fs = require('fs'), { openSync, writeSync } = fs, { DISK: name, ROOM: room } = process.env, seen = new Set(); let left = +room;
 fs.openSync = (p, ...a) => { const fd = openSync(p, ...a); if (new RegExp(name).test(p)) seen.add(fd); else seen.delete(fd); return fd; };
-fs.writeSync = (fd, b, o = 0, n = b.length - o, at = null) => { if (!seen.has(fd)) return writeSync(fd, b, o, n, at); if (left <= 0) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }); n = Math.min(n, left, 50000); left -= n; return writeSync(fd, b, o, n, at); };""")
+if (process.env.STUCK) fs.renameSync = () => { throw new Error('EBUSY'); };
+let broken = false; const sync = fs.fsyncSync; fs.fsyncSync = fd => { if (process.env.UNSURE && seen.has(fd) && !broken && linked) { broken = true; throw new Error('EIO'); } return sync(fd); }; let linked = false;
+fs.writeSync = (fd, b, o = 0, n = b.length - o, at = null) => { if (!seen.has(fd)) return writeSync(fd, b, o, n, at); if (b.length === 8) linked = true; if (left <= 0) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }); n = Math.min(n, left, 50000); left -= n; return writeSync(fd, b, o, n, at); };""")
         disk = lambda name, room: {**os.environ, 'DISK': name, 'ROOM': str(room), 'NODE_OPTIONS': '--require ' + json.dumps(p('disk.cjs').replace(os.sep, '/'))}
         old = load(p('ap.srp'))
         for tool, name, args in (('append', 'full[.]srp$', [p('full.srp'), p('e4.las')]), ('convert', '(full|out)[.]srp$', [p('e4.las'), p('full.srp')])):
@@ -255,6 +257,17 @@ fs.writeSync = (fd, b, o = 0, n = b.length - o, at = null) => { if (!seen.has(fd
                 else:
                     ok = r.returncode == 0 and run('restore', p('full.srp'), p('b.las'), '3' if tool == 'append' else '0', env=disk('b[.]las$', room)).returncode == 0
                     check(f'{tool} and restore, writes in small pieces', ok and same(D, body(load(p('b.las')))) and intact(p('full.srp'))[0], r.stderr[-300:])
+        with open(p('full.srp'), 'wb') as f:
+            f.write(before)
+        r = run('append', p('full.srp'), p('e4.las'), env={**disk('full[.]srp$', 1e12), 'UNSURE': '1'})
+        check('append, the disk fails after the pointer is written: back to the old file', r.returncode != 0 and 'EIO' in r.stderr and load(p('full.srp')) == before, r.stderr[-300:])
+        r = run('convert', p('e4.las'), p('full.srp'), env={**disk('out[.]srp$', 1e12), 'STUCK': '1'})
+        left = [q for q in os.listdir(T) if q.startswith('full.srp.')]
+        check('convert, the new file cannot take the name: both stay', r.returncode != 0 and load(p('full.srp')) == before and len(left) == 1 and intact(p(left[0] + '/out.srp'))[0], r.stderr[-300:])
+        with open(p('cut1.srp'), 'wb') as f:  # cut right behind the first part, whose pointer leads past the end
+            f.write(after[:len(before)])
+        r = run('append', p('cut1.srp'), p('e5.las'))
+        check('nothing is appended when a later part is missing', r.returncode != 0 and load(p('cut1.srp')) == after[:len(before)], r.stderr[-300:])
         if os.name != 'nt':  # the output keeps its permissions, and a link stays a link, also when its file is not there yet
             os.chmod(p('full.srp'), 0o640)
             os.symlink('full.srp', p('link.srp'))
