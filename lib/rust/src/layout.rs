@@ -312,7 +312,11 @@ impl Survey<'_> {
         let mut f = File::options().read(true).write(true).open(path).map_err(named)?;
         let at = old.next_multiple_of(16);
         f.seek(SeekFrom::Start(at))?;
-        if let Err(e) = body(&mut BufWriter::with_capacity(4 << 20, &f)).and_then(|_| Ok(f.sync_all()?)) {
+        let mut w = BufWriter::with_capacity(4 << 20, &f);
+        let wrote = body(&mut w);
+        // on failure, throw the buffer away before cutting back: dropping the writer would flush it behind the old end again
+        let _ = w.into_parts();
+        if let Err(e) = wrote.and_then(|_| Ok(f.sync_all()?)) {
             let _ = f.set_len(old);
             return Err(e);
         }

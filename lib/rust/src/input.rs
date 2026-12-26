@@ -124,8 +124,12 @@ impl Input {
                     }
                     at += c.byte_count;
                 }
+                // without a table only a pass from the front can unpack it. A table that was read but does not add up is damage: stop, do not drop points
+                rolled = table.is_empty();
+                if !rolled && chunks.iter().map(|c| c.points).sum::<usize>() != count {
+                    return Err("the header and the list of LAZ chunks disagree about the number of points".into());
+                }
             }
-            rolled = chunks.iter().map(|c| c.points).sum::<usize>() != count;
         } else {
             if start + count as u64 * rl as u64 > size {
                 return Err("file ends before the last point".into());
