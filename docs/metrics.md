@@ -61,7 +61,7 @@
 
 指標に関わる変更（形式、変換、ビューワー）は、PRに前後の表を付ける。
 
-1. `npm run metrics`（当たりを付けるだけなら `-- --quick`）。前は `origin/main` を同じPCで測る。使い方は `bench/README.md`
+1. `npm run metrics`（当たりを付けるだけなら `-- --quick`）。前は、このブランチが `main` から分かれた時点を同じPCで測る。部分だけ（`--only` や `--line`）の計測では採用の判定を出さない。使い方は `bench/README.md`
 2. 出てきた表（`bench/.local/last.md`）をPR本文に貼る。判定の行もそのまま
 3. 採用するなら、3回の結果を `bench/results/` に追記する
 

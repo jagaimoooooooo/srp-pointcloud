@@ -1,6 +1,6 @@
 # 計測
 
-`npm run metrics` 1回で、`docs/metrics.md` の数字を前（`origin/main`）と後（いまの作業）で測り、比べた表と採用の判定を出す。表は `bench/.local/last.md` にも書くので、そのままPR本文に貼る。
+`npm run metrics` 1回で、`docs/metrics.md` の数字を前（このブランチが `main` から分かれた時点）と後（いまの作業）で測り、比べた表と採用の判定を出す。表は `bench/.local/last.md` にも書くので、そのままPR本文に貼る。
 
 ## 最初に1回だけ
 

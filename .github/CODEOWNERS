@@ -1,7 +1,8 @@
 # ここに載った場所を変えるPRは、もう1人の承認が要る（REVIEW.md の「承認が要る」）。載っていない場所は、自動チェックが通れば出した本人がマージしてよい
-# 出した本人は自分のPRを承認できないので、2人を並べておけば、必ず相手の承認になる
+# 出した本人は自分のPRを承認できないので、2人を並べておけば、必ず相手の承認になる。相手のAIのレビューで承認してよい場合は REVIEW.md
 /format/                      @jagaimoooooooo @u-kitazawa
 /lib/core/                    @jagaimoooooooo @u-kitazawa
+/lib/rust/src/                @jagaimoooooooo @u-kitazawa
 /lib/rust/Cargo.toml          @jagaimoooooooo @u-kitazawa
 /lib/rust/Cargo.lock          @jagaimoooooooo @u-kitazawa
 /package.json                 @jagaimoooooooo @u-kitazawa
@@ -11,10 +12,9 @@
 /scripts/demo-data.sha256     @jagaimoooooooo @u-kitazawa
 /CONTRIBUTING.md              @jagaimoooooooo @u-kitazawa
 /REVIEW.md                    @jagaimoooooooo @u-kitazawa
-# 判定を出す道具と試験。PRが自分の判定を甘くできないように。bench/results/ は記録なので外す
+# 判定を出す道具。PRが自分の判定を甘くできないように。試験（test/）は足すことが多いので載せない。消す、ゆるめるなら自分で「承認が要る」にする
 /scripts/review-check.mjs     @jagaimoooooooo @u-kitazawa
-/bench/                       @jagaimoooooooo @u-kitazawa
-/bench/results/
-/test/                        @jagaimoooooooo @u-kitazawa
+/bench/*.mjs                  @jagaimoooooooo @u-kitazawa
+/bench/*.py                   @jagaimoooooooo @u-kitazawa
 /docs/metrics.md              @jagaimoooooooo @u-kitazawa
 /lib/node/verify.mjs          @jagaimoooooooo @u-kitazawa

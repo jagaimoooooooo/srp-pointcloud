@@ -1,6 +1,6 @@
 # レビューの決まり
 
-PRを出す前に、出す人（とそのAI）が自分でレビューする。結果をPR本文の「## レビュー」に書く。書いていないPRは、自動チェック（`.github/workflows/review.yml`）が落ち、マージできない。Claude Codeでは、レビューの記録が無いと `gh pr create` も止まる（`.claude/hooks/pr-gate.mjs`）。
+PRを出す前に、出す人（とそのAI）が自分でレビューする。結果をPR本文の「## レビュー」に書く。書いていないPRは、自動チェック（`.github/workflows/review.yml`）が落ち、マージできない。Claude Codeでは、レビューの記録が無いと `gh pr create` も止まる（`.claude/hooks/pr-gate.mjs`）。`gh api` で作るPR（クラウドのClaude Codeなど）はこの止め方を通らないが、自動チェックは同じように効く。
 
 ## 手順
 
@@ -80,19 +80,28 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 
 ## 人の承認なしでマージしてよいか
 
-レビューの記録があり、重要な指摘が0で、自動チェック（`review` と `test`）が全部通っていれば、次の **「すぐマージしてよい」** に入るPRは、出した本人がそのままマージしてよい。**「承認が要る」** に1つでも触れていたら、もう1人の承認を待つ。`.github/CODEOWNERS` に載った場所は、GitHubが承認を求める。
+レビューの記録があり、重要な指摘が0で、自動チェック（`review` と `test`）が全部通っていれば、次の **「すぐマージしてよい」** に入るPRは、出した本人がそのままマージしてよい（AIがマージしてもよい）。**「承認が要る」** に1つでも触れていたら、もう1人の承認を待つ。`.github/CODEOWNERS` に載った場所は、GitHubが承認を求める。
 
 | すぐマージしてよい | 承認が要る |
 | --- | --- |
-| 文書（`docs/`、`output.md`、`README.md`、`research/`。`docs/metrics.md` を除く） | 形式の仕様（`format/`） |
-| 試験を足すだけ（`test/`） | 読み書きの核（`lib/core/`） |
+| 文書（`docs/`、`output.md`、`README.md`、`research/`、`bench/README.md`。`docs/metrics.md` を除く） | 形式の仕様（`format/`） |
+| 試験を足す、直す（`test/`）。試験を消す、ゆるめる変更は除く | 読み書きの核（`lib/core/`） |
 | 計測の記録（`bench/results/`） | 出力のバイト列が変わる、変換ツールの変更 |
 | 例（`examples/`） | 版を上げる変更 |
-| 変換ツールの内部の変更で、出力のバイト列が前と同じで（`npm run metrics -- --only=file` の「出力のバイト列」が「前と同じ」）、自動チェックの `test`（往復試験で点形式0〜10、追記、レイヤー）も通ったもの。`--no-overlap` や追記だけに効く変更は、それも前後で確かめる | 自動化（`.github/`）、依存（`package.json`、`Cargo.toml`） |
-| ビューワーの文言や見た目の小さな修正 | デモデータ（`scripts/demo-data.sha256`、Releases） |
+| Node版の変換ツール（`lib/node/`）の内部の変更で、出力のバイト列が前と同じで（`npm run metrics -- --only=file` の「出力のバイト列」が「前と同じ」）、自動チェックの `test`（往復試験で点形式0〜10、追記、レイヤー）も通ったもの。`--no-overlap` や追記だけに効く変更は、それも前後で確かめる | Rust版の変換ツール（`lib/rust/src/`）。いまの `test` と「出力のバイト列」はNode版しか動かさない。#18 の `converter` のチェックが入るまでは、ここに置く |
+| ビューワーの文言や見た目の小さな修正 | 自動化（`.github/`）、依存（`package.json`、`Cargo.toml`）、デモデータ（`scripts/demo-data.sha256`、Releases） |
 | 試しの実装（`exp/` ブランチ、`lib/` に入らないもの） | 決まりの文書（`CONTRIBUTING.md`、`REVIEW.md`、`.claude/`） |
-| | 判定のしかた（`docs/metrics.md`、`bench/`、`lib/node/verify.mjs`、`test/`）。`viewer/app.js` の `measure()` も同じだが、`CODEOWNERS` では見張れない（ファイル全体を載せるとビューワーの小さな修正まで承認が要る）。触ったら自分で「承認が要る」にする |
+| | 判定のしかた（`docs/metrics.md`、`bench/` のコード、`lib/node/verify.mjs`、試験を消す・ゆるめる変更）。`viewer/app.js` の `measure()` も同じだが、`CODEOWNERS` では見張れない（ファイル全体を載せるとビューワーの小さな修正まで承認が要る）。触ったら自分で「承認が要る」にする |
 | | 主な指標のどれかが3%以上悪くなる変更 |
+
+### 承認は相手のAIに任せてよい
+
+「承認が要る」でも、次の2つ以外は、相手が自分のAIに `/code-review xhigh` で見てもらい、重要が0なら、そのまま相手のアカウントで承認（Approve）してよい。人が読むのを待たなくてよい。
+
+- 版を上げる変更（2人で決める）
+- 決まりと自動化（`CONTRIBUTING.md`、`REVIEW.md`、`.claude/`、`.github/`）
+
+承認のコメントに、見た commit と「AIのレビューで承認」と書く。
 
 迷ったら承認を待つ。マージした後で問題が見つかったら、直すPRを出すか、`git revert` でマージを戻す。
 

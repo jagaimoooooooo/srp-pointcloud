@@ -1,5 +1,5 @@
 // npm run metrics: every number of docs/metrics.md in one go, compared with a baseline. See bench/README.md
-//   npm run metrics                  this checkout, against where it left origin/main, on this PC (the before side is measured once per commit, then kept)
+//   npm run metrics                  this checkout, against the commit where it branched from main (git merge-base origin/main HEAD), on this PC (the before side is measured once per commit, then kept)
 //   npm run metrics -- --quick       1 run instead of 3 (a first look; adopt only on 3)
 //   npm run metrics -- --base=ref    compare against another commit or branch
 //   npm run metrics -- --only=file   or --only=viewer;  --line=net5,cpu4 for some of the lines
@@ -44,9 +44,12 @@ function data(dir) {
   const want = fs.readFileSync(path.join(dir, 'scripts', 'demo-data.sha256'), 'utf8').split('\n').map(l => l.trim().split(/\s+/)).filter(([h, n]) => h && /\.bin$/.test(n || ''));
   const good = () => want.every(([h, n]) => { const p = path.join(dir, 'viewer', n); return fs.existsSync(p) && createHash('sha256').update(fs.readFileSync(p)).digest('hex') === h; });
   if (good()) return;
+  // in this checkout a file that differs may be one npm run build:demo just made: never overwrite it, only fetch what is missing
+  const mine = dir === root, differ = want.filter(([, n]) => fs.existsSync(path.join(dir, 'viewer', n))).filter(([h, n]) => createHash('sha256').update(fs.readFileSync(path.join(dir, 'viewer', n))).digest('hex') !== h).map(([, n]) => n);
+  if (mine && differ.length) throw new Error(`viewer/ の ${differ.join('、')} が scripts/demo-data.sha256 と合わない。作り直したデータなら --build を付けて測る（または sha256 を直す）。Releases のデータで測るなら、そのファイルを消してからもう一度`);
   const tag = /DATA_TAG:\s*(\S+)/.exec(fs.readFileSync(path.join(dir, '.github', 'workflows', 'pages.yml'), 'utf8'))?.[1];
   if (!tag) throw new Error(`${dir}: pages.yml に DATA_TAG がない`);
-  log(`デモデータ ${tag} を取ってくる（${path.relative(root, dir) || '.'}）`); sh(gh, ['release', 'download', tag, '--dir', path.join(dir, 'viewer'), '--pattern', '*.bin', '--clobber'], { cwd: root });
+  log(`デモデータ ${tag} を取ってくる（${path.relative(root, dir) || '.'}）`); sh(gh, ['release', 'download', tag, '--dir', path.join(dir, 'viewer'), '--pattern', '*.bin', mine ? '--skip-existing' : '--clobber'], { cwd: root });
   if (!good()) throw new Error(`${dir}: Releases の ${tag} が scripts/demo-data.sha256 と合わない。DATA_TAG か sha256 が古い`);
 }
 // "before": a clean worktree of that commit, with its own demo data from Releases. Kept per commit: main is measured once on this PC
@@ -88,8 +91,10 @@ function table(a, b) {
     lines.push(`| ${label} | ${x} | ${y} | ${Number.isFinite(d) ? `${d >= 0 ? '+' : ''}${d.toFixed(1)}%` : '0から変化'} | ${missed ? '**14秒で全体が見えなかった**' : better ? '良' : worse ? '悪' : ''} |`);
   }
   if (a.file && b.file) lines.push(`| 可逆 | ${a.file.lossless ? '✓' : '✗'} | ${b.file.lossless ? '✓' : '✗'} | | ${b.file.lossless ? '' : '**捨てる**'} |`, `| 出力のバイト列 | | ${a.file.sha256 === b.file.sha256 ? '前と同じ' : '変わった'} | | |`);
-  const ok = b.file?.lossless !== false && verdict.better.length && !verdict.bad.length && !verdict.worse.length;
-  lines.push('', `判定（docs/metrics.md）：${b.file?.lossless === false ? '可逆でない。捨てる' : ok ? `採用できる（${verdict.better.join('、')}が良くなった）` : verdict.bad.length || verdict.worse.length ? `採用できない（${[...verdict.bad, ...verdict.worse].join('、')}が悪くなった）` : '主な指標が3%以上良くなっていない'}${runs < 3 ? '。1回だけの計測なので、採用は3回で決める' : ''}`,
+  // "adoptable" needs the whole decision of docs/metrics.md: the file, 5 Mbps and a lossless check on both sides. A part may still show worse
+  const whole = a.file && b.file && a.net5 && b.net5 && b.file.lossless === true;
+  const ok = whole && verdict.better.length && !verdict.bad.length && !verdict.worse.length;
+  lines.push('', `判定（docs/metrics.md）：${b.file?.lossless === false ? '可逆でない。捨てる' : verdict.bad.length || verdict.worse.length ? `採用できない（${[...verdict.bad, ...verdict.worse].join('、')}が悪くなった）` : !whole ? '一部だけの計測。採用は、変換（可逆を含む）と5 Mbpsの両方を測って決める' : ok ? `採用できる（${verdict.better.join('、')}が良くなった）` : '主な指標が3%以上良くなっていない'}${runs < 3 ? '。1回だけの計測なので、採用は3回で決める' : ''}`,
     `条件：${runs}回の中央値、${new Date().toISOString().slice(0, 10)}、このPC。前後とも同じPCで測った値だけを比べる。差が小さすぎるもの（1フレーム、数リクエストなど）は変化に数えない`);
   return lines.join('\n');
 }

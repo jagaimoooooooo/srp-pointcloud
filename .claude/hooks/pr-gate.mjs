@@ -22,9 +22,10 @@ if (/create_pull_request$/.test(tool)) { if (!inp.draft) body = inp.body || ''; 
 else if (typeof inp.command === 'string') {
   const seg = gate(inp.command);
   if (seg != null) {
-    // the body file of this gh pr create only. A path that needs the shell to expand it ($env:TEMP, ~, %X%) cannot be read here: let it pass, the CI check still reads the PR
+    // the body file of this gh pr create only. A path the shell has to expand ($env:TEMP, ~, %X%), or a file the same command writes first (so not there yet),
+    // cannot be read here: let it pass, the CI check (review.yml) still reads the PR
     const file = /(?:--body-file|-F)[\s=]+("([^"]+)"|'([^']+)'|(\S+))/.exec(seg), p = file && (file[2] || file[3] || file[4]), at = p && path.resolve(ev.cwd || process.cwd(), p);
-    body = !file ? seg : p === '-' || /[$~%]/.test(p) ? null : fs.existsSync(at) ? fs.readFileSync(at, 'utf8') : '';
+    body = !file ? seg : p === '-' || /[$~%]/.test(p) || !fs.existsSync(at) ? null : fs.readFileSync(at, 'utf8');
   }
 }
 if (body !== null) {
