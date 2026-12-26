@@ -42,6 +42,8 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         check(f'format {pf} verify', ok, note)
         if pf % 2:
             check(f'format {pf} has split index pages', ' 0 index pages' not in note)
+        r = subprocess.run(['node', os.path.join(os.path.dirname(SRC), '..', 'test', 'point.mjs'), p('a.srp')], capture_output=True, text=True)
+        check(f'format {pf} single points', r.returncode == 0, (r.stdout + r.stderr[-300:]).strip())
         run('restore', p('a.srp'), p('b.las'))
         a, b = load(p('a.las')), load(p('b.las'))
         check(f'format {pf} restore', same(rec, body(b)))

@@ -26,7 +26,7 @@ const hit = await srp.pick(viewer.camera.getPickRay(position)); // hit.xyz、hit
 | `layers` | 表示するレイヤーの名前の配列。省くと全部 |
 
 - `tileset(指定)`：`Cesium3DTileset` を作る。指定はCesiumのものと同じ。`maximumScreenSpaceError` は、点の間隔が画面で何画素になるまで読むか
-- `pick(ray)`：視線に最も手前で当たる点の、元の座標、地球上の位置、レイヤー、全属性。無ければ `null`。それまでに読んだ塊から探す
+- `pick(ray)`：視線に最も手前で当たる点の、元の座標、地球上の位置、レイヤー、全属性。無ければ `null`。それまでに読んだ塊から探す。`pick(ray, { onPoint })` とすると、属性を待たずに、座標が決まった時点で `onPoint` を呼ぶ
 - `destroy()`：Workerと通信を止める。`scene.primitives.remove(tileset)` の後に呼ぶ
 
 ## 仕組み

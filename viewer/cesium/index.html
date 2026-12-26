@@ -41,7 +41,7 @@ async function show(first) { // 分類は別のタイルになるので、色を
 $('color').onchange = () => show(false); $('sse').onchange = () => { if (tileset) tileset.maximumScreenSpaceError = +$('sse').value; };
 setInterval(() => { if (tileset) $('net').textContent = `${Math.round(tileset.statistics.numberOfPointsSelected / 1e4).toLocaleString('ja-JP')}万点を表示、通信 ${(srp.io.bytes / 1e6).toFixed(1)} MB${tileset.tilesLoaded ? '' : '、読み込み中'}`; }, 400);
 let asked = 0; viewer.screenSpaceEventHandler.setInputAction(async ({ position }) => { if (!srp) return; const n = ++asked, say = t => { if (n === asked) $('info').textContent = t; }; say('読んでいます');
-  try { const hit = await srp.pick(viewer.camera.getPickRay(position)); if (!hit) return say('ここには点がありません'); const a = hit.attributes, [x, y, z] = hit.xyz.map(v => v.toFixed(2)); say(`東 ${x}  北 ${y}  標高 ${z} m\n${CLASS[a.class] || '分類 ' + a.class}、強度 ${a.intensity}、リターン ${a.returnNumber}/${a.numberOfReturns}\nコース ${a.source}、GPS時刻 ${a.gps?.toFixed(4) ?? 'なし'}`); } catch (x) { say(`属性を読めませんでした（${x.message}）`); } }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+  try { const place = q => { const [x, y, z] = q.xyz.map(v => v.toFixed(2)); return `東 ${x}  北 ${y}  標高 ${z} m\n`; }, hit = await srp.pick(viewer.camera.getPickRay(position), { onPoint: q => say(place(q) + '属性を読んでいます') }); if (!hit) return say('ここには点がありません'); const a = hit.attributes; say(`${place(hit)}${CLASS[a.class] || '分類 ' + a.class}、強度 ${a.intensity}、リターン ${a.returnNumber}/${a.numberOfReturns}\nコース ${a.source}、GPS時刻 ${a.gps?.toFixed(4) ?? 'なし'}`); } catch (x) { say(`属性を読めませんでした（${x.message}）`); } }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
 viewer.screenSpaceEventHandler.removeInputAction(Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
 show(true);
 </script></body></html>
