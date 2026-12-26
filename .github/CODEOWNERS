@@ -1,0 +1,21 @@
+# ここに載った場所を変えるPRは、もう1人の承認が要る（REVIEW.md の「承認が要る」）。載っていない場所は、自動チェックが通れば出した本人がマージしてよい
+# 出した本人は自分のPRを承認できないので、2人を並べておけば、必ず相手の承認になる。相手のAIのレビューで承認してよい場合は REVIEW.md
+/format/                      @jagaimoooooooo @u-kitazawa
+/lib/core/                    @jagaimoooooooo @u-kitazawa
+/lib/rust/                    @jagaimoooooooo @u-kitazawa
+/lib/rust/README.md
+/package.json                 @jagaimoooooooo @u-kitazawa
+/package-lock.json            @jagaimoooooooo @u-kitazawa
+/.github/                     @jagaimoooooooo @u-kitazawa
+/.claude/                     @jagaimoooooooo @u-kitazawa
+/scripts/demo-data.sha256     @jagaimoooooooo @u-kitazawa
+/CONTRIBUTING.md              @jagaimoooooooo @u-kitazawa
+/REVIEW.md                    @jagaimoooooooo @u-kitazawa
+# 判定を出す道具。PRが自分の判定を甘くできないように。試験（test/）も入れる。承認は相手のAIのレビューでよい
+/scripts/review-check.mjs     @jagaimoooooooo @u-kitazawa
+/scripts/py.mjs               @jagaimoooooooo @u-kitazawa
+/test/                        @jagaimoooooooo @u-kitazawa
+/bench/*.mjs                  @jagaimoooooooo @u-kitazawa
+/bench/*.py                   @jagaimoooooooo @u-kitazawa
+/docs/metrics.md              @jagaimoooooooo @u-kitazawa
+/lib/node/verify.mjs          @jagaimoooooooo @u-kitazawa

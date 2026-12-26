@@ -1,0 +1,107 @@
+// npm run metrics: every number of docs/metrics.md in one go, compared with a baseline. See bench/README.md
+//   npm run metrics                  this checkout, against the commit where it branched from main (git merge-base origin/main HEAD), on this PC (the before side is measured once per commit, then kept)
+//   npm run metrics -- --quick       1 run instead of 3 (a first look; adopt only on 3)
+//   npm run metrics -- --base=ref    compare against another commit or branch
+//   npm run metrics -- --only=file   or --only=viewer;  --line=net5,cpu4 for some of the lines
+//   npm run metrics -- --build       rebuild the demo data of this checkout from the LAZ first (after a change to the format)
+//   npm run metrics -- --laz=file    the Shizuoka tile, if not at ../srp-data/shizuoka/08ND8704_org.laz
+import { spawnSync } from 'node:child_process'; import { createHash } from 'node:crypto'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), win = process.platform === 'win32';
+const opt = Object.fromEntries(process.argv.slice(2).filter(a => a.startsWith('--')).map(a => { const [k, ...v] = a.slice(2).split('='); return [k, v.length ? v.join('=') : true]; }));
+const runs = opt.quick ? 1 : 3, only = opt.only || 'all', local = path.join(root, 'bench', '.local'), py = path.join(root, '.venv', win ? 'Scripts/python.exe' : 'bin/python');
+const LAZ = path.resolve(opt.laz || path.join(root, '..', 'srp-data', 'shizuoka', '08ND8704_org.laz'));
+const gh = [process.env.GH, win && path.join(process.env.LOCALAPPDATA || '', 'Programs', 'gh-cli', 'bin', 'gh.exe')].find(x => x && fs.existsSync(x)) || 'gh';
+fs.mkdirSync(path.join(local, 'commits'), { recursive: true });
+// the conditions of the viewer runs: [key, Mbps,round trip ms, CPU slowdown, name]. 5 Mbps decides; the others may only not undo it (docs/metrics.md).
+// cpu4 slows the main thread only, not the decoding Workers: it does not yet reproduce the slow phone of #19 (see docs/metrics.md)
+const LINES = [['net5', '5,100', '1', '5 Mbps'], ['net100', '100,20', '1', '100 Mbps'], ['cpu4', '100,20', '4', '画面の処理1/4']].filter(l => !opt.line || opt.line.split(',').includes(l[0]));
+const log = s => process.stderr.write(s + '\n');
+// a command that could not start, was killed or failed stops everything: a missing result must never read as a good one
+const sh = (cmd, args, o = {}) => { const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 1 << 26, ...o }); if (r.error || r.signal || r.status !== 0) { process.stderr.write((r.stdout || '') + (r.stderr || '') + (r.error ? `${r.error}\n` : '')); throw new Error(`${path.basename(cmd)} ${args.slice(0, 2).join(' ')} failed${r.signal ? ` (${r.signal})` : ''}`); } return (r.stdout || '').trim(); };
+const git = (...a) => sh('git', a, { cwd: root });
+if (!fs.existsSync(py)) { log('先に npm run setup（.venv と Playwright を入れる）'); process.exit(1); }
+
+// one checkout: file metrics (bench/file.mjs) and the viewer (bench/viewer.py), medians over the runs
+function measure(dir, label) {
+  const out = { label, commit: sh('git', ['rev-parse', 'HEAD'], { cwd: dir }).slice(0, 12), dirty: dir === root && !!git('status', '--porcelain', '--untracked-files=no'), date: new Date().toISOString(), runs };
+  if (only !== 'viewer') { log(`[${label}] 変換 ×${runs}`); out.file = JSON.parse(sh(process.execPath, [path.join(root, 'bench', 'file.mjs'), `--root=${dir}`, `--runs=${runs}`, `--laz=${LAZ}`], { cwd: root }).split('\n').pop()); }
+  if (only !== 'file') {
+    if (!(dir === root && opt.build)) data(dir); // --build made this checkout's data from the LAZ: keep it
+    for (const [key, net, cpu] of LINES) {
+      const all = [];
+      for (let i = 0; i < runs; i++) {
+        log(`[${label}] 表示 ${key} ${i + 1}/${runs}`); const r = JSON.parse(sh(py, [path.join(root, 'bench', 'viewer.py'), '--net', net, '--cpu', cpu, '--site', path.join(dir, 'viewer')], { cwd: root }).split('\n').pop());
+        if (r.errors?.length) throw new Error(`[${label}] ページでエラーが出た。この計測は使えない：${r.errors.slice(0, 3).join(' / ')}`); all.push(r);
+      }
+      out[key] = {}; for (const f of Object.keys(all[0].results)) { out[key][f] = {}; for (const k of new Set(all.flatMap(r => Object.keys(r.results[f])))) { const v = all.map(r => r.results[f][k] ?? 0).sort((a, b) => a - b); out[key][f][k] = v[v.length >> 1]; } }
+    }
+  }
+  return out;
+}
+// the demo data of a checkout, from the Releases tag its pages.yml names (once)
+function data(dir) {
+  // the files must be the ones this checkout's scripts/demo-data.sha256 names: an old tag left in viewer/ would make the two sides incomparable
+  const want = fs.readFileSync(path.join(dir, 'scripts', 'demo-data.sha256'), 'utf8').split('\n').map(l => l.trim().split(/\s+/)).filter(([h, n]) => h && /\.bin$/.test(n || ''));
+  const good = () => want.every(([h, n]) => { const p = path.join(dir, 'viewer', n); return fs.existsSync(p) && createHash('sha256').update(fs.readFileSync(p)).digest('hex') === h; });
+  if (good()) return;
+  // in this checkout a file that differs may be one npm run build:demo just made: never overwrite it, only fetch what is missing
+  const mine = dir === root, differ = want.filter(([, n]) => fs.existsSync(path.join(dir, 'viewer', n))).filter(([h, n]) => createHash('sha256').update(fs.readFileSync(path.join(dir, 'viewer', n))).digest('hex') !== h).map(([, n]) => n);
+  if (mine && differ.length) throw new Error(`viewer/ の ${differ.join('、')} が scripts/demo-data.sha256 と合わない。作り直したデータなら --build を付けて測る（または sha256 を直す）。Releases のデータで測るなら、そのファイルを消してからもう一度`);
+  const tag = /DATA_TAG:\s*(\S+)/.exec(fs.readFileSync(path.join(dir, '.github', 'workflows', 'pages.yml'), 'utf8'))?.[1];
+  if (!tag) throw new Error(`${dir}: pages.yml に DATA_TAG がない`);
+  log(`デモデータ ${tag} を取ってくる（${path.relative(root, dir) || '.'}）`); sh(gh, ['release', 'download', tag, '--dir', path.join(dir, 'viewer'), '--pattern', '*.bin', mine ? '--skip-existing' : '--clobber'], { cwd: root });
+  if (!good()) throw new Error(`${dir}: Releases の ${tag} が scripts/demo-data.sha256 と合わない。DATA_TAG か sha256 が古い`);
+}
+// "before": a clean worktree of that commit, with its own demo data from Releases. Kept per commit: main is measured once on this PC
+// The key holds everything that shapes the numbers: the commit, what is measured, the LAZ, the lines and the measuring tools themselves.
+// The worktrees live beside the repository, not in it (searches would find them twice), and only the newest two are kept
+const TOOLS = createHash('sha256').update(['bench/file.mjs', 'bench/viewer.py', 'test/browser.py'].map(f => fs.readFileSync(path.join(root, f))).join('') + JSON.stringify([LINES, LAZ, only, runs, process.version])).digest('hex').slice(0, 10);
+const BASES = path.join(root, '..', `${path.basename(root)}-bench-base`);
+function before(ref) {
+  const sha = git('rev-parse', ref), file = path.join(local, 'commits', `${sha.slice(0, 12)}-${TOOLS}.json`);
+  if (fs.existsSync(file)) { log(`[before] ${sha.slice(0, 7)} の結果を使う（${path.relative(root, file)}）`); return JSON.parse(fs.readFileSync(file, 'utf8')); }
+  const dir = path.join(BASES, sha.slice(0, 12));
+  if (!fs.existsSync(dir)) { git('worktree', 'prune'); git('worktree', 'add', '--detach', dir, sha); }
+  // outside the repository Node cannot find the packages by walking up: lend it this checkout's node_modules
+  if (!fs.existsSync(path.join(dir, 'node_modules'))) fs.symlinkSync(path.join(root, 'node_modules'), path.join(dir, 'node_modules'), 'junction');
+  const old = fs.readdirSync(BASES).map(n => path.join(BASES, n)).filter(p => p !== dir).sort((p, q) => fs.statSync(q).mtimeMs - fs.statSync(p).mtimeMs).slice(1);
+  for (const p of old) { log(`[before] 古い作業コピーを消す：${p}`); git('worktree', 'remove', '--force', p); }
+  const r = measure(dir, `before ${sha.slice(0, 7)}`); fs.writeFileSync(file, JSON.stringify(r, null, 1)); return r;
+}
+
+// the rows of docs/metrics.md: [group, key, name, main?, larger is better?]. NOISE: a change smaller than this is not a change (one frame, one request ...)
+const ROWS = [['file', 'bpp', 'ファイルの大きさ B/点', 1], ['file', 'sec', '変換 秒', 0], ['file', 'mem', '変換の最大メモリ MB', 0],
+  ...LINES.map(l => l[0]).flatMap(g => [[g, 'first', '最初の点が出るまで 秒', 1], [g, 'first_base', '初めて全体が見えるまで 秒', 1], [g, 'first_mb', 'そこまでの通信 MB', 0], [g, 'first_req', 'そこまでのリクエスト', 0],
+    [g, 'base', '動いた後、全体が見えるまで 秒', 1], [g, 'full', '動いた後、細部まで 秒', 1], [g, 'full_max', '一番遅い移動の細部まで 秒', 0], [g, 'cover', '飛んでいる間にそろっている割合', 0, 1], [g, 'fine', '精密座標の割合', 1, 1],
+    [g, 'mb', '通信 MB', 1], [g, 'req', 'リクエスト', 0], [g, 'ms', '展開 秒', 0], [g, 'mem', 'メモリ MB', 0], [g, 'fps', '描画 fps', 0, 1], [g, 'p95', '遅いフレーム（95%点）ms', 0], [g, 'jank', '50 msを超えたフレームの割合', 0], [g, 'block', '画面が固まった時間 秒', 0]])];
+const NOISE = { bpp: .005, sec: 1, first: .05, first_base: .05, first_mb: .05, first_req: 3, base: .03, full: .05, full_max: .1, cover: .02, fine: .01, mb: .05, req: 5, ms: .03, mem: .3, fps: 2, p95: 5, jank: .02, block: .05 };
+const GROUP = Object.fromEntries([['file', '変換'], ...LINES.map(l => [l[0], l[3]])]);
+function table(a, b) {
+  const lines = [`| 指標 | 前 ${a.commit.slice(0, 7)} | 後 ${b.commit.slice(0, 7)}${b.dirty ? '+未コミット' : ''} | 差 | |`, '| --- | --- | --- | --- | --- |'], verdict = { better: [], worse: [], bad: [] };
+  for (const [g, k, name, main, up] of ROWS) {
+    const get = r => g === 'file' ? r.file?.[k] : r[g]?.srp?.[k], x = get(a), y = get(b), label = `${GROUP[g]}：${name}${main ? '（主）' : ''}`;
+    if (y == null && x == null) continue;
+    if (y == null) { if (main) verdict.bad.push(label); else verdict.worse.push(label); lines.push(`| ${label} | ${x} | — | | **後で測れなくなった** |`); continue; }
+    if (x == null) { lines.push(`| ${label} | — | ${y} | | 前の版に無い |`); continue; }
+    // the decision follows docs/metrics.md: the file and 5 Mbps by the 3% / 10% rule. The other lines only must not get worse by 10% (main metrics)
+    const strict = g === 'file' || g === 'net5', delta = y - x, d = x ? delta / x * 100 : delta ? Infinity * Math.sign(delta) : 0, good = up ? d : -d, real = Math.abs(delta) >= (k === 'mem' && g === 'file' ? 20 : NOISE[k] ?? 0);
+    const missed = k.startsWith('first') && b[g]?.srp?.first_missed && !a[g]?.srp?.first_missed;
+    const better = real && strict && main && good >= 3, worse = missed || real && (strict ? -good >= (main ? 3 : 10) : main && -good >= 10);
+    if (better) verdict.better.push(label); if (worse) (main ? verdict.bad : verdict.worse).push(label);
+    lines.push(`| ${label} | ${x} | ${y} | ${Number.isFinite(d) ? `${d >= 0 ? '+' : ''}${d.toFixed(1)}%` : '0から変化'} | ${missed ? '**14秒で全体が見えなかった**' : better ? '良' : worse ? '悪' : ''} |`);
+  }
+  if (a.file && b.file) lines.push(`| 可逆 | ${a.file.lossless ? '✓' : '✗'} | ${b.file.lossless ? '✓' : '✗'} | | ${b.file.lossless ? '' : '**捨てる**'} |`, `| 出力のバイト列 | | ${a.file.sha256 === b.file.sha256 ? '前と同じ' : '変わった'} | | |`);
+  // "adoptable" needs the whole decision of docs/metrics.md: the file, 5 Mbps and a lossless check on both sides. A part may still show worse
+  const whole = !opt.line && only === 'all' && a.file && b.file && ['net5', 'net100', 'cpu4'].every(k => a[k] && b[k]) && b.file.lossless === true;
+  const ok = whole && verdict.better.length && !verdict.bad.length && !verdict.worse.length;
+  lines.push('', `判定（docs/metrics.md）：${b.file?.lossless === false ? '可逆でない。捨てる' : verdict.bad.length || verdict.worse.length ? `採用できない（${[...verdict.bad, ...verdict.worse].join('、')}が悪くなった）` : !whole ? '一部だけの計測。採用は、変換（可逆を含む）と5 Mbpsの両方を測って決める' : ok ? `採用できる（${verdict.better.join('、')}が良くなった）` : '主な指標が3%以上良くなっていない'}${runs < 3 ? '。1回だけの計測なので、採用は3回で決める' : ''}`,
+    `条件：${runs}回の中央値、${new Date().toISOString().slice(0, 10)}、このPC。前後とも同じPCで測った値だけを比べる。差が小さすぎるもの（1フレーム、数リクエストなど）は変化に数えない`);
+  return lines.join('\n');
+}
+
+if (opt.build) { log('[after] デモデータを LAZ から作り直す'); sh('npm', ['run', 'build:site'], { cwd: root, shell: true, stdio: 'inherit' }); sh('npm', ['run', 'build:demo', '--', '--source', `"${LAZ}"`], { cwd: root, shell: true, stdio: 'inherit' }); }
+// before: by default where this branch left main, so that what others merged since is not counted as this change
+const a = before(opt.base || git('merge-base', 'origin/main', 'HEAD')), b = measure(root, 'after'), md = table(a, b), stamp = `${b.date.slice(0, 19).replaceAll(':', '')}-${b.commit.slice(0, 7)}`;
+fs.writeFileSync(path.join(local, `${stamp}.json`), JSON.stringify({ before: a, after: b }, null, 1)); fs.writeFileSync(path.join(local, 'last.md'), md + '\n');
+for (const n of fs.readdirSync(local).filter(n => /^\d{4}-.*\.json$/.test(n)).sort().slice(0, -20)) fs.rmSync(path.join(local, n)); // the newest 20 runs are enough
+console.log(md); log(`\nPR本文に貼る表：bench/.local/last.md`);

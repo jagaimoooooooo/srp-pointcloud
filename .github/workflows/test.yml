@@ -1,0 +1,31 @@
+# PRごとに必須条件の試験を回す（docs/metrics.md の 1.）。「すぐマージしてよい」PRも、これが通っていなければマージしない（REVIEW.md）
+name: test
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.24.0 # pages.yml と同じ版（圧縮に使う zlib の版で中身が変わる）
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 依存
+        run: |
+          npm ci --no-audit --no-fund
+          python -m pip install -q -r requirements-dev.txt
+      - name: 比較デモの点群（Releases）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(grep -oP 'DATA_TAG:\s*\K\S+' .github/workflows/pages.yml)
+          gh release download "$tag" --dir viewer --pattern '*.bin'
+      - name: npm test（往復、読み取りコード、デモデータの一致）
+        run: npm test
+      - name: npm run test:viewer（3形式の表示、幅1280と390）
+        run: npm run test:viewer

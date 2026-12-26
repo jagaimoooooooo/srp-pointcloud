@@ -33,6 +33,7 @@
     "test:viewer": "node scripts/py.mjs test/viewer.py",
     "test:cesium": "node scripts/py.mjs test/cesium.py",
     "bench": "node scripts/py.mjs bench/viewer.py",
+    "metrics": "node bench/run.mjs",
     "bench:decode": "node bench/decode.mjs"
   },
   "dependencies": {

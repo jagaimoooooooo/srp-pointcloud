@@ -1,0 +1,37 @@
+// PreToolUse hook (.claude/settings.json): stops `gh pr create` and the GitHub MCP create_pull_request when the PR body has no review record (REVIEW.md).
+// Drafts and --help pass. Reads the hook's JSON from stdin; on a missing record it answers "deny" with the reason, so Claude reviews first.
+import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath, pathToFileURL } from 'node:url';
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const { check } = await import(pathToFileURL(path.join(root, 'scripts', 'review-check.mjs')).href);
+let raw = ''; for await (const c of process.stdin) raw += c;
+const ev = JSON.parse(raw || '{}'), tool = ev.tool_name || '', inp = ev.tool_input || {};
+// a `gh pr create` that is run, not one that is only mentioned. Line continuations (\ and `) are joined first. Here-strings, heredocs and the inside of quotes are
+// blanked with the same length, so a position found in the blanked text is the same position in the command. The command has to start a statement
+// (`gh`, `gh.exe`, a path to it, quoted or not, or a variable such as $gh or $env:GH). Draft and help are told by the flags outside the quoted text.
+// Returns the part of the command that is this gh pr create (up to the next ; && || | or line), or null
+function gate(raw) {
+  const cmd = raw.replace(/[\\`]\r?\n/g, '  '), blank = m => m.replace(/[^\n]/g, ' ');
+  const bare = cmd.replace(/@'[\s\S]*?\n'@|@"[\s\S]*?\n"@/g, blank).replace(/<<-?\s*['"]?(\w+)['"]?[^\n]*\n[\s\S]*?\n\s*\1\b/g, blank)
+    .replace(/"(?:[^"\\`]|\\.|`.)*"|'[^']*'/g, m => /(?:^["']|[\\/])gh(?:\.exe)?["']$/.test(m) ? m.replace(/["']/g, ' ') : m[0] + ' '.repeat(m.length - 2) + m.at(-1));
+  const at = /(?:^|[;\n|&(]|\b(?:then|do|else)\b)\s*(?:\w+=\S*\s+)*(?:&\s*)?(?:\S*[\\/])?(?:gh(?:\.exe)?|\$(?:env:)?\{?\w*gh\w*\}?)\s+pr\s+create\b([^;\n|&)]*)/i.exec(bare);
+  if (!at || /(?:^|\s)(?:--draft(?!=false)|-d|--help|-h)(?=\s|=|$)/.test(at[1])) return null;
+  const from = at.index + at[0].length - at[1].length; return { seg: cmd.slice(from, from + at[1].length), bare: at[1], before: cmd.slice(0, from) };
+}
+let body = null;
+if (/create_pull_request$/.test(tool)) { if (!inp.draft) body = inp.body || ''; }
+else if (typeof inp.command === 'string') {
+  const g = gate(inp.command);
+  if (g) {
+    // the body file of this gh pr create only: the flag is found outside the quoted text (a title may say "-F"), its value is read from the command itself.
+    // A path the shell has to expand ($env:TEMP, ~, %X%), or a file that an earlier part of the same command writes (so not there yet), cannot be read here:
+    // let it pass, the CI check (review.yml) still reads the PR. Any other missing file is no record
+    const f = /(?:^|\s)(?:--body-file|-F)[\s=]+/.exec(g.bare), v = f && /^("([^"]+)"|'([^']+)'|(\S+))/.exec(g.seg.slice(f.index + f[0].length)), p = v && (v[2] || v[3] || v[4]), at = p && path.resolve(ev.cwd || process.cwd(), p);
+    body = !f ? g.seg : !p ? '' : p === '-' || /[$~%]/.test(p) || (!fs.existsSync(at) && g.before.includes(p)) ? null : fs.existsSync(at) ? fs.readFileSync(at, 'utf8') : '';
+  }
+}
+if (body !== null) {
+  const r = check(body);
+  if (!r.ok) {
+    console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `PRを出す前にレビューする（REVIEW.md）。/code-review xhigh を通し、PR本文に「## レビュー」を書く：${r.errors.join('／')}` } }));
+  }
+}

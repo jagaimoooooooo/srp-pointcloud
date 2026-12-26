@@ -76,7 +76,13 @@
 - ビューワーは今の小さな `codec.wasm` のまま。Cloudflare Workersでは、1ファイル丸ごとの変換はしない（メモリの上限が128 MB）
 - 移るまで：Node版は残す。その間に形式を変えるときは、両方を直す
 - wasmの複数コア：コアごとに別のwasmを動かし、ファイルだけを共有する方式にした。4コアで、直接実行の約1.3倍の時間
-- 残り：ブラウザの変換画面、SafariとFirefoxでの確認、WindowsとMacでの確認と配布、`--dump`（デモデータ作り）、塊の表がないLAZ、追記（今は `convert.mjs` を呼ぶ）、検査と復元をどうするか
+- 残り：ブラウザの変換画面、SafariとFirefoxでの確認、既定の `npm run convert` と `append` の切り替え、Node版の変換（`convert.mjs`、`stages.mjs`、`crew.mjs`、`node-coder.mjs`、`laz.mjs`、`append.mjs`）の削除
+- 配布：Windows、macOS、Linux用のバイナリを `.github/workflows/converter.yml` で作り、Releasesに載せる。ツール自体のライセンスは未定（7.）
+- 検査と復元をどうするか
+  - (a) Node.jsのまま残す：ビューワーと同じ `format.mjs` で読むので、変換とは別の実装で確かめられる。使う人にはNode.jsが要る。1コアで遅く（763万点の検査が18秒）、2 GiBを超えるファイルは開けない
+  - (b) Rustへ移す：1つのバイナリで済み、速くできる見込み。ただし、読み取りの実装が二重になり、変換と検査が同じ思い込みで誤る心配がある
+  - (c) 復元だけRustへ移し、検査はNode.jsのまま残す
+  - 仮の選択：(a)。まず2 GiBの制限を直す。バイナリだけで元に戻したいという声が出たら (c)
 
 ## 頼まれた方針から変えた点
 

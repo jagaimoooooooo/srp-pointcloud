@@ -13,9 +13,11 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 const USAGE: &str = "usage: srp-convert a.laz[,b.laz] [name=c.laz ...] out.srp
+       srp-convert append city.srp survey.laz [more] [options]    adds a later survey; what is in the file stays as it is
   files joined by \",\" form one survey; every further argument is a separate layer, e.g. 2019=old.laz 2024=new.laz
   --page=N  nodes per index page (default 4096)
   --no-overlap    keep overlapping strips in one tree    --box=minx,miny,maxx,maxy
+  --dump=dir  also write the records node by node: rec.bin and nodes.json
   --threads=N  CPU cores to use (default: all, at most 8). Fewer cores also need less memory";
 /// points in a tile, roughly
 const TILE: f64 = 60000.0;
@@ -27,8 +29,15 @@ struct Options {
     overlap: bool,
     clip: Option<[f64; 4]>,
     cores: usize,
+    dump: Option<PathBuf>,
+    append: bool,
 }
-fn options(args: Vec<String>) -> Res<Option<Options>> {
+fn options(mut args: Vec<String>) -> Res<Option<Options>> {
+    let append = args.first().is_some_and(|a| a == "append");
+    if append {
+        args.remove(0);
+    }
+    let mut dump = None;
     let (mut list, mut page, mut overlap, mut clip) = (vec![], 4096, true, None);
     let mut cores = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
     for a in args {
@@ -42,6 +51,7 @@ fn options(args: Vec<String>) -> Res<Option<Options>> {
             "page" => page = v.parse().ok().filter(|&v| v > 0).ok_or_else(bad)?,
             "threads" => cores = v.parse().ok().filter(|&v| v > 0).ok_or_else(bad)?,
             "no-overlap" => overlap = false,
+            "dump" if !v.is_empty() => dump = Some(PathBuf::from(v)),
             "box" => {
                 let b: Vec<f64> = v.split(',').map(str::parse).collect::<Result<_, _>>().map_err(|_| bad())?;
                 clip = Some(b.try_into().map_err(|_| bad())?);
@@ -52,7 +62,10 @@ fn options(args: Vec<String>) -> Res<Option<Options>> {
     if list.len() < 2 {
         return Ok(None);
     }
-    let out = PathBuf::from(list.pop().unwrap());
+    if cfg!(target_family = "wasm") && (append || dump.is_some()) {
+        return Err("append and --dump need the program, the WebAssembly module cannot do them".into());
+    }
+    let out = PathBuf::from(if append { list.remove(0) } else { list.pop().unwrap() });
     let many = list.len() > 1;
     let surveys = list.iter().enumerate().map(|(i, a)| {
         let (name, files) = match a.split_once('=') {
@@ -61,7 +74,7 @@ fn options(args: Vec<String>) -> Res<Option<Options>> {
         };
         (name, files.split(',').map(String::from).collect())
     }).collect();
-    Ok(Some(Options { surveys, out, page, overlap, clip, cores }))
+    Ok(Some(Options { surveys, out, page, overlap, clip, cores, dump, append }))
 }
 
 /// args: as on the command line, without the name of the program
@@ -88,6 +101,9 @@ async fn convert(o: Options) -> Res<()> {
     // as WebAssembly, every core is an instance of its own and runs all of this with one thread
     let threads = if cfg!(target_family = "wasm") { 1 } else { o.cores };
     codec::init();
+    if o.append {
+        layout::last_part(&o.out)?; // is there something to add to?
+    }
 
     // ---------- 1. where the points are in every input
     let files: usize = o.surveys.iter().map(|s| s.1.len()).sum();
@@ -129,6 +145,18 @@ async fn convert(o: Options) -> Res<()> {
     }
     let runs = temp.file("runs")?;
 
+    // LAZ files without a table of chunks are unpacked first, each on one core
+    let plain = temp.file("plain")?;
+    let mut rolled = vec![];
+    let mut base = 0;
+    for (i, q) in inputs.iter().enumerate().filter(|q| q.1.rolled) {
+        log(format!("{}: no usable table of LAZ chunks, unpacking it from front to back", q.path));
+        rolled.push((i, base));
+        base += q.count as u64 * rl as u64;
+    }
+    each(&mut vec![(); threads], &rolled, |_, &(i, base)| inputs[i].unroll(base, &plain)).await?;
+    rolled.iter().for_each(|&(i, base)| inputs[i].unrolled(base));
+
     // ---------- 2. sort the records by tile: cubes of the octree grid, small enough for one core. Their grid needs the real bounds. The header
     // nearly always has them; if not, or if the points turn out to lie closely in a few places, this step runs again
     let total: usize = inputs.iter().map(|q| q.count).sum();
@@ -155,7 +183,7 @@ async fn convert(o: Options) -> Res<()> {
     let (grid, side, mut bins, mut tiles) = loop {
         deep = deep.min(root - 1);
         let (grid, side) = (1i64 << deep, root - deep);
-        let sort = Sort { inputs: &inputs, rl, min: mn, side, grid, rgb, gps, every, clip };
+        let sort = Sort { inputs: &inputs, plain: &plain, rl, min: mn, side, grid, rgb, gps, every, clip };
         let bins = each(&mut idle, &jobs, |_, j| sort.bin(j, &runs)).await?;
         let mut by: HashMap<u32, Tile> = HashMap::new();
         for b in &bins {
@@ -192,6 +220,7 @@ async fn convert(o: Options) -> Res<()> {
         let t = q.t as i64;
         (q.x, q.y, q.z) = (t % grid, t / grid % grid, t / grid / grid);
     }
+    plain.delete();
     log(format!("read {points} points, LAS point format {pf}, {} tiles", tiles.len()));
 
     // what is in a record: XYZ and colour go to core, the rest becomes columns
@@ -308,6 +337,9 @@ async fn convert(o: Options) -> Res<()> {
     let hist = sum(coders.iter_mut().map(|c| std::mem::take(&mut c.hist)).collect()).await;
     let hist_a = sum(coders.iter_mut().map(|c| std::mem::take(&mut c.hist_a)).collect()).await;
     let (model, attrs) = (Model::new(&hist), Model::new(&hist_a));
+    if let Some(dir) = &o.dump {
+        dump(dir, &sorted, w, &nodes, &inputs[0], (mn, mx, root))?;
+    }
     sorted.delete();
     log("modelled".into());
     let list: Vec<std::sync::Mutex<Option<node::Coded>>> = coded.into_iter().map(|c| std::sync::Mutex::new(Some(c.1))).collect();
@@ -324,9 +356,26 @@ async fn convert(o: Options) -> Res<()> {
         return Ok(());
     }
     let names: Vec<String> = o.surveys.iter().map(|s| s.0.clone()).collect();
-    let line = layout::Survey { inputs: &inputs, names: &names, trees: &trees, nodes: &nodes, coded: &coded, color: &coding.color, fields: &coding.fields, clock: &coding.clock, model: &model, attrs: &attrs, points, min: mn, max: mx, root, step0, page: o.page }.write(&o.out, &codes)?;
+    let line = layout::Survey { inputs: &inputs, names: &names, trees: &trees, nodes: &nodes, coded: &coded, color: &coding.color, fields: &coding.fields, clock: &coding.clock, model: &model, attrs: &attrs, points, min: mn, max: mx, root, step0, page: o.page }.write(&o.out, o.append, &codes)?;
     log(line);
     Ok(())
+}
+
+/// The records in the order of the nodes, as they were in the inputs, for scripts/build_demo.py
+fn dump(dir: &std::path::Path, sorted: &Store, w: usize, nodes: &[tree::Leaf], first: &Input, (min, max, root): ([i64; 3], [i64; 3], u32)) -> Res<()> {
+    use std::io::Write;
+    std::fs::create_dir_all(dir)?;
+    let mut out = std::io::BufWriter::with_capacity(4 << 20, std::fs::File::create(dir.join("rec.bin"))?);
+    for &(at, n) in nodes.iter().flat_map(|q| &q.parts) {
+        for r in sorted.read(at as u64 * w as u64, n * w)?.chunks_exact(w) {
+            out.write_all(&r[..w - 2])?;
+        }
+    }
+    out.flush()?;
+    let list: Vec<String> = nodes.iter().map(|q| format!("[0,{},{},{},{},{},{}]", q.d, q.x, q.y, q.z, q.n, q.mask)).collect();
+    let three = |v: [f64; 3]| v.map(js).join(",");
+    let json = format!(r#"{{"root":[{}],"max":[{}],"R":{root},"scale":[{}],"offset":[{}],"nodes":[{}]}}"#, min.map(|v| v.to_string()).join(","), max.map(|v| v.to_string()).join(","), three(first.scale), three(first.offset), list.join(","));
+    Ok(std::fs::write(dir.join("nodes.json"), json)?)
 }
 
 fn same_file(a: &str, b: &std::path::Path) -> bool {

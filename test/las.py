@@ -48,8 +48,9 @@ def make(path, pf, extra, seed, n=70000, shift=0, tight=False):
     return rec
 
 
-def pack(src, dst, pf, extra, sizes):
-    """LAS -> LAZ. sizes: points per chunk, or None for the usual 50,000"""
+def pack(src, dst, pf, extra, sizes, old=None):
+    """LAS -> LAZ. sizes: points per chunk, or None for the usual 50,000
+    old: 'no table' leaves out the table of chunks, 'one piece' also the chunks, like the first LAZ writers; for that, `sizes` must be one chunk"""
     b = load(src)
     head, rec = bytearray(b[:struct.unpack_from('<I', b, 96)[0]]), body(b)
     vlr = lazrs.LazVlr.new_for_compression(pf, extra, sizes is not None)
@@ -67,6 +68,17 @@ def pack(src, dst, pf, extra, sizes):
             if sizes and at < len(rec):
                 c.finish_current_chunk()
         c.done()
+    if old:
+        start = struct.unpack_from('<I', head, 96)[0]
+        b = bytearray(load(dst))
+        del b[struct.unpack_from('<q', b, start)[0]:]
+        struct.pack_into('<q', b, start, -1)
+        if old == 'one piece':
+            del b[start:start + 8]
+            struct.pack_into('<H', b, start - len(data), 1)
+            struct.pack_into('<I', b, start - len(data) + 12, 50000)  # the writers put this here although it means nothing
+        with open(dst, 'wb') as f:
+            f.write(b)
 
 
 def body(b):

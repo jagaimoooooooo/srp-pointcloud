@@ -13,6 +13,13 @@ npm run restore -- output.srp restored.las               # LASへ戻す
 npm run restore -- city.srp 2026.las 2                   # 3つ目の入力だけを戻す（0から数える）
 ```
 
+変換と追記には、Node.jsが要らないRust版もあります。引数は同じです（[使い方と比較](../lib/rust/README.md)）。
+
+```sh
+srp-convert input.laz output.srp
+srp-convert append city.srp 2026.laz
+```
+
 変換のオプション
 
 | 指定 | 内容 |

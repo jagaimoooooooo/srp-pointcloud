@@ -13,3 +13,6 @@ viewer/tiles-*-[0-9].bin
 .venv/
 viewer/updated.json
 viewer/cesium/vendor/
+
+# npm run metrics の手元の結果（PCごとに違うので入れない）
+bench/.local/
