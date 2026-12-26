@@ -78,6 +78,36 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     # The Rust one has its own cases below (#25, PR #36). One point too few hides in the last chunk of a fixed-size table,
     # which has no counts: only the Rust converter notices it (it checks where reading ends), and only it reads the old writers' files
     rust = [(pf, None, 119999) for pf in (3, 7)] + [(1, 'no table', 119999), (3, 'one piece', 119999), (7, 'no table', 119999)]
+    for pf in (3, 7):  # a fixed-size table with one more, empty chunk at its end is a right file. A count that is far too big stops, without using up the memory
+        rec = make(p('a.las'), pf, 0, 110 + pf, 100000)
+        pack(p('a.las'), p('a.laz'), pf, 0, None)
+        b = load(p('a.laz'))
+        start, = struct.unpack_from('<I', b, 96)
+        table, = struct.unpack_from('<q', b, start)
+        vlr = lazrs.LazVlr.new_for_compression(pf, 0, False)
+        with open(p('a.laz'), 'r+b') as f:
+            f.seek(start)
+            list_ = lazrs.read_chunk_table(f, vlr)
+            f.seek(table)
+            lazrs.write_chunk_table(f, [*list_, (0, 0)], vlr)
+            f.truncate()
+        for q in ('b.las', 'rest.srp'):
+            if os.path.exists(p(q)):
+                os.remove(p(q))
+        c = run('convert', p('a.laz'), p('rest.srp'))
+        run('restore', p('rest.srp'), p('b.las'))
+        check(f'LAZ format {pf}, fixed chunks and an empty one at the end', c.returncode == 0 and same(rec, body(load(p('b.las')))), c.stderr[-300:])
+        for sizes in (None, [30000, 40000, 30000]) if not os.environ.get('SRP_CONVERT') else ():  # the Rust one is not checked for this yet
+            pack(p('a.las'), p('a.laz'), pf, 0, sizes)
+            b = bytearray(load(p('a.laz')))
+            table, = struct.unpack_from('<q', b, start)
+            struct.pack_into('<I', b, table + 4, 0xffffffff)
+            with open(p('few.laz'), 'wb') as f:
+                f.write(b)
+            if os.path.exists(p('few.srp')):
+                os.remove(p('few.srp'))
+            c = run('convert', p('few.laz'), p('few.srp'))
+            check(f'LAZ format {pf}, {"varying" if sizes else "fixed"} chunks, a table that says 4294967295 chunks, is refused', c.returncode != 0 and 'chunk' in c.stderr and not os.path.exists(p('few.srp')), c.stderr[-300:])
     for pf, old, n in rust if os.environ.get('SRP_CONVERT') else [(pf, None, 100000) for pf in (3, 7)]:
         make(p('a.las'), pf, 0, 60 + pf, 120000)
         pack(p('a.las'), p('few.laz'), pf, 0, [120000] if old == 'one piece' else None, old)
