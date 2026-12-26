@@ -262,6 +262,10 @@ fn open(f: &File) -> Res<Vec<Part>> {
     let (mut parts, mut at) = (vec![], 0);
     loop {
         let p = part(f, size, at)?;
+        // a later part always lies behind the one before
+        if p.h.next != 0 && p.h.next < at.saturating_add(p.h.file_len) {
+            return Err("the file is damaged: its parts overlap".into());
+        }
         at = p.h.next;
         parts.push(p);
         if at == 0 {
@@ -701,7 +705,7 @@ fn restore(inp: &str, outp: &str, which: &str) -> Res<()> {
     let src = &s.meta["sources"].list()[w];
     let (k, d) = ([0, 1, 2].map(|a| src["k"].list().get(a).map_or(1.0, J::num)), [0, 1, 2].map(|a| src["d"].list().get(a).map_or(0.0, J::num)));
     let rl = s.info["recordLength"].num() as usize;
-    let head = inflate(&s.block(&f, &format!("header {w}"))?.ok_or("the file has no LAS header of this source")?, 4096, 1 << 24)?;
+    let head = inflate(&s.block(&f, &format!("header {w}"))?.ok_or("the file has no LAS header of this source")?, 4096, u32::MAX as usize)?;
     let short = || -> Box<dyn std::error::Error + Send + Sync> { "the file is damaged: the stored LAS header is too short".into() };
     if head.len() < 227 {
         return Err(short());
