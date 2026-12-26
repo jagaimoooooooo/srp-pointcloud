@@ -35,14 +35,29 @@ async def colours(p, errors):
     await page.evaluate("fly(false);cam.dist=300;cam.pitch=.9;cam.yaw=-.8;cam.x=cam.y=0")
     await page.wait_for_function("eng.srp.want>0&&eng.srp.shown>=eng.srp.want&&!eng.srp.jobs.size&&!eng.srp.near.some(s=>!s.fine)", timeout=40000)
     before = await page.evaluate("eng.srp.bytes")
+    # the first try to read the model of the classes fails: the page says so beside the points, not over them, and tries again
+    with open(os.path.join(PUBLIC, 'demo-srp.bin'), 'rb') as f:
+        model, failed = int.from_bytes(f.read(256)[200:208], 'little'), []
+
+    async def broken(route):
+        if not failed and (route.request.headers.get('range') or '').startswith(f'bytes={model}-'):
+            failed.append(1)
+            return await route.abort()
+        await route.continue_()
+    await page.route('**/demo-srp.bin', broken)
     await page.select_option('#color', 'class')
+    try:
+        await page.wait_for_function("document.getElementById('info').textContent.includes('分類を読めませんでした')", timeout=20000)
+        said = await page.evaluate("document.getElementById('load').hidden")
+    except Exception:
+        said = False
     try:
         await page.wait_for_function("(l=>l.length&&l.every(s=>s.clsN>=s.drawn))([...eng.srp.state.values()].filter(s=>s.stamp===eng.srp.stamp&&s.drawn))", timeout=40000)
     except Exception:
         pass
     # 255 in the buffer of a node: class not known yet
     r = await page.evaluate("""() => { const g = document.getElementById('cv').getContext('webgl2'); let points = 0, unknown = 0; for (const s of eng.srp.state.values()) { if (s.stamp !== eng.srp.stamp || !s.drawn || !s.buf[3]) continue; const o = new Uint8Array(s.clsN); g.bindBuffer(g.COPY_READ_BUFFER, s.buf[3]); g.getBufferSubData(g.COPY_READ_BUFFER, 0, o); points += o.length; unknown += o.filter(c => c === 255).length; } return { points, unknown, shown: eng.srp.shown }; }""")
-    r |= {'legend': await page.inner_text('#legend'), 'bytes': await page.evaluate("eng.srp.bytes") - before}
+    r |= {'failed once': len(failed) == 1 and said, 'legend': await page.inner_text('#legend'), 'bytes': await page.evaluate("eng.srp.bytes") - before}
     now = await page.evaluate("eng.srp.bytes")
     await page.select_option('#color', 'rgb')
     await page.wait_for_timeout(1000)
@@ -95,7 +110,7 @@ async def main():
             print('Shizuoka alone: skipped,', HOME, 'is not in viewer/')
         paint = await colours(p, errors)
         print('colours by class', paint, sep='\n  ')
-        if not (paint['points'] == paint['shown'] > 0 and paint['unknown'] == 0 and paint['legend'] == '2 地表\n6 建物' and paint['bytes'] > 0 and paint['back'] == 0):
+        if not (paint['points'] == paint['shown'] > 0 and paint['unknown'] == 0 and paint['failed once'] and paint['legend'] == '2 地表\n6 建物' and paint['bytes'] > 0 and paint['back'] == 0):
             bad.append('colours by class')
         one, many = await split_index(p, errors)
         print('index in one page', one, 'in many', many, sep='\n  ')
