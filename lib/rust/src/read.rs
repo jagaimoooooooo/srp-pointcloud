@@ -57,7 +57,7 @@ impl J {
 }
 fn json(s: &[u8]) -> Res<J> {
     let mut p = 0;
-    let v = parse(s, &mut p).ok_or("the file is damaged: its JSON cannot be read")?;
+    let v = parse(s, &mut p, 0).ok_or("the file is damaged: its JSON cannot be read")?;
     skip(s, &mut p);
     if p < s.len() {
         return Err("the file is damaged: its JSON cannot be read".into());
@@ -69,8 +69,11 @@ fn skip(s: &[u8], p: &mut usize) {
         *p += 1;
     }
 }
-fn parse(s: &[u8], p: &mut usize) -> Option<J> {
+fn parse(s: &[u8], p: &mut usize, depth: usize) -> Option<J> {
     skip(s, p);
+    if depth > 64 {
+        return None;
+    }
     let word = |p: &mut usize, w: &[u8], v: J| s[*p..].starts_with(w).then(|| { *p += w.len(); v });
     match *s.get(*p)? {
         b'{' | b'[' => {
@@ -83,13 +86,13 @@ fn parse(s: &[u8], p: &mut usize) -> Option<J> {
             } else {
                 loop {
                     if obj {
-                        let J::Str(k) = parse(s, p)? else { return None };
+                        let J::Str(k) = parse(s, p, depth + 1)? else { return None };
                         skip(s, p);
                         (s.get(*p) == Some(&b':')).then_some(())?;
                         *p += 1;
                         keys.push(k);
                     }
-                    vals.push(parse(s, p)?);
+                    vals.push(parse(s, p, depth + 1)?);
                     skip(s, p);
                     match *s.get(*p)? {
                         b',' => *p += 1,
@@ -142,12 +145,13 @@ fn parse(s: &[u8], p: &mut usize) -> Option<J> {
 }
 
 // ---------- the parts of a file
-fn inflate(b: &[u8], size: usize) -> Res<Vec<u8>> {
+/// size: what it should give; most: more is damage
+fn inflate(b: &[u8], size: usize, most: usize) -> Res<Vec<u8>> {
     let (mut d, mut out) = (Decompressor::new(), vec![0u8; size.clamp(64, 1 << 26)]);
     loop {
         match d.deflate_decompress(b, &mut out) {
             Ok(n) => { out.truncate(n); return Ok(out); }
-            Err(DecompressionError::InsufficientSpace) if (out.len() as u64) < 1 << 32 => { let l = 2 * out.len(); out.resize(l, 0); }
+            Err(DecompressionError::InsufficientSpace) if out.len() < most => { let l = (2 * out.len()).min(most); out.resize(l, 0); }
             Err(_) => return Err("the file is damaged: a deflate stream cannot be read".into()),
         }
     }
@@ -234,27 +238,6 @@ struct Nd {
     kids: Vec<usize>,
     page: Option<(u64, usize, usize)>,
 }
-/// place on a Hilbert curve over the whole root square, as hilbert() in format.mjs
-fn hilbert(nd: &Nd) -> u64 {
-    let (mut x, mut y, mut v) = ((2 * nd.x as u64 + 1) << (24 - nd.d.min(24)), (2 * nd.y as u64 + 1) << (24 - nd.d.min(24)), 0u64);
-    let mut s = 1u64 << 24;
-    while s >= 1 {
-        let (rx, ry) = ((x & s > 0) as u64, (y & s > 0) as u64);
-        v += s * s * ((3 * rx) ^ ry);
-        if ry == 0 {
-            if rx == 1 {
-                x = 2 * s - 1 - (x & (2 * s - 1));
-                y = 2 * s - 1 - (y & (2 * s - 1));
-            }
-            std::mem::swap(&mut x, &mut y);
-        }
-        x &= s - 1;
-        y &= s - 1;
-        s /= 2;
-    }
-    v
-}
-
 pub struct Part {
     h: Head,
     info: J,
@@ -270,6 +253,8 @@ pub struct Part {
     crcs: Vec<u32>,
     /// of the whole file
     size: u64,
+    /// points in the nodes read so far
+    counted: u64,
 }
 /// a file is one part, or several parts one after the other when surveys were appended later
 fn open(f: &File) -> Res<Vec<Part>> {
@@ -300,15 +285,15 @@ fn part(f: &File, size: u64, base: u64) -> Res<Part> {
     if crc32fast::hash(&dz) != h.dir_crc {
         return Err("directory is damaged".into());
     }
-    let dir = inflate(&dz, h.dir.2)?;
+    let dir = inflate(&dz, h.dir.2, h.dir.2)?;
     let jl = u32_at(dir.get(..4).ok_or_else(damaged)?, 0) as usize;
     let info = json(dir.get(4..4 + jl).ok_or_else(damaged)?)?;
     let mut o = 4 + jl;
     let model = Tables::new(&u16s(dir.get(o..o + NCTX * 128).ok_or_else(damaged)?)).ok_or_else(damaged)?;
     o += NCTX * 128;
-    let attr = inflate(&read(f, size, h.attr.0, h.attr.1 as u64)?, ACTX * 128)?;
+    let attr = inflate(&read(f, size, h.attr.0, h.attr.1 as u64)?, ACTX * 128, ACTX * 128)?;
     let attrs = Tables::new(&u16s(attr.get(..ACTX * 128).ok_or_else(damaged)?)).ok_or_else(damaged)?;
-    let mut p = Part { h, info, meta: J::Null, blocks: 0, nodes: vec![], order: vec![], pages: 0, model, attrs, crcs: vec![], size };
+    let mut p = Part { h, info, meta: J::Null, blocks: 0, nodes: vec![], order: vec![], pages: 0, model, attrs, crcs: vec![], size, counted: 0 };
     let mut roots = vec![];
     for _ in 0..p.info["trees"].list().len() {
         let len = u32_at(dir.get(o..o + 4).ok_or_else(damaged)?, 0) as usize;
@@ -330,13 +315,16 @@ fn part(f: &File, size: u64, base: u64) -> Res<Part> {
     let jl = u32_at(&read(f, size, m, 4)?, 0) as u64;
     p.meta = json(&read(f, size, m + 4, jl)?)?;
     p.blocks = m + 4 + jl;
+    if p.counted != p.h.points {
+        return Err("the file is damaged: its nodes do not hold the points that its header says".into());
+    }
     p.crcs = p.block(f, "crc32")?.ok_or("the file has no checksums")?.chunks_exact(4).map(|c| u32_at(c, 0)).collect();
     Ok(p)
 }
 impl Part {
     fn load(&mut self, f: &File, q: usize) -> Res<()> {
         if let Some((off, len, raw)) = self.nodes[q].page {
-            let page = inflate(&read(f, self.size, off, len as u64)?, raw)?;
+            let page = inflate(&read(f, self.size, off, len as u64)?, raw, raw)?;
             self.page(Some(q), &page)?;
             self.pages += 1;
         }
@@ -389,7 +377,9 @@ impl Part {
                     nd.seg_len.push(u32_at(b, e + 4));
                 }
                 nd.n = nd.count.iter().map(|&c| c as usize).sum();
-                if nd.n as u64 > self.h.points {
+                // the decoders count points in 32-bit integers
+                self.counted += nd.n as u64;
+                if nd.n > 1 << 27 || self.counted > self.h.points {
                     return Err(damaged());
                 }
                 nd.fine.1 = (3 * nd.lb as usize * nd.n).div_ceil(8);
@@ -417,7 +407,7 @@ impl Part {
         }
         // inside a page every run and every region follows the Hilbert order of its nodes
         let mut sorted = out.clone();
-        sorted.sort_by_cached_key(|&q| hilbert(&self.nodes[q]));
+        sorted.sort_by_cached_key(|&q| { let nd = &self.nodes[q]; crate::layout::curve(nd.x as u64, nd.y as u64, nd.d) });
         for q in sorted {
             let nd = &mut self.nodes[q];
             for (k, len) in nd.step.iter().zip(&nd.seg_len) {
@@ -563,7 +553,7 @@ impl Part {
                 3 => decode_ctx(part, n, w).ok_or_else(damaged)?,
                 _ => {
                     let raw;
-                    let planes = if kind == 1 { raw = inflate(part, n * w)?; &raw[..] } else { part };
+                    let planes = if kind == 1 { raw = inflate(part, n * w, n * w)?; &raw[..] } else { part };
                     decode_column(planes, n, w, method, group.as_deref()).ok_or_else(damaged)?
                 }
             };
@@ -711,7 +701,7 @@ fn restore(inp: &str, outp: &str, which: &str) -> Res<()> {
     let src = &s.meta["sources"].list()[w];
     let (k, d) = ([0, 1, 2].map(|a| src["k"].list().get(a).map_or(1.0, J::num)), [0, 1, 2].map(|a| src["d"].list().get(a).map_or(0.0, J::num)));
     let rl = s.info["recordLength"].num() as usize;
-    let head = inflate(&s.block(&f, &format!("header {w}"))?.ok_or("the file has no LAS header of this source")?, 4096)?;
+    let head = inflate(&s.block(&f, &format!("header {w}"))?.ok_or("the file has no LAS header of this source")?, 4096, 1 << 24)?;
     let short = || -> Box<dyn std::error::Error + Send + Sync> { "the file is damaged: the stored LAS header is too short".into() };
     if head.len() < 227 {
         return Err(short());
@@ -776,7 +766,7 @@ fn restore(inp: &str, outp: &str, which: &str) -> Res<()> {
         let wave = u64_at(head.get(..235).ok_or_else(short)?, 227);
         let (mut end, mut count, mut moved) = (end0, 0u32, wave);
         if let Some(e) = s.block(&f, &format!("evlr {w}"))? {
-            let b = inflate(&e, 1 << 16)?;
+            let b = inflate(&e, 1 << 16, usize::MAX)?;
             if minor == 3 {
                 moved = end;
                 out.write_all(&b)?;
