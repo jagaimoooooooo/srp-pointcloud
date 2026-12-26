@@ -91,7 +91,7 @@ figure{margin:0}.shot{background:var(--deep);border-radius:4px;overflow:clip}.sh
 <div><label for="tau">点の細かさ</label><select id="tau"><option value="1.5">1.5画素おき</option><option value="1">1画素おき</option><option value="0.5">0.5画素おき</option><option value="0.35">0.35画素おき</option></select></div>
 <div><label for="tmode">3D Tilesの中身</label><select id="tmode"><option value="plain">無圧縮</option><option value="meshopt">meshopt圧縮</option></select></div>
 <div><label for="edl">奥行きの陰影</label><select id="edl"><option value="1">つける</option><option value="0">つけない</option></select></div>
-<div hidden><label for="color">点の色（分類は通信が増える）</label><select id="color"><option value="rgb">写真の色</option><option value="class">分類</option></select></div>
+<div hidden><label for="color">点の色</label><select id="color"><option value="rgb">写真の色</option><option value="class">分類（通信増）</option></select></div>
 <div><label for="part">SRPの途中読み</label><select id="part"><option value="1">する</option><option value="0">しない</option></select></div><p id="legend" class="full" hidden></p></div></div></section>
 <style>
 #results{padding-block:var(--s9) var(--s8)}#res-c{margin-top:var(--s4);color:var(--mute)}#bars{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s7) var(--s8);margin-top:var(--s7)}.m h3{margin-bottom:var(--s3)}.r{display:grid;grid-template-columns:72px minmax(0,1fr) 96px;gap:var(--s3);align-items:center;min-height:34px}.r span{font-size:15px}.r i{height:18px;background:var(--cool)}.r.copc i{background:var(--cool-2)}.r.srp i{background:var(--mark)}.r b{text-align:right;font-weight:500;font-size:16px}.r.srp b,.r.srp span{font-weight:900}
