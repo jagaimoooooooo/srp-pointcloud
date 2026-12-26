@@ -20,20 +20,20 @@ function gate(raw) {
 // the value of a flag of this gh pr create, found outside the quoted text and read from the command itself
 const flag = (g, re) => { const f = re.exec(g.bare), v = f && /^("([^"]+)"|'([^']+)'|(\S+))/.exec(g.seg.slice(f.index + f[0].length)); return v ? v[2] || v[3] || v[4] : null; };
 const branch = () => { try { return execFileSync('git', ['branch', '--show-current'], { cwd: ev.cwd || process.cwd(), encoding: 'utf8' }).trim(); } catch { return ''; } };
-// work goes to develop (CONTRIBUTING.md). Only develop itself (a release) and hotfix/ branches go to main. With no --base, gh takes the default branch, which is main
-const wrongBase = (base, head) => (base || 'main') !== 'develop' && !(head === 'develop' || /^hotfix\//.test(head || ''));
+// work goes to develop (CONTRIBUTING.md). Only develop itself (a release) and hotfix/ branches go to main. With no --base, gh takes the default branch, which is develop since 2026-12-26
+const wrongBase = (base, head) => (base || 'develop') !== 'develop' && !(head === 'develop' || /^hotfix\//.test(head || ''));
 let body = null, base = null;
-if (/create_pull_request$/.test(tool)) { if (!inp.draft) { body = inp.head === 'develop' ? null : inp.body || ''; if (wrongBase(inp.base, inp.head)) base = inp.base || 'main'; } }
+if (/create_pull_request$/.test(tool)) { if (!inp.draft) { body = inp.head === 'develop' ? null : inp.body || ''; if (wrongBase(inp.base, inp.head)) base = inp.base; } }
 else if (typeof inp.command === 'string') {
   const g = gate(inp.command);
   if (g) {
     // the body file of this gh pr create only: the flag is found outside the quoted text (a title may say "-F"), its value is read from the command itself.
     // A path the shell has to expand ($env:TEMP, ~, %X%), or a file that an earlier part of the same command writes (so not there yet), cannot be read here:
     // let it pass, the CI check (review.yml) still reads the PR. Any other missing file is no record
-    const f = /(?:^|\s)(?:--body-file|-F)[\s=]+/.exec(g.bare), p = flag(g, /(?:^|\s)(?:--body-file|-F)[\s=]+/), at = p && path.resolve(ev.cwd || process.cwd(), p);
+    const f = /(?:^|\s)(?:--body-file[\s=]+|-F[\s=]*)/.exec(g.bare), p = flag(g, /(?:^|\s)(?:--body-file[\s=]+|-F[\s=]*)/), at = p && path.resolve(ev.cwd || process.cwd(), p);
     body = !f ? g.seg : !p ? '' : p === '-' || /[$~%]/.test(p) || (!fs.existsSync(at) && g.before.includes(p)) ? null : fs.existsSync(at) ? fs.readFileSync(at, 'utf8') : '';
-    const b = flag(g, /(?:^|\s)(?:--base|-B)[\s=]+/), h = flag(g, /(?:^|\s)(?:--head|-H)[\s=]+/) || branch();
-    if (!(b && /[$%]/.test(b)) && wrongBase(b, h)) base = b || 'main（--base なし）';
+    const b = flag(g, /(?:^|\s)(?:--base[\s=]+|-B[\s=]*)/), h = flag(g, /(?:^|\s)(?:--head[\s=]+|-H[\s=]*)/) || branch();
+    if (!(b && /[$%]/.test(b)) && wrongBase(b, h)) base = b;
     if (base === null && h === 'develop') body = null; // a release has no review record of its own (CONTRIBUTING.md)
   }
 }
