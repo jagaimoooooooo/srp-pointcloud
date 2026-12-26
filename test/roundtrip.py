@@ -231,9 +231,13 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     c = run('convert', p('n0.las'), p('n1.las'), p('n1.las'))
     check('an output that is also an input is refused', c.returncode != 0 and any(m in c.stderr for m in said) and load(p('n1.las')) == before, c.stderr[-300:])
     if not os.environ.get('SRP_CONVERT'):  # the Rust converter compares the names, not the files
-        os.link(p('n1.las'), p('hard.las'))
-        c = run('convert', p('n1.las'), p('hard.las'))
-        check('an output that is a hard link to an input is refused', c.returncode != 0 and any(m in c.stderr for m in said) and load(p('n1.las')) == before, c.stderr[-300:])
+        for name, link in (('hard', os.link), ('symbolic', os.symlink)):
+            try:
+                link(p('n1.las'), p(name + '.las'))
+            except OSError:  # Windows lets only some users make symbolic links
+                continue
+            c = run('convert', p('n1.las'), p(name + '.las'))
+            check(f'an output that is a {name} link to an input is refused', c.returncode != 0 and any(m in c.stderr for m in said) and load(p('n1.las')) == before, c.stderr[-300:])
     r = run('convert', ','.join(f'f{i}.las' for i in range(257)), p('many.srp'))
     check('more than 256 input files are refused', r.returncode != 0 and 'at most 256' in r.stderr)
 
