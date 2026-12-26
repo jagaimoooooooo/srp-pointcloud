@@ -1,7 +1,7 @@
 // checks the "## レビュー" section of a PR body (REVIEW.md): a commit of this PR, and no 重要 left. Used by .github/workflows/review.yml and .claude/hooks/pr-gate.mjs
-// usage: node scripts/review-check.mjs body.md [sha ...]   the shas are the commits of the PR, newest last; without them only the section is checked
+// usage: node scripts/review-check.mjs body.md [--head=sha] [sha ...]   head: the PR's head commit, which the record must name; the shas: the PR's commits
 import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
-export function check(body, shas = []) {
+export function check(body, shas = [], head = '') {
   const m = /^##\s*レビュー\s*$([\s\S]*?)(?=^##\s|(?![\s\S]))/m.exec(body || '');
   if (!m) return { ok: false, errors: ['PR本文に「## レビュー」がない（REVIEW.md の書き方を見る）'], warnings: [] };
   const s = m[1], errors = [], warnings = [], field = k => (new RegExp(`^[ \\t]*[-*][ \\t]*${k}[ \\t]*[:：][ \\t]*(\\S.*)$`, 'm').exec(s) || [])[1]?.trim();
@@ -12,7 +12,8 @@ export function check(body, shas = []) {
   if (merge && !/すぐマージしてよい|承認が要る/.test(merge)) errors.push('「マージ」は「すぐマージしてよい」か「承認が要る」');
   if (merge && /すぐマージしてよい／承認が要る/.test(merge)) errors.push('「マージ」はどちらか1つにする');
   if (found) { const n = /重要\s*(\d+)/.exec(found); if (!n) errors.push('「指摘」に「重要 N」を書く'); else if (+n[1] > 0) errors.push(`重要な指摘が ${n[1]} 件残っている。直してからレビューし直す`); }
-  if (commit && shas.length) {
+  if (commit && head) { if (!head.toLowerCase().startsWith(commit.toLowerCase())) errors.push(`レビューの記録は ${commit}、PRの最新は ${head.slice(0, 7)}。足した分をレビューし、「- commit: 」を最新に書き換える`); }
+  else if (commit && shas.length) {
     const i = shas.findIndex(x => x.toLowerCase().startsWith(commit.toLowerCase()));
     if (i < 0) errors.push(`commit ${commit} はこのPRの commit にない`);
     else if (i < shas.length - 1) errors.push(`レビューは ${commit} まで。その後の ${shas.length - 1 - i} 件の commit をレビューし、「- commit: 」を最新に書き換える`);
@@ -20,7 +21,7 @@ export function check(body, shas = []) {
   return { ok: !errors.length, errors, warnings };
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [file, ...shas] = process.argv.slice(2), r = check(fs.readFileSync(file, 'utf8'), shas);
+  const [file, ...rest] = process.argv.slice(2), head = (rest.find(a => a.startsWith('--head=')) || '').slice(7), r = check(fs.readFileSync(file, 'utf8'), rest.filter(a => !a.startsWith('--')), head);
   for (const w of r.warnings) console.log(`::warning::${w}`);
   for (const e of r.errors) console.log(`::error::${e}`);
   if (r.ok) console.log('レビューの記録: OK'); process.exit(r.ok ? 0 : 1);

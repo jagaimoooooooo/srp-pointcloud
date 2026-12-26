@@ -5,21 +5,27 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const { check } = await import(pathToFileURL(path.join(root, 'scripts', 'review-check.mjs')).href);
 let raw = ''; for await (const c of process.stdin) raw += c;
 const ev = JSON.parse(raw || '{}'), tool = ev.tool_name || '', inp = ev.tool_input || {};
-// a `gh pr create` that is run, not one that is only mentioned: here-strings, heredocs and quoted text are taken out first, then the command has to start
-// a statement (`gh`, `gh.exe`, a path to it or a variable such as $gh). Draft and help are told by the flags outside the quoted text
-function gate(cmd) {
-  const bare = cmd.replace(/@'[\s\S]*?\n'@|@"[\s\S]*?\n"@/g, ' ').replace(/<<-?\s*['"]?(\w+)['"]?[^\n]*\n[\s\S]*?\n\s*\1\b/g, ' ').replace(/"(?:[^"\\`]|\\.|`.)*"|'[^']*'/g, m => /(?:^["']|[\\/])gh(?:\.exe)?["']$/.test(m) ? 'gh' : '""');
+// a `gh pr create` that is run, not one that is only mentioned. Line continuations (\ and `) are joined first. Here-strings, heredocs and the inside of quotes are
+// blanked with the same length, so a position found in the blanked text is the same position in the command. The command has to start a statement
+// (`gh`, `gh.exe`, a path to it, quoted or not, or a variable such as $gh or $env:GH). Draft and help are told by the flags outside the quoted text.
+// Returns the part of the command that is this gh pr create (up to the next ; && || | or line), or null
+function gate(raw) {
+  const cmd = raw.replace(/[\\`]\r?\n/g, '  '), blank = m => m.replace(/[^\n]/g, ' ');
+  const bare = cmd.replace(/@'[\s\S]*?\n'@|@"[\s\S]*?\n"@/g, blank).replace(/<<-?\s*['"]?(\w+)['"]?[^\n]*\n[\s\S]*?\n\s*\1\b/g, blank)
+    .replace(/"(?:[^"\\`]|\\.|`.)*"|'[^']*'/g, m => /(?:^["']|[\\/])gh(?:\.exe)?["']$/.test(m) ? m.replace(/["']/g, ' ') : m[0] + ' '.repeat(m.length - 2) + m.at(-1));
   const at = /(?:^|[;\n|&(]|\b(?:then|do|else)\b)\s*(?:\w+=\S*\s+)*(?:&\s*)?(?:\S*[\\/])?(?:gh(?:\.exe)?|\$(?:env:)?\{?\w*gh\w*\}?)\s+pr\s+create\b([^;\n|&)]*)/i.exec(bare);
-  if (!at) return null;
-  return /(?:^|\s)(?:--draft(?!=false)|-d|--help|-h)(?=\s|=|$)/.test(at[1]) ? null : at.index;
+  if (!at || /(?:^|\s)(?:--draft(?!=false)|-d|--help|-h)(?=\s|=|$)/.test(at[1])) return null;
+  const from = at.index + at[0].length - at[1].length; return cmd.slice(from, from + at[1].length);
 }
 let body = null;
 if (/create_pull_request$/.test(tool)) { if (!inp.draft) body = inp.body || ''; }
-else if (typeof inp.command === 'string' && gate(inp.command) != null) {
-  // the body file of this gh pr create only. A path that needs the shell to expand it ($env:TEMP, ~, %X%) cannot be read here: let it pass, the CI check still reads the PR
-  const seg = inp.command.slice(inp.command.search(/\bpr\s+create\b/)).split(/&&|\|\||[;\n]/)[0], file = /(?:--body-file|-F)[\s=]+("([^"]+)"|'([^']+)'|(\S+))/.exec(seg);
-  const p = file && (file[2] || file[3] || file[4]), at = p && path.resolve(ev.cwd || process.cwd(), p);
-  body = !file ? inp.command : p === '-' || /[$~%]/.test(p) ? null : fs.existsSync(at) ? fs.readFileSync(at, 'utf8') : '';
+else if (typeof inp.command === 'string') {
+  const seg = gate(inp.command);
+  if (seg != null) {
+    // the body file of this gh pr create only. A path that needs the shell to expand it ($env:TEMP, ~, %X%) cannot be read here: let it pass, the CI check still reads the PR
+    const file = /(?:--body-file|-F)[\s=]+("([^"]+)"|'([^']+)'|(\S+))/.exec(seg), p = file && (file[2] || file[3] || file[4]), at = p && path.resolve(ev.cwd || process.cwd(), p);
+    body = !file ? seg : p === '-' || /[$~%]/.test(p) ? null : fs.existsSync(at) ? fs.readFileSync(at, 'utf8') : '';
+  }
 }
 if (body !== null) {
   const r = check(body);

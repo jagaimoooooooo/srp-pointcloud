@@ -23,7 +23,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BODY: ${{ github.event.pull_request.body }}
           PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           printf '%s' "$BODY" > "$RUNNER_TEMP/body.md"
           shas=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/commits" --paginate --jq '.[].sha')
-          node scripts/review-check.mjs "$RUNNER_TEMP/body.md" $shas
+          node scripts/review-check.mjs "$RUNNER_TEMP/body.md" "--head=$HEAD_SHA" $shas

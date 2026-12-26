@@ -11,13 +11,10 @@
 /scripts/demo-data.sha256     @jagaimoooooooo @u-kitazawa
 /CONTRIBUTING.md              @jagaimoooooooo @u-kitazawa
 /REVIEW.md                    @jagaimoooooooo @u-kitazawa
-# 判定を出す道具。PRが自分の判定を甘くできないように
-/scripts/review-check.mjs      @jagaimoooooooo @u-kitazawa
-/bench/run.mjs                @jagaimoooooooo @u-kitazawa
-/bench/file.mjs               @jagaimoooooooo @u-kitazawa
-/bench/viewer.py              @jagaimoooooooo @u-kitazawa
+# 判定を出す道具と試験。PRが自分の判定を甘くできないように。bench/results/ は記録なので外す
+/scripts/review-check.mjs     @jagaimoooooooo @u-kitazawa
+/bench/                       @jagaimoooooooo @u-kitazawa
+/bench/results/
+/test/                        @jagaimoooooooo @u-kitazawa
 /docs/metrics.md              @jagaimoooooooo @u-kitazawa
 /lib/node/verify.mjs          @jagaimoooooooo @u-kitazawa
-/test/browser.py              @jagaimoooooooo @u-kitazawa
-/test/roundtrip.py            @jagaimoooooooo @u-kitazawa
-/test/demo.mjs                @jagaimoooooooo @u-kitazawa

@@ -20,8 +20,9 @@ try {
     const b = fs.readFileSync(out), s = createHash('sha256').update(b).digest('hex');
     if (sha && s !== sha) throw new Error('出力が実行ごとに違う'); bytes = b.length; sha = s;
   }
+  // lossless: verify passes and every point of the LAZ is there (the stored CRCs alone would not see points that were never written)
   const v = spawnSync(process.execPath, ['--max-old-space-size=6000', path.join(root, 'lib', 'node', 'verify.mjs'), out], { cwd: root, encoding: 'utf8' });
   const commit = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim();
-  const line = JSON.stringify({ kind: 'file', commit, date: new Date().toISOString().slice(0, 10), laz: path.basename(laz), points, runs, bytes, bpp: +(bytes / points).toFixed(4), sec: +med(sec).toFixed(2), mem: Math.round(med(mem)), lossless: v.status === 0, sha256: sha });
+  const line = JSON.stringify({ kind: 'file', commit, date: new Date().toISOString().slice(0, 10), laz: path.basename(laz), points, runs, bytes, bpp: +(bytes / points).toFixed(4), sec: +med(sec).toFixed(2), mem: Math.round(med(mem)), lossless: v.status === 0 && +(/^(\d+) points in/m.exec(v.stdout || '') || [])[1] === points, sha256: sha });
   console.log(line); if (opt.out) fs.appendFileSync(opt.out, line + '\n');
 } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
