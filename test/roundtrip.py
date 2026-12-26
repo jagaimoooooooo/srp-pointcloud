@@ -23,12 +23,12 @@ def same(a, b):
     return a.shape == b.shape and sorted(map(bytes, a)) == sorted(map(bytes, b))
 
 
-def run(tool, *args):
+def run(tool, *args, env=None):
     if tool == 'convert' and os.environ.get('SRP_CONVERT'):  # another converter, e.g. lib/rust/target/release/srp-convert
         return subprocess.run([os.path.abspath(os.environ['SRP_CONVERT']), *args], capture_output=True, text=True, timeout=60)
     if tool == 'append' and (os.environ.get('SRP_CONVERT') or '.mjs')[-4:] != '.mjs':  # a program can append as well, the WebAssembly module cannot
         return run('convert', 'append', *args)
-    return subprocess.run(['node', os.path.join(SRC, tool + '.mjs'), *args], capture_output=True, text=True)
+    return subprocess.run(['node', os.path.join(SRC, tool + '.mjs'), *args], capture_output=True, text=True, env=env)
 
 
 def intact(path):
@@ -237,6 +237,30 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     check('cut file is refused', run('verify', p('cut.srp')).returncode != 0)
     r = run('append', p('cut.srp'), p('e4.las'))
     check('nothing is appended to a cut file', r.returncode != 0 and load(p('cut.srp')) == after[:-9], r.stderr[-300:])
+
+    if not os.environ.get('SRP_CONVERT'):  # a disk that gets full, or writes in small pieces, while the output is written (#62)
+        with open(p('disk.cjs'), 'w') as f:
+            f.write("""const fs = require('fs'), { openSync, writeSync } = fs, [name, room] = process.env.DISK.split('|'), seen = new Set(); let left = +room;
+fs.openSync = (p, ...a) => { const fd = openSync(p, ...a); if (new RegExp(name).test(p)) seen.add(fd); else seen.delete(fd); return fd; };
+fs.writeSync = (fd, b, o = 0, n = b.length - o, at = null) => { if (!seen.has(fd)) return writeSync(fd, b, o, n, at); if (left <= 0) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }); n = Math.min(n, left, 50000); left -= n; return writeSync(fd, b, o, n, at); };""")
+        disk = lambda name, room: {**os.environ, 'DISK': f'{name}|{room}', 'NODE_OPTIONS': '--require ' + json.dumps(p('disk.cjs').replace(os.sep, '/'))}
+        old = load(p('ap.srp'))
+        for tool, name, args in (('append', 'full.srp', [p('full.srp'), p('e4.las')]), ('convert', '(full|out).srp', [p('e4.las'), p('full.srp')])):
+            for room in (100000, 1e12):
+                with open(p('full.srp'), 'wb') as f:
+                    f.write(before if tool == 'append' else old)
+                r = run(tool, *args, env=disk(name, room))
+                if room < 1e12:
+                    check(f'{tool}, the disk gets full: the old file stays', r.returncode != 0 and 'ENOSPC' in r.stderr and load(p('full.srp')) == (before if tool == 'append' else old) and not [q for q in os.listdir(T) if '.tmp-' in q], r.stderr[-300:])
+                else:
+                    ok = r.returncode == 0 and run('restore', p('full.srp'), p('b.las'), '3' if tool == 'append' else '0', env=disk('b.las', room)).returncode == 0
+                    check(f'{tool} and restore, writes in small pieces', ok and same(D, body(load(p('b.las')))) and intact(p('full.srp'))[0], r.stderr[-300:])
+        if os.name != 'nt':  # the output may be a link, and keeps its permissions
+            os.chmod(p('full.srp'), 0o640)
+            os.symlink('full.srp', p('link.srp'))
+            r = run('convert', p('e5.las'), p('link.srp'))
+            run('restore', p('full.srp'), p('b.las'))
+            check('convert onto a link', r.returncode == 0 and os.path.islink(p('link.srp')) and os.stat(p('full.srp')).st_mode & 0o777 == 0o640 and same(E, body(load(p('b.las')))), r.stderr[-300:])
 
     if (os.environ.get('SRP_CONVERT') or '.mjs')[-4:] != '.mjs':
         with open(p('rest.srp'), 'wb') as f:  # an append that was killed leaves something behind the last part
