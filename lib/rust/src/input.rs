@@ -77,12 +77,19 @@ impl Input {
         // all EVLRs have to be there. In LAS 1.3 the waveforms are the only one, unless they are in a file of their own (bit 2 of the global encoding)
         let inside = matches!(pf, 4 | 5) && h[6] & 4 == 0;
         let (mut at, named) = if evlrs > 0 { (evlrs, u32_at(&h, 243)) } else { (wave, (wave > 0 && inside) as u32) };
+        let mut starts = vec![];
         for _ in 0..named {
+            starts.push(at);
             let end = at.checked_add(60).filter(|&e| e <= size);
             let Some(end) = end.map(|e| slice(&file, at, e)).transpose()?.and_then(|b| end?.checked_add(u64_at(&b, 20))).filter(|&e| e <= size) else {
                 return Err("the file ends before the end of the EVLRs or waveforms that the header names".into());
             };
             at = end;
+        }
+        // LAS 1.4: the waveforms are one of the EVLRs, and the header says which. If the EVLRs counted do not reach it, they would be lost (#42)
+        let wave14 = if minor == 4 && matches!(pf, 4 | 5 | 9 | 10) && h[6] & 4 == 0 { u64_at(&h, 227) } else { 0 };
+        if wave14 > 0 && !starts.contains(&wave14) {
+            return Err(format!("the header puts the waveforms at byte {wave14}, where none of its {named} EVLRs begins: the file is damaged or its header is wrong").into());
         }
         let tail = if evlrs > 0 {
             slice(&file, evlrs, size)?

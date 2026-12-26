@@ -121,6 +121,17 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
             check(f'format {pf} with waveforms, cut off {name}, is refused', c.returncode != 0 and 'waveforms' in c.stderr and not os.path.exists(p('few.srp')), c.stderr[-300:])
             if os.path.exists(p('few.srp')):
                 os.remove(p('few.srp'))
+    for pf in (9, 10):  # LAS 1.4: the EVLRs counted do not reach the waveforms (#42)
+        make(p('a.las'), pf, 0, 92 + pf)
+        for says in (0, 1):
+            b = bytearray(load(p('a.las')))
+            struct.pack_into('<I', b, 243, says)
+            with open(p('few.las'), 'wb') as f:
+                f.write(b)
+            if os.path.exists(p('few.srp')):
+                os.remove(p('few.srp'))
+            c = run('convert', p('few.las'), p('few.srp'))
+            check(f'format {pf}, {says} of 2 EVLRs in the header, the waveforms past them, is refused', c.returncode != 0 and 'waveforms' in c.stderr and not os.path.exists(p('few.srp')), c.stderr[-300:])
     rec = make(p('a.las'), 4, 0, 88)  # waveforms in a file of their own
     b = bytearray(load(p('a.las'))[:235 + rec.size])
     b[6] |= 4
