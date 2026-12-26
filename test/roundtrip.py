@@ -227,9 +227,13 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
                 pass
             ok = ok and run('restore', 'n.srp', 'b.las', str(i), cwd=T).returncode == 0 and same(rec, body(load(p('b.las'))))
         check(f'names without a folder, {name}', ok, c.stderr[-300:])
-    before = load(p('n0.las'))
-    c = run('convert', 'n0.las', p('n0.las'), cwd=T)
-    check('an output that is also an input is refused', c.returncode != 0 and load(p('n0.las')) == before, c.stderr[-300:])
+    before = load(p('n1.las'))
+    c = run('convert', p('n0.las'), p('n1.las'), p('n1.las'))
+    check('an output that is also an input is refused', c.returncode != 0 and 'an input and the output' in c.stderr and load(p('n1.las')) == before, c.stderr[-300:])
+    if not os.environ.get('SRP_CONVERT'):  # the Rust converter compares the names, not the files
+        os.link(p('n1.las'), p('hard.las'))
+        c = run('convert', p('n1.las'), p('hard.las'))
+        check('an output that is a hard link to an input is refused', c.returncode != 0 and 'an input and the output' in c.stderr and load(p('n1.las')) == before, c.stderr[-300:])
     r = run('convert', ','.join(f'f{i}.las' for i in range(257)), p('many.srp'))
     check('more than 256 input files are refused', r.returncode != 0 and 'at most 256' in r.stderr)
 
