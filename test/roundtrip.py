@@ -73,15 +73,21 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         check(f'LAZ format {pf}, {old}', c.returncode == 0 and same(rec, body(load(p('b.las')))), c.stderr[-300:])
         with open(p('b.las'), 'wb'):
             pass
-    for pf, old in ((3, None), (7, None), (1, 'no table'), (3, 'one piece'), (7, 'no table')) if os.environ.get('SRP_CONVERT') else ():
+    # a header that counts fewer points than the file holds: a whole chunk (100,000 of 120,000), which the chunk table shows, for both converters (#35).
+    # One point too few hides in the last chunk of a fixed-size table, which has no counts: only the Rust converter notices it (it checks where reading ends),
+    # and only it reads the old writers' files
+    rust = [(pf, None, 119999) for pf in (3, 7)] + [(1, 'no table', 119999), (3, 'one piece', 119999), (7, 'no table', 119999)]
+    for pf, old, n in [(pf, None, 100000) for pf in (3, 7)] + (rust if os.environ.get('SRP_CONVERT') else []):
         make(p('a.las'), pf, 0, 60 + pf, 120000)
         pack(p('a.las'), p('few.laz'), pf, 0, [120000] if old == 'one piece' else None, old)
         b = bytearray(load(p('few.laz')))
-        struct.pack_into('<I', b, 247 if pf > 5 else 107, 119999)
+        struct.pack_into('<I', b, 247 if pf > 5 else 107, n)
         with open(p('few.laz'), 'wb') as f:
             f.write(b)
+        if os.path.exists(p('few.srp')):
+            os.remove(p('few.srp'))
         c = run('convert', p('few.laz'), p('few.srp'))
-        check(f'LAZ format {pf}, {old or "with a table"}: a point too few in the header is noticed', c.returncode != 0 and not os.path.exists(p('few.srp')), c.stderr[-300:])
+        check(f'LAZ format {pf}, {old or "with a table"}: {120000 - n} point{"s" if 120000 - n > 1 else ""} too few in the header is noticed', c.returncode != 0 and not os.path.exists(p('few.srp')), c.stderr[-300:])
     b = load(p('a.laz'))
     with open(p('half.laz'), 'wb') as f:
         f.write(b[:len(b) // 2])
