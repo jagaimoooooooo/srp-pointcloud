@@ -86,9 +86,14 @@ impl Input {
             };
             at = end;
         }
-        // LAS 1.4: the waveforms are one of the EVLRs, and the header says which. If the EVLRs counted do not reach it, they would be lost (#42)
+        // LAS 1.4: the waveforms are one of the EVLRs, and the header says which. If the EVLRs counted do not reach a waveform record there, it would be lost (#42).
+        // Anything else at that place (no waveforms, or a writer that points elsewhere) is kept as before
         let wave14 = if minor == 4 && matches!(pf, 4 | 5 | 9 | 10) && h[6] & 4 == 0 { u64_at(&h, 227) } else { 0 };
-        if wave14 > 0 && !starts.contains(&wave14) {
+        let lost = wave14 > 0 && !starts.contains(&wave14) && wave14.checked_add(60).is_some_and(|e| e <= size) && {
+            let b = slice(&file, wave14, wave14 + 60)?;
+            b[2..18].starts_with(b"LASF_Spec\0") && u16_at(&b, 18) == 65535
+        };
+        if lost {
             return Err(format!("the header puts the waveforms at byte {wave14}, where none of its {named} EVLRs begins: the file is damaged or its header is wrong").into());
         }
         let tail = if evlrs > 0 {

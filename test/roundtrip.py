@@ -122,7 +122,7 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
             if os.path.exists(p('few.srp')):
                 os.remove(p('few.srp'))
     for pf in (9, 10):  # LAS 1.4: the EVLRs counted do not reach the waveforms (#42)
-        make(p('a.las'), pf, 0, 92 + pf)
+        rec = make(p('a.las'), pf, 0, 92 + pf)
         for says in (0, 1):
             b = bytearray(load(p('a.las')))
             struct.pack_into('<I', b, 243, says)
@@ -132,6 +132,15 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
                 os.remove(p('few.srp'))
             c = run('convert', p('few.las'), p('few.srp'))
             check(f'format {pf}, {says} of 2 EVLRs in the header, the waveforms past them, is refused', c.returncode != 0 and 'waveforms' in c.stderr and not os.path.exists(p('few.srp')), c.stderr[-300:])
+        b = bytearray(load(p('a.las')))  # the header points into the first EVLR, where no waveforms begin: nothing is lost, keep the file as it is
+        struct.pack_into('<Q', b, 227, struct.unpack_from('<Q', b, 235)[0] + 60)
+        with open(p('few.las'), 'wb') as f:
+            f.write(b)
+        c = run('convert', p('few.las'), p('few.srp'))
+        run('restore', p('few.srp'), p('b.las'))
+        r, e = load(p('b.las')), 375 + rec.size
+        check(f'format {pf}, the waveforms placed inside another EVLR, is read', c.returncode == 0 and r[:375] == b[:375] and r[e:] == b[e:] and same(rec, body(r)), c.stderr[-300:])
+        os.remove(p('few.srp'))
     rec = make(p('a.las'), 4, 0, 88)  # waveforms in a file of their own
     b = bytearray(load(p('a.las'))[:235 + rec.size])
     b[6] |= 4
