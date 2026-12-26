@@ -71,6 +71,23 @@ async def colours(p, errors):
     return r
 
 
+async def exact(p, errors):
+    """exact low bits: a node that got them for its first steps gets them for the steps that follow, too"""
+    browser, page = await open_demo(p, serve() + '?srp=demo-srp.bin', 1280, 900, errors)
+    await page.select_option('#preset', 'heavy')
+    r = []
+    for cam in ('cam.dist=300;cam.pitch=.7;cam.yaw=-.8;cam.x=0;cam.y=0', 'cam.dist=60;cam.pitch=.5;cam.yaw=2;cam.x=-60;cam.y=-20', 'cam.dist=300;cam.pitch=.7;cam.yaw=-.8;cam.x=0;cam.y=0'):
+        await page.evaluate('fly(false);' + cam)
+        await page.wait_for_timeout(600)
+        try:
+            await page.wait_for_function("eng.srp.want>0&&eng.srp.exNeed>0&&eng.srp.shown>=eng.srp.want&&eng.srp.exHave>=eng.srp.exNeed", timeout=20000, polling=250)
+        except Exception:
+            pass
+        r.append(await page.evaluate("({need:eng.srp.exNeed,have:eng.srp.exHave,complete:eng.srp.shown>=eng.srp.want})"))
+    await browser.close()
+    return r
+
+
 async def main():
     errors, bad = [], []
     async with async_playwright() as p:
@@ -117,6 +134,10 @@ async def main():
         print('colours by class', paint, sep='\n  ')
         if not (paint['points'] == paint['shown'] > 0 and paint['unknown'] == 0 and paint['failed once'] and paint['legend'] == '2 地表\n6 建物' and paint['regions'] <= paint['bytes'] < 1.15 * paint['regions'] and paint['back'] == 0):
             bad.append('colours by class')
+        views = await exact(p, errors)
+        print('exact low bits', *views, sep='\n  ')
+        if not all(v['complete'] and v['have'] == v['need'] > 0 for v in views):
+            bad.append('exact low bits')
         one, many = await split_index(p, errors)
         print('index in one page', one, 'in many', many, sep='\n  ')
         if not (one['pages'] == 0 < many['pages'] and one['shown'] == one['want'] == many['shown'] == many['want'] > 0):
