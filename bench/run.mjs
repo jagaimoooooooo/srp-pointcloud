@@ -1,0 +1,71 @@
+// npm run metrics: every number of docs/metrics.md in one go, compared with a baseline. See bench/README.md
+//   npm run metrics                  this checkout, against the result of origin/main on this PC (measured once per commit, then kept)
+//   npm run metrics -- --quick       1 run instead of 3 (a first look; adopt only on 3)
+//   npm run metrics -- --base=ref    compare against another commit or branch
+//   npm run metrics -- --only=file   or --only=viewer
+//   npm run metrics -- --build       rebuild the demo data of this checkout first (after a change to the format)
+import { spawnSync } from 'node:child_process'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), win = process.platform === 'win32';
+const opt = Object.fromEntries(process.argv.slice(2).filter(a => a.startsWith('--')).map(a => { const [k, ...v] = a.slice(2).split('='); return [k, v.length ? v.join('=') : true]; }));
+const runs = opt.quick ? 1 : 3, only = opt.only || 'all', local = path.join(root, 'bench', '.local'), py = path.join(root, '.venv', win ? 'Scripts/python.exe' : 'bin/python');
+const gh = [process.env.GH, win && path.join(process.env.LOCALAPPDATA || '', 'Programs', 'gh-cli', 'bin', 'gh.exe'), 'gh'].find(x => x && (x === 'gh' || fs.existsSync(x)));
+fs.mkdirSync(path.join(local, 'commits'), { recursive: true });
+// the conditions of the viewer runs: [key, Mbps,round trip ms, CPU slowdown, name]. The CPU at 1/4 is where the 版0.9 draft failed (#19)
+const LINES = [['net5', '5,100', '1', '5 Mbps'], ['net100', '100,20', '1', '100 Mbps'], ['cpu4', '100,20', '4', 'CPU 1/4']].filter(l => !opt.line || opt.line.split(',').includes(l[0]));
+const sh = (cmd, args, o = {}) => { const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 1 << 26, ...o }); if (r.status) { process.stderr.write((r.stdout || '') + (r.stderr || '')); throw new Error(`${path.basename(cmd)} ${args.slice(0, 2).join(' ')} failed`); } return (r.stdout || '').trim(); };
+const git = (...a) => sh('git', a, { cwd: root }), log = s => process.stderr.write(s + '\n');
+if (!fs.existsSync(py)) { log('先に npm run setup（.venv と Playwright を入れる）'); process.exit(1); }
+
+// one checkout: file metrics (bench/file.mjs) and the viewer (bench/viewer.py), medians over the runs
+function measure(dir, label) {
+  const out = { label, commit: sh('git', ['rev-parse', 'HEAD'], { cwd: dir }).slice(0, 12), dirty: dir === root && !!git('status', '--porcelain', '--untracked-files=no'), date: new Date().toISOString(), runs };
+  if (only !== 'viewer') { log(`[${label}] 変換 ×${runs}`); out.file = JSON.parse(sh(process.execPath, [path.join(root, 'bench', 'file.mjs'), `--root=${dir}`, `--runs=${runs}`, ...(opt.laz ? [`--laz=${opt.laz}`] : [])], { cwd: root }).split('\n').pop()); }
+  if (only !== 'file') {
+    data(dir);
+    for (const [key, net, cpu] of LINES) {
+      const all = [];
+      for (let i = 0; i < runs; i++) { log(`[${label}] 表示 ${key} ${i + 1}/${runs}`); all.push(JSON.parse(sh(py, [path.join(root, 'bench', 'viewer.py'), '--net', net, '--cpu', cpu, '--site', path.join(dir, 'viewer')], { cwd: root }).split('\n').pop())); }
+      out[key] = {}; for (const f of Object.keys(all[0].results)) { out[key][f] = {}; for (const k of Object.keys(all[0].results[f])) { const v = all.map(r => r.results[f][k]).sort((a, b) => a - b); out[key][f][k] = v[v.length >> 1]; } }
+    }
+  }
+  return out;
+}
+// the demo data of a checkout, from the Releases tag its pages.yml names (once)
+function data(dir) {
+  if (fs.existsSync(path.join(dir, 'viewer', 'demo-srp.bin'))) return;
+  const tag = /DATA_TAG:\s*(\S+)/.exec(fs.readFileSync(path.join(dir, '.github', 'workflows', 'pages.yml'), 'utf8'))?.[1]; log(`デモデータ ${tag} を取ってくる（${path.relative(root, dir) || '.'}）`);
+  sh(gh, ['release', 'download', tag, '--dir', path.join(dir, 'viewer'), '--pattern', '*.bin'], { cwd: root });
+}
+// "before": a clean worktree of that commit in dist/, with its own demo data from Releases. Kept per commit: main is measured once on this PC
+function before(ref) {
+  const sha = git('rev-parse', ref), file = path.join(local, 'commits', `${sha.slice(0, 12)}-${only}${opt.line ? '-' + opt.line : ''}${opt.quick ? '-quick' : ''}.json`);
+  if (fs.existsSync(file)) { log(`[before] ${ref} の結果を使う（${path.relative(root, file)}）`); return JSON.parse(fs.readFileSync(file, 'utf8')); }
+  const dir = path.join(root, 'dist', 'base', sha.slice(0, 12));
+  if (!fs.existsSync(dir)) git('worktree', 'add', '--detach', dir, sha);
+  const r = measure(dir, `before ${ref}`); fs.writeFileSync(file, JSON.stringify(r, null, 1)); return r;
+}
+
+// the rows of docs/metrics.md: [group, key, name, main?, larger is better?]
+const ROWS = [['file', 'bpp', 'ファイルの大きさ B/点', 1], ['file', 'sec', '変換 秒', 0], ['file', 'mem', '変換の最大メモリ MB', 0],
+  ...LINES.map(l => l[0]).flatMap(g => [[g, 'first', '最初の点が出るまで 秒', 1], [g, 'first_base', '初めて全体が見えるまで 秒', 1], [g, 'first_mb', 'そこまでの通信 MB', 0], [g, 'first_req', 'そこまでのリクエスト', 0],
+    [g, 'base', '動いた後、全体が見えるまで 秒', 1], [g, 'full', '動いた後、細部まで 秒', 1], [g, 'full_max', '一番遅い移動の細部まで 秒', 0], [g, 'cover', '飛んでいる間にそろっている割合', 0, 1], [g, 'fine', '精密座標の割合', 1, 1],
+    [g, 'mb', '通信 MB', 1], [g, 'req', 'リクエスト', 0], [g, 'ms', '展開 秒', 0], [g, 'mem', 'メモリ MB', 0], [g, 'fps', '描画 fps', 0, 1], [g, 'p95', '遅いフレーム（95%点）ms', 0], [g, 'jank', '50 msを超えたフレームの割合', 0], [g, 'block', '画面が固まった時間 秒', 0]])];
+const GROUP = Object.fromEntries([['file', '変換'], ...LINES.map(l => [l[0], l[3]])]);
+function table(a, b) {
+  const lines = [`| 指標 | 前 ${a.commit.slice(0, 7)} | 後 ${b.commit.slice(0, 7)}${b.dirty ? '+未コミット' : ''} | 差 | |`, '| --- | --- | --- | --- | --- |'], verdict = { better: [], worse: [], bad: [] };
+  for (const [g, k, name, main, up] of ROWS) {
+    const get = r => g === 'file' ? r.file?.[k] : r[g]?.srp?.[k], x = get(a), y = get(b); if (y == null) continue; if (x == null) { lines.push(`| ${GROUP[g]}：${name}${main ? '（主）' : ''} | — | ${y} | | 前の版に無い |`); continue; }
+    const d = x ? (y - x) / x * 100 : 0, good = up ? d : -d, lim = main ? 3 : 10, mark = good >= 3 ? '良' : -good >= lim ? '悪' : '';
+    if (main && good >= 3) verdict.better.push(name); if (-good >= lim) (main ? verdict.bad : verdict.worse).push(name);
+    lines.push(`| ${GROUP[g]}：${name}${main ? '（主）' : ''} | ${x} | ${y} | ${d >= 0 ? '+' : ''}${d.toFixed(1)}% | ${mark} |`);
+  }
+  if (a.file && b.file) lines.push(`| 可逆 | ${a.file.lossless ? '✓' : '✗'} | ${b.file.lossless ? '✓' : '✗'} | | ${b.file.lossless ? '' : '**捨てる**'} |`, `| 出力のバイト列 | | ${a.file.sha256 === b.file.sha256 ? '前と同じ' : '変わった'} | | |`);
+  const ok = b.file?.lossless !== false && verdict.better.length && !verdict.bad.length && !verdict.worse.length;
+  lines.push('', `判定（docs/metrics.md）：${b.file?.lossless === false ? '可逆でない。捨てる' : ok ? `採用できる（${verdict.better.join('、')}が良くなった）` : verdict.bad.length || verdict.worse.length ? `採用できない（${[...verdict.bad, ...verdict.worse].join('、')}が悪くなった）` : '主な指標が3%以上良くなっていない'}${runs < 3 ? '。1回だけの計測なので、採用は3回で決める' : ''}`, `条件：${runs}回の中央値、${new Date().toISOString().slice(0, 10)}、このPC。前後とも同じPCで測った値だけを比べる`);
+  return lines.join('\n');
+}
+
+if (opt.build) { log('[after] デモデータを作り直す'); sh('npm', ['run', 'build:site'], { cwd: root, shell: true, stdio: 'inherit' }); sh('npm', ['run', 'build:demo'], { cwd: root, shell: true, stdio: 'inherit' }); }
+const a = before(opt.base || 'origin/main'), b = measure(root, 'after'), md = table(a, b), stamp = `${b.date.slice(0, 19).replaceAll(':', '')}-${b.commit.slice(0, 7)}`;
+fs.writeFileSync(path.join(local, `${stamp}.json`), JSON.stringify({ before: a, after: b }, null, 1)); fs.writeFileSync(path.join(local, 'last.md'), md + '\n');
+console.log(md); log(`\nPR本文に貼る表：bench/.local/last.md`);

@@ -1,0 +1,44 @@
+# 計測
+
+`npm run metrics` 1回で、`docs/metrics.md` の数字を前（`origin/main`）と後（いまの作業）で測り、比べた表と採用の判定を出す。表は `bench/.local/last.md` にも書くので、そのままPR本文に貼る。
+
+## 最初に1回だけ
+
+```
+npm run setup            # npm の依存、.venv、Playwright
+```
+
+- 変換の計測には静岡08ND8704の公開LAZが要る。既定の場所はリポジトリの隣の `../srp-data/shizuoka/08ND8704_org.laz`。ほかの場所なら `--laz=...`
+- 表示の計測に使うデモデータ（Releases）は、無ければ自動で取ってくる（`gh` が要る）
+
+## 使い方
+
+| コマンド | 何をするか |
+| --- | --- |
+| `npm run metrics` | 全部を3回ずつ測り、中央値で比べる。採用を決めるときはこれ |
+| `npm run metrics -- --quick` | 1回ずつ。当たりを付けるとき |
+| `npm run metrics -- --only=file` | 変換だけ（大きさ、時間、メモリ、可逆、出力のバイト列） |
+| `npm run metrics -- --only=viewer --line=net5` | 表示だけ、5 Mbpsだけ |
+| `npm run metrics -- --base=ブランチかcommit` | main 以外と比べる |
+| `npm run metrics -- --build` | 形式を変えたとき。先にデモデータを作り直してから測る |
+
+前の結果は commit ごとに `bench/.local/commits/` に残すので、main が変わらない限り、前は1回しか測らない。結果はPCごとに違うので、同じPCで測った前後だけを比べる。
+
+## 置き場所
+
+```
+bench/
+  run.mjs        npm run metrics の本体。前後を測って表と判定を出す
+  file.mjs       変換の指標（1つの checkout の変換ツールで静岡を変換する）
+  viewer.py      表示の指標（ブラウザで比較デモの「1形式ずつ計測する」を動かす。--net、--cpu）
+  decode.mjs     展開だけの速さ（npm run bench:decode）
+  results/       残しておく計測の記録（Gitに入れる）。採用を決めた計測はここに追記する
+  .local/        手元の結果（Gitに入れない）
+    commits/     前（main など）の結果。commit ごと
+    last.md      最後の表
+dist/base/<commit>/   前を測るための main の作業コピー（git worktree）。消してよい
+```
+
+## 測るもの
+
+表示は、比較デモで同じ経路を飛び、そのあと5か所へ移動する。条件は3つ：5 Mbps・往復100 ms、100 Mbps・往復20 ms、100 Mbpsで CPU を4分の1に落としたもの（スマホに近い）。指標の一覧と採用の基準は `docs/metrics.md`。
