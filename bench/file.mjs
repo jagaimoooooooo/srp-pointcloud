@@ -13,8 +13,9 @@ fs.writeFileSync(peak, `import fs from 'node:fs'; process.on('exit', () => fs.wr
 const med = a => [...a].sort((x, y) => x - y)[a.length >> 1], sec = [], mem = []; let bytes = 0, sha = '';
 try {
   for (let i = 0; i < runs; i++) {
+    fs.rmSync(out, { force: true }); fs.rmSync(peakFile, { force: true }); // a run that dies must not leave the last run's output to be read
     const t = performance.now(), r = spawnSync(process.execPath, ['--max-old-space-size=6000', '--import', 'file://' + peak.replaceAll('\\', '/'), path.join(root, 'lib', 'node', 'convert.mjs'), laz, out], { cwd: root, encoding: 'utf8' });
-    if (r.status) { console.error(r.stdout, r.stderr); process.exit(1); }
+    if (r.error || r.signal || r.status !== 0) { console.error(r.stdout, r.stderr, r.error || r.signal || ''); process.exit(1); }
     sec.push((performance.now() - t) / 1000); mem.push(+fs.readFileSync(peakFile, 'utf8') / 1024);
     const b = fs.readFileSync(out), s = createHash('sha256').update(b).digest('hex');
     if (sha && s !== sha) { console.error('出力が実行ごとに違う'); process.exit(1); } bytes = b.length; sha = s;

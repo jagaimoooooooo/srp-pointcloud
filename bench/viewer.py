@@ -15,7 +15,7 @@ async def main(a):
         for net in a.net:
             errors = []
             browser, page = await open_demo(p, serve(a.site, ranged=False) + '?compare' + a.query.replace('?', '&', 1), 900, 700, errors)
-            if a.cpu > 1:  # slower CPU, near a phone: 4 = a quarter of this PC
+            if a.cpu > 1:  # slower main thread: 4 = a quarter. Not the Workers that decode (tried: Emulation.setCPUThrottlingRate sent to them had no effect, 2026-12-26)
                 await (await page.context.new_cdp_session(page)).send('Emulation.setCPUThrottlingRate', {'rate': a.cpu})
             if not await page.evaluate("v=>[...document.getElementById('net').options].some(o=>o.value===v)", net):
                 sys.exit(f'the page has no line "{net}"')
@@ -44,6 +44,6 @@ q.add_argument('--tiles', default='meshopt', choices=['meshopt', 'plain'])
 q.add_argument('--copies', default='1', help='blocks side by side, 1 9 25 ...; default 1: the Shizuoka tile alone, 763万点')
 q.add_argument('--site', default=PUBLIC)
 q.add_argument('--query', default='', help='added to the page URL after ?compare, e.g. ?fine=whole')
-q.add_argument('--cpu', type=float, default=1, help='slow the CPU down by this factor, e.g. 4 (near a phone)')
+q.add_argument('--cpu', type=float, default=1, help='slow the main thread down by this factor, e.g. 4. The decoding Workers keep full speed')
 q.add_argument('--out')
 asyncio.run(main(q.parse_args()))

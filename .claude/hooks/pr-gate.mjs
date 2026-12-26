@@ -5,9 +5,16 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const { check } = await import(pathToFileURL(path.join(root, 'scripts', 'review-check.mjs')).href);
 let raw = ''; for await (const c of process.stdin) raw += c;
 const ev = JSON.parse(raw || '{}'), tool = ev.tool_name || '', inp = ev.tool_input || {};
+// a `gh pr create` that is run, not one that is only mentioned: here-strings, heredocs and quoted text are taken out first, then the command has to start
+// a statement (`gh`, `gh.exe`, a path to it or a variable such as $gh). Draft and help are told by the flags outside the quoted text
+function gate(cmd) {
+  const bare = cmd.replace(/@'[\s\S]*?\n'@|@"[\s\S]*?\n"@/g, ' ').replace(/<<-?\s*['"]?(\w+)['"]?[^\n]*\n[\s\S]*?\n\s*\1\b/g, ' ').replace(/"(?:[^"\\`]|\\.|`.)*"|'[^']*'/g, m => /(?:^["']|[\\/])gh(?:\.exe)?["']$/.test(m) ? 'gh' : '""');
+  const at = /(?:^|[;\n|]|&&|\|\|)\s*(?:&\s*)?(?:\S*[\\/])?(?:gh(?:\.exe)?|\$\{?\w*gh\w*\}?)\s+pr\s+create\b([^;\n|]*)/i.exec(bare);
+  return !!at && !/(?:^|\s)(?:--draft|-d|--help|-h)(?=\s|=|$)/.test(at[1]);
+}
 let body = null;
 if (/create_pull_request$/.test(tool)) { if (!inp.draft) body = inp.body || ''; }
-else if (typeof inp.command === 'string' && /\bgh(\.exe)?["']?\s+pr\s+create\b/.test(inp.command) && !/\s(--draft|-d|--help|-h)\b/.test(inp.command)) {
+else if (typeof inp.command === 'string' && gate(inp.command)) {
   const file = /(?:--body-file|-F)[\s=]+("([^"]+)"|'([^']+)'|(\S+))/.exec(inp.command);
   const p = file && (file[2] || file[3] || file[4]);
   body = p && p !== '-' && fs.existsSync(path.resolve(ev.cwd || process.cwd(), p)) ? fs.readFileSync(path.resolve(ev.cwd || process.cwd(), p), 'utf8') : inp.command;

@@ -11,3 +11,8 @@
 /scripts/demo-data.sha256     @jagaimoooooooo @u-kitazawa
 /CONTRIBUTING.md              @jagaimoooooooo @u-kitazawa
 /REVIEW.md                    @jagaimoooooooo @u-kitazawa
+# 判定を出す道具。PRが自分の判定を甘くできないように
+/scripts/review-check.mjs      @jagaimoooooooo @u-kitazawa
+/bench/run.mjs                @jagaimoooooooo @u-kitazawa
+/bench/file.mjs               @jagaimoooooooo @u-kitazawa
+/bench/viewer.py              @jagaimoooooooo @u-kitazawa
