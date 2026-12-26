@@ -35,7 +35,7 @@ async def colours(p, errors):
     await page.evaluate("fly(false);cam.dist=300;cam.pitch=.9;cam.yaw=-.8;cam.x=cam.y=0")
     await page.wait_for_function("eng.srp.want>0&&eng.srp.shown>=eng.srp.want&&!eng.srp.jobs.size&&!eng.srp.near.some(s=>!s.fine)", timeout=40000)
     before = await page.evaluate("eng.srp.bytes")
-    # the first try to read the model of the classes fails: the page says so beside the points, not over them, and tries again
+    # the first try to read the model of the classes fails: the page says so below the points, not over them, and tries again
     with open(os.path.join(PUBLIC, 'demo-srp.bin'), 'rb') as f:
         model, failed = int.from_bytes(f.read(256)[200:208], 'little'), []
 
@@ -47,7 +47,7 @@ async def colours(p, errors):
     await page.route('**/demo-srp.bin', broken)
     await page.select_option('#color', 'class')
     try:
-        await page.wait_for_function("document.getElementById('info').textContent.includes('分類を読めませんでした')", timeout=20000)
+        await page.wait_for_function("document.getElementById('legend').innerText.includes('分類を読めなかった')", timeout=20000)
         said = await page.evaluate("document.getElementById('load').hidden")
     except Exception:
         said = False
