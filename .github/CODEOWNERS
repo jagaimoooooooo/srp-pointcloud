@@ -1,0 +1,13 @@
+# ここに載った場所を変えるPRは、もう1人の承認が要る（REVIEW.md の「承認が要る」）。載っていない場所は、自動チェックが通れば出した本人がマージしてよい
+# 出した本人は自分のPRを承認できないので、2人を並べておけば、必ず相手の承認になる
+/format/                      @jagaimoooooooo @u-kitazawa
+/lib/core/                    @jagaimoooooooo @u-kitazawa
+/lib/rust/Cargo.toml          @jagaimoooooooo @u-kitazawa
+/lib/rust/Cargo.lock          @jagaimoooooooo @u-kitazawa
+/package.json                 @jagaimoooooooo @u-kitazawa
+/package-lock.json            @jagaimoooooooo @u-kitazawa
+/.github/                     @jagaimoooooooo @u-kitazawa
+/.claude/                     @jagaimoooooooo @u-kitazawa
+/scripts/demo-data.sha256     @jagaimoooooooo @u-kitazawa
+/CONTRIBUTING.md              @jagaimoooooooo @u-kitazawa
+/REVIEW.md                    @jagaimoooooooo @u-kitazawa
