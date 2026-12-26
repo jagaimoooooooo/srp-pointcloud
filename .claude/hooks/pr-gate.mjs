@@ -15,17 +15,18 @@ function gate(raw) {
     .replace(/"(?:[^"\\`]|\\.|`.)*"|'[^']*'/g, m => /(?:^["']|[\\/])gh(?:\.exe)?["']$/.test(m) ? m.replace(/["']/g, ' ') : m[0] + ' '.repeat(m.length - 2) + m.at(-1));
   const at = /(?:^|[;\n|&(]|\b(?:then|do|else)\b)\s*(?:\w+=\S*\s+)*(?:&\s*)?(?:\S*[\\/])?(?:gh(?:\.exe)?|\$(?:env:)?\{?\w*gh\w*\}?)\s+pr\s+create\b([^;\n|&)]*)/i.exec(bare);
   if (!at || /(?:^|\s)(?:--draft(?!=false)|-d|--help|-h)(?=\s|=|$)/.test(at[1])) return null;
-  const from = at.index + at[0].length - at[1].length; return cmd.slice(from, from + at[1].length);
+  const from = at.index + at[0].length - at[1].length; return { seg: cmd.slice(from, from + at[1].length), bare: at[1], before: cmd.slice(0, from) };
 }
 let body = null;
 if (/create_pull_request$/.test(tool)) { if (!inp.draft) body = inp.body || ''; }
 else if (typeof inp.command === 'string') {
-  const seg = gate(inp.command);
-  if (seg != null) {
-    // the body file of this gh pr create only. A path the shell has to expand ($env:TEMP, ~, %X%), or a file the same command writes first (so not there yet),
-    // cannot be read here: let it pass, the CI check (review.yml) still reads the PR
-    const file = /(?:--body-file|-F)[\s=]+("([^"]+)"|'([^']+)'|(\S+))/.exec(seg), p = file && (file[2] || file[3] || file[4]), at = p && path.resolve(ev.cwd || process.cwd(), p);
-    body = !file ? seg : p === '-' || /[$~%]/.test(p) || !fs.existsSync(at) ? null : fs.readFileSync(at, 'utf8');
+  const g = gate(inp.command);
+  if (g) {
+    // the body file of this gh pr create only: the flag is found outside the quoted text (a title may say "-F"), its value is read from the command itself.
+    // A path the shell has to expand ($env:TEMP, ~, %X%), or a file that an earlier part of the same command writes (so not there yet), cannot be read here:
+    // let it pass, the CI check (review.yml) still reads the PR. Any other missing file is no record
+    const f = /(?:^|\s)(?:--body-file|-F)[\s=]+/.exec(g.bare), v = f && /^("([^"]+)"|'([^']+)'|(\S+))/.exec(g.seg.slice(f.index + f[0].length)), p = v && (v[2] || v[3] || v[4]), at = p && path.resolve(ev.cwd || process.cwd(), p);
+    body = !f ? g.seg : !p ? '' : p === '-' || /[$~%]/.test(p) || (!fs.existsSync(at) && g.before.includes(p)) ? null : fs.existsSync(at) ? fs.readFileSync(at, 'utf8') : '';
   }
 }
 if (body !== null) {

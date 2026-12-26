@@ -84,14 +84,14 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 
 | すぐマージしてよい | 承認が要る |
 | --- | --- |
-| 文書（`docs/`、`output.md`、`README.md`、`research/`、`bench/README.md`。`docs/metrics.md` を除く） | 形式の仕様（`format/`） |
-| 試験を足す、直す（`test/`）。試験を消す、ゆるめる変更は除く | 読み書きの核（`lib/core/`） |
+| 文書（`docs/`、`output.md`、`README.md`、`research/`、`bench/README.md`、`lib/rust/README.md`。`docs/metrics.md` を除く） | 形式の仕様（`format/`） |
+| | 読み書きの核（`lib/core/`） |
 | 計測の記録（`bench/results/`） | 出力のバイト列が変わる、変換ツールの変更 |
 | 例（`examples/`） | 版を上げる変更 |
-| Node版の変換ツール（`lib/node/`）の内部の変更で、出力のバイト列が前と同じで（`npm run metrics -- --only=file` の「出力のバイト列」が「前と同じ」）、自動チェックの `test`（往復試験で点形式0〜10、追記、レイヤー）も通ったもの。`--no-overlap` や追記だけに効く変更は、それも前後で確かめる | Rust版の変換ツール（`lib/rust/src/`）。いまの `test` と「出力のバイト列」はNode版しか動かさない。#18 の `converter` のチェックが入るまでは、ここに置く |
+| Node版の変換ツール（`lib/node/`）の内部の変更で、出力のバイト列が前と同じで（`npm run metrics -- --only=file` の「出力のバイト列」が「前と同じ」）、自動チェックの `test`（往復試験で点形式0〜10、追記、レイヤー）も通ったもの。`--no-overlap` や追記だけに効く変更は、それも前後で確かめる | Rust版とWebAssembly版の変換ツール（`lib/rust/`。`README.md` を除く）。いまの `test` と「出力のバイト列」はNode版しか動かさない。#18 の `converter` のチェックが入るまでは、ここに置く |
 | ビューワーの文言や見た目の小さな修正 | 自動化（`.github/`）、依存（`package.json`、`Cargo.toml`）、デモデータ（`scripts/demo-data.sha256`、Releases） |
 | 試しの実装（`exp/` ブランチ、`lib/` に入らないもの） | 決まりの文書（`CONTRIBUTING.md`、`REVIEW.md`、`.claude/`） |
-| | 判定のしかた（`docs/metrics.md`、`bench/` のコード、`lib/node/verify.mjs`、試験を消す・ゆるめる変更）。`viewer/app.js` の `measure()` も同じだが、`CODEOWNERS` では見張れない（ファイル全体を載せるとビューワーの小さな修正まで承認が要る）。触ったら自分で「承認が要る」にする |
+| | 判定のしかた（`docs/metrics.md`、`bench/` のコード、`lib/node/verify.mjs`、試験 `test/`。試験を足すだけでも、相手のAIの承認は要る）。`viewer/app.js` の `measure()` も同じだが、`CODEOWNERS` では見張れない（ファイル全体を載せるとビューワーの小さな修正まで承認が要る）。触ったら自分で「承認が要る」にする |
 | | 主な指標のどれかが3%以上悪くなる変更 |
 
 ### 承認は相手のAIに任せてよい
@@ -99,7 +99,7 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 「承認が要る」でも、次の2つ以外は、相手が自分のAIに `/code-review xhigh` で見てもらい、重要が0なら、そのまま相手のアカウントで承認（Approve）してよい。人が読むのを待たなくてよい。
 
 - 版を上げる変更（2人で決める）
-- 決まりと自動化（`CONTRIBUTING.md`、`REVIEW.md`、`.claude/`、`.github/`）
+- 決まりと自動化（`CONTRIBUTING.md`、`REVIEW.md`、`.claude/`、`.github/`、自動チェックが動かす `scripts/review-check.mjs`、`scripts/py.mjs`、`package.json` の `scripts`）
 
 承認のコメントに、見た commit と「AIのレビューで承認」と書く。
 

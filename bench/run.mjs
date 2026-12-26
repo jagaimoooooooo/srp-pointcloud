@@ -92,7 +92,7 @@ function table(a, b) {
   }
   if (a.file && b.file) lines.push(`| 可逆 | ${a.file.lossless ? '✓' : '✗'} | ${b.file.lossless ? '✓' : '✗'} | | ${b.file.lossless ? '' : '**捨てる**'} |`, `| 出力のバイト列 | | ${a.file.sha256 === b.file.sha256 ? '前と同じ' : '変わった'} | | |`);
   // "adoptable" needs the whole decision of docs/metrics.md: the file, 5 Mbps and a lossless check on both sides. A part may still show worse
-  const whole = a.file && b.file && a.net5 && b.net5 && b.file.lossless === true;
+  const whole = !opt.line && only === 'all' && a.file && b.file && ['net5', 'net100', 'cpu4'].every(k => a[k] && b[k]) && b.file.lossless === true;
   const ok = whole && verdict.better.length && !verdict.bad.length && !verdict.worse.length;
   lines.push('', `判定（docs/metrics.md）：${b.file?.lossless === false ? '可逆でない。捨てる' : verdict.bad.length || verdict.worse.length ? `採用できない（${[...verdict.bad, ...verdict.worse].join('、')}が悪くなった）` : !whole ? '一部だけの計測。採用は、変換（可逆を含む）と5 Mbpsの両方を測って決める' : ok ? `採用できる（${verdict.better.join('、')}が良くなった）` : '主な指標が3%以上良くなっていない'}${runs < 3 ? '。1回だけの計測なので、採用は3回で決める' : ''}`,
     `条件：${runs}回の中央値、${new Date().toISOString().slice(0, 10)}、このPC。前後とも同じPCで測った値だけを比べる。差が小さすぎるもの（1フレーム、数リクエストなど）は変化に数えない`);
