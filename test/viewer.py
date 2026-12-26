@@ -1,6 +1,6 @@
 """The demo in a real browser: all three formats load completely, a click shows the attributes,
 and a file whose index is split into pages shows as many points as the same file in one page. usage: python3 test/viewer.py"""
-import asyncio, os, shutil, subprocess, sys, tempfile
+import asyncio, os, shutil, subprocess, sys, tempfile, time
 from playwright.async_api import async_playwright
 from browser import PUBLIC, open_demo, serve
 
@@ -27,6 +27,51 @@ async def split_index(p, errors):
             shown.append(await view.evaluate("({shown:eng.srp.shown,want:eng.srp.want,pages:eng.srp.pages.size})"))
             await browser.close()
     return shown
+
+
+async def colours(p, errors):
+    """SRP alone, coloured by class: every point on the screen gets its class, and photo colours read nothing more"""
+    browser, page = await open_demo(p, serve() + '?srp=demo-srp.bin', 1280, 800, errors)
+    await page.evaluate("fly(false);cam.dist=300;cam.pitch=.9;cam.yaw=-.8;cam.x=cam.y=0")
+    await page.wait_for_function("eng.srp.want>0&&eng.srp.shown>=eng.srp.want&&!eng.srp.jobs.size&&!eng.srp.near.some(s=>!s.fine)", timeout=40000)
+    before = await page.evaluate("eng.srp.bytes")
+    # the first try to read the classes, and the first to read their model, fails: the page says so below the points, not over them, and tries again
+    with open(os.path.join(PUBLIC, 'demo-srp.bin'), 'rb') as f:
+        head = f.read(256)
+    style, model, failed = int.from_bytes(head[128:136], 'little'), int.from_bytes(head[200:208], 'little'), []
+    until = [0]
+
+    async def broken(route):
+        start = int((route.request.headers.get('range') or 'bytes=0-').split('=')[1].split('-')[0])
+        kind = 'model' if start == model else 'node' if start > style else None  # and the first request for the classes of some nodes
+        if kind and (kind not in failed or kind == 'model' and time.monotonic() < until[0]):  # the model stays out of reach for a second: one request in that time, not one for each node
+            if kind == 'model' and kind not in failed:
+                until[0] = time.monotonic() + 1
+            failed.append(kind)
+            return await route.abort()
+        await route.continue_()
+    await page.route('**/demo-srp.bin', broken)
+    await page.select_option('#color', 'class')
+    try:
+        await page.wait_for_function("document.getElementById('legend').innerText.includes('分類を読めなかった')", timeout=20000)
+        said = await page.evaluate("document.getElementById('load').hidden")
+    except Exception:
+        said = False
+    try:
+        await page.wait_for_function("(l=>l.length&&l.every(s=>s.clsN>=s.drawn))([...eng.srp.state.values()].filter(s=>s.stamp===eng.srp.stamp&&s.drawn))", timeout=40000)
+        await page.wait_for_function("!document.getElementById('legend').innerText.includes('分類を読めなかった')", timeout=5000)  # the panel is brought up to date about 5 times a second
+    except Exception:
+        pass
+    # 255 in the buffer of a node: class not known yet
+    r = await page.evaluate("""() => { const g = document.getElementById('cv').getContext('webgl2'); let points = 0, unknown = 0; for (const s of eng.srp.state.values()) { if (s.stamp !== eng.srp.stamp || !s.drawn || !s.buf[3]) continue; const o = new Uint8Array(s.clsN); g.bindBuffer(g.COPY_READ_BUFFER, s.buf[3]); g.getBufferSubData(g.COPY_READ_BUFFER, 0, o); points += o.length; unknown += o.filter(c => c === 255).length; } return { points, unknown, shown: eng.srp.shown }; }""")
+    r['regions'] = await page.evaluate("[...eng.srp.state.values()].filter(s=>s.stamp===eng.srp.stamp&&s.drawn).reduce((a,s)=>a+s.nd.styleLen,0)")
+    r |= {'failed once': sorted(failed) == ['model', 'node'] and said, 'legend': await page.inner_text('#legend'), 'bytes': await page.evaluate("eng.srp.bytes") - before}
+    now = await page.evaluate("eng.srp.bytes")
+    await page.select_option('#color', 'rgb')
+    await page.wait_for_timeout(1000)
+    r['back'] = await page.evaluate("eng.srp.bytes") - now
+    await browser.close()
+    return r
 
 
 async def exact(p, errors):
@@ -88,6 +133,10 @@ async def main():
             await browser.close()
         else:
             print('Shizuoka alone: skipped,', HOME, 'is not in viewer/')
+        paint = await colours(p, errors)
+        print('colours by class', paint, sep='\n  ')
+        if not (paint['points'] == paint['shown'] > 0 and paint['unknown'] == 0 and paint['failed once'] and paint['legend'] == '2 地表\n6 建物' and paint['regions'] <= paint['bytes'] < 1.15 * paint['regions'] and paint['back'] == 0):
+            bad.append('colours by class')
         views = await exact(p, errors)
         print('exact low bits', *views, sep='\n  ')
         if not all(v['complete'] and v['have'] == v['need'] > 0 for v in views):

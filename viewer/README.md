@@ -18,6 +18,8 @@
 | `?srp=<ファイル名>` | 同じフォルダーのSRPファイル1つ。隣に `<名前>.json`（`title` と、出典のHTMLの `credit`）を置くと、説明と出典を差し替える |
 | `cesium/` | 既定の表示と同じ6,218万点を、改造していないCesiumJSで、地理院タイルに重ねて表示する。CesiumJSと `lib/` は `npm run build:cesium` で `cesium/vendor/` に写す（Gitには入れない）。Pagesのワークフローも同じことをする |
 
+SRPだけの表示では、「点の色」で分類の色分けに切り替えられます。分類は強度と同じブロックに入っているので、強度も一緒に読みます。静岡の点群の分類は、確かめた4図郭（08ND7774、7783、8703、8704）では2と6だけで、約8割が6です。
+
 既定の表示の点群は `npm run build:center` で、公開されているLAZから作ります。比較の点群は、タグ `shizuoka-data-v0.8` のReleasesにあります（`gh release download shizuoka-data-v0.8 --dir viewer --pattern '*.bin'`）。
 
 ## 開発
