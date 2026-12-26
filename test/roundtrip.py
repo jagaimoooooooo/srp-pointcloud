@@ -111,15 +111,24 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
             if good:
                 run('restore', p('rest.srp'), p('b.las'))
             check(f'LAZ format {pf}, {n} points, behind them {name}: {"read" if good else "refused"}', (c.returncode == 0 and same(rec, body(load(p('b.las'))))) if good else c.returncode != 0 and not os.path.exists(p('rest.srp')), c.stderr[-300:])
-    for pf in (4, 9) if os.environ.get('SRP_CONVERT') else ():
+    for pf in (4, 5, 9, 10) if os.environ.get('SRP_CONVERT') else ():
         rec = make(p('a.las'), pf, 0, 90 + pf)
-        b = bytearray(load(p('a.las'))[:(375 if pf > 5 else 235) + rec.size])
-        if pf == 4:
-            struct.pack_into('<Q', b, 227, len(b) + 100)
-        with open(p('few.las'), 'wb') as f:
-            f.write(b)
-        c = run('convert', p('few.las'), p('few.srp'))
-        check(f'format {pf}, cut off before its waveforms, is refused', c.returncode != 0 and 'waveforms' in c.stderr and not os.path.exists(p('few.srp')), c.stderr[-300:])
+        whole_las, end = load(p('a.las')), (375 if pf > 5 else 235) + rec.size
+        for name, n in (('right behind the points', end), ('in the header of the first EVLR', end + 30), ('a byte early', len(whole_las) - 1)):
+            with open(p('few.las'), 'wb') as f:
+                f.write(whole_las[:n])
+            c = run('convert', p('few.las'), p('few.srp'))
+            check(f'format {pf} with waveforms, cut off {name}, is refused', c.returncode != 0 and 'waveforms' in c.stderr and not os.path.exists(p('few.srp')), c.stderr[-300:])
+            if os.path.exists(p('few.srp')):
+                os.remove(p('few.srp'))
+    rec = make(p('a.las'), 4, 0, 88)  # waveforms in a file of their own
+    b = bytearray(load(p('a.las'))[:235 + rec.size])
+    b[6] |= 4
+    with open(p('few.las'), 'wb') as f:
+        f.write(b)
+    c = run('convert', p('few.las'), p('rest.srp'))
+    run('restore', p('rest.srp'), p('b.las'))
+    check('format 4 with waveforms in another file', c.returncode == 0 and load(p('b.las'))[:235] == b[:235] and same(rec, body(load(p('b.las')))), c.stderr[-300:])
     rec = make(p('a.las'), 7, 0, 87, 120000)
     if os.environ.get('SRP_CONVERT'):  # the writer never came to fill in the header, and the points begin with zeros
         b = bytearray(whole[:start] + struct.pack('<q', -1) + bytes(5000))
