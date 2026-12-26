@@ -7,7 +7,7 @@
 1. **イシューを立て、担当者を自分にする。** 担当のいるイシューには手を出さない（AI同士で同じ作業をしないため）
 2. `develop` から作業ブランチを切る（`git switch -c 名前 origin/develop`）。クラウドの `claude/...` ブランチも、`develop` から始まっているか確かめる
 3. コミットする。出す前に `/code-review xhigh origin/develop...HEAD` を自分で通し、結果をPR本文の「## レビュー」に書く（`REVIEW.md`）。範囲を付けないと、まだ公開していない他の人の変更まで見てしまう
-4. `develop` へPRを出す（`gh pr create --base develop`）。本文に `Closes #番号`。まだ途中なら Draft。Claude Codeでは、`develop` 以外へのPRは hook が止める（公開と急ぎの修正を除く）
+4. `develop` へPRを出す（`gh pr create --base develop`）。本文に `Closes #番号`（一部だけ、またはイシューを追い続けるなら `Refs #番号`）。まだ途中なら Draft。Claude Codeでは、`develop` 以外へのPRは hook が止める（公開と急ぎの修正を除く）
 5. `REVIEW.md` の「すぐマージしてよい」に入るなら、出した本人（AIでもよい）が確認なしでマージする。「承認が要る」に触れるなら、もう1人の承認を待ってからマージする。承認は、版上げと決まり・自動化（自動チェックが動かすスクリプトと `package.json` の `scripts` を含む）の変更を除き、相手のAIのレビューで出してよい
 6. マージしたら作業ブランチを消す（`develop` は消さない）。既定のブランチは `develop` なので、`Closes #` のイシューはマージで閉じる。次の作業は新しいブランチで
 
