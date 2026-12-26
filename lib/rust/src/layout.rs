@@ -351,6 +351,9 @@ pub fn last_part(path: &std::path::Path) -> Res<(u64, u64)> {
         if size - at < length {
             return Err(bad("the file is incomplete").into());
         }
+        if needs(&f, at, length, &h)?.is_none_or(|n| n > length) {
+            return Err(bad("the length of a part does not fit what is in it").into());
+        }
         if next == 0 {
             return Ok((at + 216, at + length));
         }
@@ -359,4 +362,24 @@ pub fn last_part(path: &std::path::Path) -> Res<(u64, u64)> {
         }
         at = next;
     }
+}
+
+/// How long the part at `at` has to be for everything its header `h` and its metadata name, or None if they point outside of `length`
+fn needs(f: &File, at: u64, length: u64, h: &[u8]) -> Res<Option<u64>> {
+    let meta = u64_at(h, 144);
+    let index = u64_at(h, 88).checked_add(u32_at(h, 96) as u64);
+    let style = u64_at(h, 200).checked_add(u32_at(h, 208) as u64);
+    if index.is_none_or(|e| e > meta) || style.is_none_or(|e| e > meta) || (112..144).step_by(8).any(|o| u64_at(h, o) > meta) || meta > length - 4 {
+        return Ok(None);
+    }
+    let data = meta + 4 + u32_at(&slice(f, at + meta, at + meta + 4)?, 0) as u64;
+    if data > length {
+        return Ok(None);
+    }
+    // the blocks of the metadata: checksums, headers and what stood behind the points
+    let json = slice(f, at + meta + 4, at + data)?;
+    let json = String::from_utf8_lossy(&json);
+    let number = |s: &str| s.trim_start().split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse::<u64>().ok());
+    let ends: Option<Vec<u64>> = json.split("\"offset\":").skip(1).map(|s| number(s)?.checked_add(number(s.split_once("\"length\":")?.1)?)?.checked_add(data)).collect();
+    Ok(ends.and_then(|e| e.into_iter().max()))
 }
