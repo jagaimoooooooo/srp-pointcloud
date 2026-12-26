@@ -15,15 +15,16 @@ function gate(raw) {
     .replace(/"(?:[^"\\`]|\\.|`.)*"|'[^']*'/g, m => /(?:^["']|[\\/])gh(?:\.exe)?["']$/.test(m) ? m.replace(/["']/g, ' ') : m[0] + ' '.repeat(m.length - 2) + m.at(-1));
   const at = /(?:^|[;\n|&(]|\b(?:then|do|else)\b)\s*(?:\w+=\S*\s+)*(?:&\s*)?(?:\S*[\\/])?(?:gh(?:\.exe)?|\$(?:env:)?\{?\w*gh\w*\}?)\s+pr\s+create\b([^;\n|&)]*)/i.exec(bare);
   if (!at || /(?:^|\s)(?:--draft(?!=false)|-d|--help|-h)(?=\s|=|$)/.test(at[1])) return null;
-  const from = at.index + at[0].length - at[1].length; return { seg: cmd.slice(from, from + at[1].length), bare: at[1], before: cmd.slice(0, from) };
+  const from = at.index + at[0].length - at[1].length; return { seg: cmd.slice(from, from + at[1].length), bare: at[1], before: cmd.slice(0, from), rest: cmd.slice(from) };
 }
 // the value of a flag of this gh pr create, found outside the quoted text and read from the command itself
 const flag = (g, re) => { const f = re.exec(g.bare), v = f && /^("([^"]+)"|'([^']+)'|(\S+))/.exec(g.seg.slice(f.index + f[0].length)); return v ? v[2] || v[3] || v[4] : null; };
 const branch = () => { try { return execFileSync('git', ['branch', '--show-current'], { cwd: ev.cwd || process.cwd(), encoding: 'utf8' }).trim(); } catch { return ''; } };
-// work goes to develop (CONTRIBUTING.md). Only develop itself (a release) and hotfix/ branches go to main. With no --base, gh takes the default branch, which is develop since 2026-12-26
-const wrongBase = (base, head) => (base || 'develop') !== 'develop' && !(head === 'develop' || /^hotfix\//.test(head || ''));
+// work goes to develop (CONTRIBUTING.md). Only develop itself (a release) and hotfix/ branches go to main. With no --base, gh takes the branch's gh-merge-base\n// (set by gh issue develop --base), else the default branch, which is develop since 2026-12-26. A base this hook cannot read counts as wrong
+const mergeBase = h => { try { return execFileSync('git', ['config', `branch.${h}.gh-merge-base`], { cwd: ev.cwd || process.cwd(), encoding: 'utf8' }).trim(); } catch { return ''; } };
+const wrongBase = (base, head) => base !== 'develop' && !(head === 'develop' || /^hotfix\//.test(head || ''));
 let body = null, base = null;
-if (/create_pull_request$/.test(tool)) { if (!inp.draft) { body = inp.head === 'develop' ? null : inp.body || ''; if (wrongBase(inp.base, inp.head)) base = inp.base; } }
+if (/create_pull_request$/.test(tool)) { if (!inp.draft) { body = inp.head === 'develop' ? null : inp.body || ''; if (wrongBase(inp.base, inp.head)) base = inp.base || '（base なし）'; } }
 else if (typeof inp.command === 'string') {
   const g = gate(inp.command);
   if (g) {
@@ -33,7 +34,9 @@ else if (typeof inp.command === 'string') {
     const f = /(?:^|\s)(?:--body-file[\s=]+|-F[\s=]*)/.exec(g.bare), p = flag(g, /(?:^|\s)(?:--body-file[\s=]+|-F[\s=]*)/), at = p && path.resolve(ev.cwd || process.cwd(), p);
     body = !f ? g.seg : !p ? '' : p === '-' || /[$~%]/.test(p) || (!fs.existsSync(at) && g.before.includes(p)) ? null : fs.existsSync(at) ? fs.readFileSync(at, 'utf8') : '';
     const b = flag(g, /(?:^|\s)(?:--base[\s=]+|-B[\s=]*)/), h = flag(g, /(?:^|\s)(?:--head[\s=]+|-H[\s=]*)/) || branch();
-    if (!(b && /[$%]/.test(b)) && wrongBase(b, h)) base = b;
+    // no --base seen: unseen is not the same as absent. A --base or -B past the part read (after a bracket), or arguments spread from a variable, cannot be checked
+    const unread = !b && (/(?:^|\s)(?:--base|-[a-zA-Z]*B)/.test(g.rest) || /(?:^|\s)@\w|\[@\]|\$\{?\w+\[/.test(g.rest)), eff = b || (unread ? '' : mergeBase(h) || 'develop');
+    if (!(b && /[$%]/.test(b)) && wrongBase(eff, h)) base = eff || '読めない（--base develop を、かっこや変数の外に書く）';
     if (base === null && h === 'develop') body = null; // a release has no review record of its own (CONTRIBUTING.md)
   }
 }
