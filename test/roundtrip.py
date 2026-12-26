@@ -115,6 +115,21 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
             check(f'LAZ format {pf}, fixed chunks, the table cut short, is read', c.returncode == 0 and same(rec, body(load(p('b.las')))), c.stderr[-300:])
         else:
             check(f'LAZ format {pf}, fixed chunks, the table cut short, is refused with a reason', c.returncode != 0 and 'srp-convert' in c.stderr and not os.path.exists(p('rest.srp')), c.stderr[-300:])
+        if pf == 7:  # a chunk past the header's count whose first point has a raw X of 0 is not empty: it holds points, and they are not dropped
+            make(p('a.las'), pf, 0, 120 + pf, 120000)
+            b = bytearray(load(p('a.las')))
+            b[375 + 100000 * 36:375 + 100000 * 36 + 4] = bytes(4)
+            with open(p('a.las'), 'wb') as f:
+                f.write(b)
+            pack(p('a.las'), p('few.laz'), pf, 0, None)
+            b = bytearray(load(p('few.laz')))
+            struct.pack_into('<Q', b, 247, 100000)
+            with open(p('few.laz'), 'wb') as f:
+                f.write(b)
+            if os.path.exists(p('few.srp')):
+                os.remove(p('few.srp'))
+            c = run('convert', p('few.laz'), p('few.srp'))
+            check('LAZ format 7, 20000 points too few in the header, the next chunk beginning at X 0, is noticed', c.returncode != 0 and not os.path.exists(p('few.srp')), c.stderr[-300:])
         for sizes in (None, [30000, 40000, 30000]) if not os.environ.get('SRP_CONVERT') else ():  # the Rust one is not checked for this yet
             pack(p('a.las'), p('a.laz'), pf, 0, sizes)
             b = bytearray(load(p('a.laz')))
