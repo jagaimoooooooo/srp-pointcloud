@@ -6,7 +6,7 @@
 
 - 2026-12-25：表示データは VIRTUAL SHIZUOKA（静岡県の3次元点群）にする（本人の希望）。調べた内容は下の「VIRTUAL SHIZUOKA」。まず1タイルで試す
 - 2026-12-25：評価指標を先に決め、AIが指標を見ながら改良を繰り返せるようにする。草案は [docs/metrics.md](docs/metrics.md)。しきい値は仮置き
-- 2026-12-25：bundleの履歴を土台に、`engine/`・`format/` の構成へ組み替えた（`docs/handoff.md`）
+- 2026-12-25：bundleの履歴を土台に、`engine/`・`format/` の構成へ組み替えた（引き継ぎ書 `docs/handoff.md` に書いた。2026-12-26に消し、git の履歴に残る）
 - 2026-12-25：役割ごとの構成に整えた。`engine/` は `viewer/` に、`format/` のコードは `lib/core/` と `lib/node/` に、`tools/` は `scripts/` に移した。`format/` は仕様書だけにした
 
 ## VIRTUAL SHIZUOKA（2026-12-25に確認）

@@ -56,7 +56,7 @@ npm run site                                                 # 公式サイト�
 | `bench/` | 計測ツールと結果 |
 | `scripts/` | `viewer/` の生成物、デモデータ、配布用zipの作成と、範囲取得に対応した開発サーバー |
 | `.claude/` | Claude用の[開発の約束](.claude/CLAUDE.md) |
-| `docs/` | 設計書、計測、要件、調べた文献、[引き継ぎ書](docs/handoff.md) |
+| `docs/` | 設計書、計測、要件、調べた文献、開発の進め方を決めた理由 |
 | `research/` | 採用を決めるまでの実験コード（当時のまま） |
 | `output.md` | 判断が必要な点と、次の改良案 |
 | `CHANGELOG.md` | 版ごとの変更 |
@@ -72,6 +72,8 @@ npm run test:viewer                    # ブラウザで3形式を表示（Chrom
 npm run bench                          # 模擬回線での計測
 npm run build:codec && npm run build:site   # lib/core/ を変えた後
 ```
+
+`build:center` の結果は、Node.jsの版（zlib）が違うとバイト単位で変わることがある。`scripts/demo-data.sha256` と Pages のワークフローは Node.js 22.24.0 の値。版が違ってハッシュが合わないときは、sha256 を書き換えず、`npm run verify` で点の一致を確かめる。
 
 ## ライセンス
 
