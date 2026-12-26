@@ -27,7 +27,7 @@ def run(tool, *args, cwd=None):
     if tool == 'convert' and os.environ.get('SRP_CONVERT'):  # another converter, e.g. lib/rust/target/release/srp-convert
         return subprocess.run([os.path.abspath(os.environ['SRP_CONVERT']), *args], capture_output=True, text=True, cwd=cwd, timeout=60)
     if tool == 'append' and (os.environ.get('SRP_CONVERT') or '.mjs')[-4:] != '.mjs':  # a program can append as well, the WebAssembly module cannot
-        return run('convert', 'append', *args)
+        return run('convert', 'append', *args, cwd=cwd)
     return subprocess.run(['node', os.path.join(SRC, tool + '.mjs'), *args], capture_output=True, text=True, cwd=cwd)
 
 
@@ -216,11 +216,20 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         got = struct.unpack_from('<16Q', b, 247) if pf > 5 else struct.unpack_from('<6I', b, 107)
         bounds = np.stack([xyz.max(0), xyz.min(0)], 1).reshape(-1) * .001
         check(f'format {pf} box: header fits the points', 0 < len(R) < 70000 and got == (len(R), *rets[1:16 if pf > 5 else 6]) and np.allclose(struct.unpack_from('<6d', b, 179), bounds, 0, 1e-9))
-    rec = make(p('a.las'), 3, 0, 24)  # names without a folder, as in the README (#61)
-    for name in ('bare.srp', 'layer.srp'):
-        c = run('convert', *(['old=a.las', 'a.las'] if name == 'layer.srp' else ['a.las']), name, cwd=T)
-        run('restore', p(name), p('b.las'), '0')
-        check(f'names without a folder, {name}', c.returncode == 0 and same(rec, body(load(p('b.las')))), c.stderr[-300:])
+    recs = [make(p('n0.las'), 3, 0, 24, 9000), make(p('n1.las'), 3, 0, 25, 8000)]  # names without a folder, as in the README (#61)
+    for name, args in (('one file', ['n0.las']), ('two layers', ['old=n0.las', 'n1.las']), ('two files', ['n0.las,n1.las']), ('append', ['n0.las'])):
+        c = run('convert', *args, 'n.srp', cwd=T)
+        if name == 'append' and c.returncode == 0:
+            c = run('append', 'n.srp', 'n1.las', cwd=T)
+        ok = c.returncode == 0
+        for i, rec in enumerate(recs[:1] if name == 'one file' else recs):
+            with open(p('b.las'), 'wb'):
+                pass
+            ok = ok and run('restore', 'n.srp', 'b.las', str(i), cwd=T).returncode == 0 and same(rec, body(load(p('b.las'))))
+        check(f'names without a folder, {name}', ok, c.stderr[-300:])
+    before = load(p('n0.las'))
+    c = run('convert', 'n0.las', p('n0.las'), cwd=T)
+    check('an output that is also an input is refused', c.returncode != 0 and load(p('n0.las')) == before, c.stderr[-300:])
     r = run('convert', ','.join(f'f{i}.las' for i in range(257)), p('many.srp'))
     check('more than 256 input files are refused', r.returncode != 0 and 'at most 256' in r.stderr)
 
