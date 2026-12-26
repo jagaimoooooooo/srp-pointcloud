@@ -73,6 +73,8 @@ npm run bench                          # 模擬回線での計測
 npm run build:codec && npm run build:site   # lib/core/ を変えた後
 ```
 
+`build:center` の結果は、Node.jsの版（zlib）が違うとバイト単位で変わることがある。`scripts/demo-data.sha256` と Pages のワークフローは Node.js 22.24.0 の値。版が違ってハッシュが合わないときは、sha256 を書き換えず、`npm run verify` で点の一致を確かめる。
+
 ## ライセンス
 
 このリポジトリのコードのライセンスは未定です。同梱しているlaz-perf（Apache License 2.0）とmeshoptimizer（MIT License）の条文は `viewer/licenses/` にあります。デモの点群は、VIRTUAL SHIZUOKA 静岡県 3次元点群データ（静岡県、CC BY 4.0）を変換したものです。出典は `viewer/shizuoka-center.json` と `viewer/shizuoka-08ND8704.json` にあります。
