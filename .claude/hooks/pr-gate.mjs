@@ -15,13 +15,13 @@ function gate(raw) {
     .replace(/"(?:[^"\\`]|\\.|`.)*"|'[^']*'/g, m => /(?:^["']|[\\/])gh(?:\.exe)?["']$/.test(m) ? m.replace(/["']/g, ' ') : m[0] + ' '.repeat(m.length - 2) + m.at(-1));
   const at = /(?:^|[;\n|&(]|\b(?:then|do|else)\b)\s*(?:\w+=\S*\s+)*(?:&\s*)?(?:\S*[\\/])?(?:gh(?:\.exe)?|\$(?:env:)?\{?\w*gh\w*\}?)\s+pr\s+create\b([^;\n|&)]*)/i.exec(bare);
   if (!at || /(?:^|\s)(?:--draft(?!=false)|-d|--help|-h)(?=\s|=|$)/.test(at[1])) return null;
-  const from = at.index + at[0].length - at[1].length; return { seg: cmd.slice(from, from + at[1].length), bare: at[1], before: cmd.slice(0, from), rest: cmd.slice(from) };
+  const from = at.index + at[0].length - at[1].length; return { seg: cmd.slice(from, from + at[1].length), bare: at[1], before: cmd.slice(0, from) };
 }
 // the value of a flag of this gh pr create, found outside the quoted text and read from the command itself
 const flag = (g, re) => { const f = re.exec(g.bare), v = f && /^("([^"]+)"|'([^']+)'|(\S+))/.exec(g.seg.slice(f.index + f[0].length)); return v ? v[2] || v[3] || v[4] : null; };
 const branch = () => { try { return execFileSync('git', ['branch', '--show-current'], { cwd: ev.cwd || process.cwd(), encoding: 'utf8' }).trim(); } catch { return ''; } };
-// work goes to develop (CONTRIBUTING.md). Only develop itself (a release) and hotfix/ branches go to main. With no --base, gh takes the branch's gh-merge-base\n// (set by gh issue develop --base), else the default branch, which is develop since 2026-12-26. A base this hook cannot read counts as wrong
-const mergeBase = h => { try { return execFileSync('git', ['config', `branch.${h}.gh-merge-base`], { cwd: ev.cwd || process.cwd(), encoding: 'utf8' }).trim(); } catch { return ''; } };
+// work goes to develop (CONTRIBUTING.md). Only develop itself (a release) and hotfix/ branches go to main. --base develop has to be written out, so that this hook can read it:
+// without it gh may take a gh-merge-base, a variable or quoted text may hide main. A base that cannot be read as develop counts as wrong
 const wrongBase = (base, head) => base !== 'develop' && !(head === 'develop' || /^hotfix\//.test(head || ''));
 let body = null, base = null;
 if (/create_pull_request$/.test(tool)) { if (!inp.draft) { body = inp.head === 'develop' ? null : inp.body || ''; if (wrongBase(inp.base, inp.head)) base = inp.base || '（base なし）'; } }
@@ -35,8 +35,8 @@ else if (typeof inp.command === 'string') {
     body = !f ? g.seg : !p ? '' : p === '-' || /[$~%]/.test(p) || (!fs.existsSync(at) && g.before.includes(p)) ? null : fs.existsSync(at) ? fs.readFileSync(at, 'utf8') : '';
     const b = flag(g, /(?:^|\s)(?:--base[\s=]+|-B[\s=]*)/), h = flag(g, /(?:^|\s)(?:--head[\s=]+|-H[\s=]*)/) || branch();
     // no --base seen: unseen is not the same as absent. A --base or -B past the part read (after a bracket), or arguments spread from a variable, cannot be checked
-    const unread = !b && (/(?:^|\s)(?:--base|-[a-zA-Z]*B)/.test(g.rest) || /(?:^|\s)@\w|\[@\]|\$\{?\w+\[/.test(g.rest)), eff = b || (unread ? '' : mergeBase(h) || 'develop');
-    if (!(b && /[$%]/.test(b)) && wrongBase(eff, h)) base = eff || '読めない（--base develop を、かっこや変数の外に書く）';
+    // the base as written, outside quotes and variables (a variable or a quoted flag is not read: it counts as missing)
+    if (wrongBase(b, h)) base = b || 'なし（--base develop を、かっこ、引用符、変数の外にそのまま書く）';
     if (base === null && h === 'develop') body = null; // a release has no review record of its own (CONTRIBUTING.md)
   }
 }
