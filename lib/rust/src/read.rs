@@ -282,6 +282,9 @@ fn part(f: &File, size: u64, base: u64) -> Res<Part> {
         return Err(ends(base.saturating_add(HEADER)).into());
     }
     let h = head(&slice(f, base, base + HEADER)?, base)?;
+    if h.file_len < HEADER {
+        return Err(damaged());
+    }
     if size < base.saturating_add(h.file_len) {
         return Err(ends(base.saturating_add(h.file_len)).into());
     }
