@@ -1,7 +1,10 @@
 # PRごとに必須条件の試験を回す（docs/metrics.md の 1.）。「すぐマージしてよい」PRも、これが通っていなければマージしない（REVIEW.md）
+# develop へのマージの後にも回す。develop はPRとチェックを必須にしていないので、組み合わせで壊れたのを公開の前に見つけるため
 name: test
 on:
   pull_request:
+  push:
+    branches: [develop]
 permissions:
   contents: read
 jobs:

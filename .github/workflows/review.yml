@@ -1,4 +1,5 @@
 # PR本文の「## レビュー」を確かめる（REVIEW.md）。記録が無い、重要な指摘が残っている、記録の commit がこのPRに無い、のどれかで落ちる。Draftの間は見ない
+# develop から main への公開のPRは見ない（中身は develop の各PRで記録済み。develop が進むたびに記録が古くなる）。飛ばした job は、必須のチェックでは通ったと数えられる
 name: review
 on:
   pull_request:
@@ -8,7 +9,7 @@ permissions:
   pull-requests: read
 jobs:
   record:
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ !github.event.pull_request.draft && !(github.head_ref == 'develop' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

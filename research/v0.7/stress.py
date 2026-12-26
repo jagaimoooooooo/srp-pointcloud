@@ -4,6 +4,7 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')).replace('\\', '/')  # the scripts ran from dist/exp, also two folders down
 src = open(ROOT + '/test/roundtrip.py', encoding='utf8').read()
+sys.path.insert(0, ROOT + '/test')  # roundtrip.py reads las.py from there
 g = {'__file__': ROOT + '/test/roundtrip.py'}
 exec(src[:src.index('with tempfile.TemporaryDirectory')], g)
 runs, jobs, lib, flags = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3], sys.argv[4:]

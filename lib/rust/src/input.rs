@@ -77,12 +77,24 @@ impl Input {
         // all EVLRs have to be there. In LAS 1.3 the waveforms are the only one, unless they are in a file of their own (bit 2 of the global encoding)
         let inside = matches!(pf, 4 | 5) && h[6] & 4 == 0;
         let (mut at, named) = if evlrs > 0 { (evlrs, u32_at(&h, 243)) } else { (wave, (wave > 0 && inside) as u32) };
+        let mut starts = vec![];
         for _ in 0..named {
+            starts.push(at);
             let end = at.checked_add(60).filter(|&e| e <= size);
             let Some(end) = end.map(|e| slice(&file, at, e)).transpose()?.and_then(|b| end?.checked_add(u64_at(&b, 20))).filter(|&e| e <= size) else {
                 return Err("the file ends before the end of the EVLRs or waveforms that the header names".into());
             };
             at = end;
+        }
+        // LAS 1.4: the waveforms are one of the EVLRs, and the header says which. If the EVLRs counted do not reach a waveform record there, it would be lost (#42).
+        // Anything else at that place (no waveforms, or a writer that points elsewhere) is kept as before
+        let wave14 = if minor == 4 && matches!(pf, 4 | 5 | 9 | 10) && h[6] & 4 == 0 { u64_at(&h, 227) } else { 0 };
+        let lost = wave14 > 0 && !starts.contains(&wave14) && wave14.checked_add(60).is_some_and(|e| e <= size) && {
+            let b = slice(&file, wave14, wave14 + 60)?;
+            b[2..18].starts_with(b"LASF_Spec\0") && u16_at(&b, 18) == 65535
+        };
+        if lost {
+            return Err(format!("the header puts the waveforms at byte {wave14}, where none of its {named} EVLRs begins: the file is damaged or its header is wrong").into());
         }
         let tail = if evlrs > 0 {
             slice(&file, evlrs, size)?
