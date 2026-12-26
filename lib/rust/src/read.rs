@@ -13,12 +13,15 @@ const HEADER: u64 = 256;
 /// args: as on the command line, beginning with verify or restore. Returns the exit code
 pub fn run(args: &[String]) -> Res<i32> {
     codec::init();
-    match (args[0].as_str(), &args[1..]) {
+    // a check that was forgotten must not end in a panic: what is read comes from a file that may be damaged
+    std::panic::set_hook(Box::new(|_| {}));
+    let work = || match (args[0].as_str(), &args[1..]) {
         ("verify", [file]) => Ok(if verify(file)? { 0 } else { 1 }),
         ("restore", [file, out]) => restore(file, out, "0").map(|_| 0),
         ("restore", [file, out, which]) => restore(file, out, which).map(|_| 0),
         _ => Err(USAGE.into()),
-    }
+    };
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|_| Err(damaged()))
 }
 
 // ---------- JSON, as the converter writes it
@@ -463,10 +466,11 @@ impl Part {
         let rgb = color["from"].text() == "rgb";
         let bytes: Vec<usize> = color["bytes"].list().iter().map(|b| b.num() as usize).collect();
         let (exact, shift) = (color["exact"].yes(), color["shift"].num() as u32);
-        let mut out = vec![0u8; n * rl];
-        if rl < 14 || rgb && bytes.iter().any(|&b| b >= rl) {
+        // LAS records have 20 to 65535 bytes; the converter names 3 colour bytes
+        if !(20..=65535).contains(&rl) || bytes.len() > 4 || rgb && bytes.iter().any(|&b| b >= rl) {
             return Err(damaged());
         }
+        let mut out = vec![0u8; n * rl];
         for j in 0..n {
             let p = j * rl;
             for a in 0..3 {
@@ -668,7 +672,7 @@ fn verify(path: &str) -> Res<bool> {
         pages += s.pages;
         for (i, &q) in s.order.iter().enumerate() {
             let nd = &s.nodes[q];
-            let ok = s.records(&f, nd).is_ok_and(|(rec, _)| Some(&crc32fast::hash(&rec)) == s.crcs.get(i));
+            let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.records(&f, nd))).is_ok_and(|r| r.is_ok_and(|(rec, _)| Some(&crc32fast::hash(&rec)) == s.crcs.get(i)));
             if !ok {
                 bad += 1;
                 if bad <= 10 {
@@ -716,7 +720,7 @@ fn restore(inp: &str, outp: &str, which: &str) -> Res<()> {
     let hs = u16_at(&head, 94) as usize;
     // only the LAZ / COPC bookkeeping goes
     let (mut vlrs, mut count, mut o) = (vec![], 0u32, hs);
-    let user = |b: &[u8]| { let u = &b[2..18]; String::from_utf8_lossy(&u[..u.iter().position(|&c| c == 0).unwrap_or(16)]).into_owned() };
+    let user = |b: &[u8]| { let u = b.get(2..18).unwrap_or(&[]); String::from_utf8_lossy(&u[..u.iter().position(|&c| c == 0).unwrap_or(u.len())]).into_owned() };
     for _ in 0..u32_at(&head, 100) {
         let len = 54 + u16_at(head.get(o..o + 54).ok_or_else(short)?, 20) as usize;
         let v = head.get(o..o + len).ok_or_else(short)?;
@@ -784,7 +788,7 @@ fn restore(inp: &str, outp: &str, which: &str) -> Res<()> {
                     if q + 60 > b.len() {
                         break;
                     }
-                    let len = 60 + u64_at(&b, q + 20) as usize;
+                    let len = (u64_at(&b, q + 20) as usize).checked_add(60).ok_or_else(damaged)?;
                     let v = b.get(q..q.saturating_add(len)).ok_or_else(damaged)?;
                     if user(v) != "copc" {
                         if from + q as u64 == wave {
