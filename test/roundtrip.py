@@ -85,11 +85,15 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         start, = struct.unpack_from('<I', b, 96)
         table, = struct.unpack_from('<q', b, start)
         vlr = lazrs.LazVlr.new_for_compression(pf, 0, False)
+        empty = 4 + 4 * 10 if pf == 7 else 0  # as a writer leaves it: in format 7, the count 0 and the size of each of the 10 layers; before, nothing
         with open(p('a.laz'), 'r+b') as f:
             f.seek(start)
             list_ = lazrs.read_chunk_table(f, vlr)
+            f.seek(start)
+            f.write(struct.pack('<q', table + empty))
             f.seek(table)
-            lazrs.write_chunk_table(f, [*list_, (0, 0)], vlr)
+            f.write(bytes(empty))
+            lazrs.write_chunk_table(f, [*list_, (0, empty)], vlr)
             f.truncate()
         for q in ('b.las', 'rest.srp'):
             if os.path.exists(p(q)):
@@ -97,6 +101,19 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         c = run('convert', p('a.laz'), p('rest.srp'))
         run('restore', p('rest.srp'), p('b.las'))
         check(f'LAZ format {pf}, fixed chunks and an empty one at the end', c.returncode == 0 and same(rec, body(load(p('b.las')))), c.stderr[-300:])
+        pack(p('a.las'), p('a.laz'), pf, 0, None)  # the header and the points are right, only the end of the table is lost. laz-perf cannot read it from the front (it crashed): stop and say so
+        b = load(p('a.laz'))
+        with open(p('few.laz'), 'wb') as f:
+            f.write(b[:-6])
+        for q in ('b.las', 'rest.srp'):
+            if os.path.exists(p(q)):
+                os.remove(p(q))
+        c = run('convert', p('few.laz'), p('rest.srp'))
+        if os.environ.get('SRP_CONVERT'):  # the Rust one reads it from the front
+            run('restore', p('rest.srp'), p('b.las'))
+            check(f'LAZ format {pf}, fixed chunks, the table cut short, is read', c.returncode == 0 and same(rec, body(load(p('b.las')))), c.stderr[-300:])
+        else:
+            check(f'LAZ format {pf}, fixed chunks, the table cut short, is refused with a reason', c.returncode != 0 and 'srp-convert' in c.stderr and not os.path.exists(p('rest.srp')), c.stderr[-300:])
         for sizes in (None, [30000, 40000, 30000]) if not os.environ.get('SRP_CONVERT') else ():  # the Rust one is not checked for this yet
             pack(p('a.las'), p('a.laz'), pf, 0, sizes)
             b = bytearray(load(p('a.laz')))
