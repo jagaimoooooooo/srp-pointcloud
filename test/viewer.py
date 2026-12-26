@@ -1,6 +1,6 @@
 """The demo in a real browser: all three formats load completely, a click shows the attributes,
 and a file whose index is split into pages shows as many points as the same file in one page. usage: python3 test/viewer.py"""
-import asyncio, os, shutil, subprocess, sys, tempfile
+import asyncio, os, shutil, subprocess, sys, tempfile, time
 from playwright.async_api import async_playwright
 from browser import PUBLIC, open_demo, serve
 
@@ -39,11 +39,14 @@ async def colours(p, errors):
     with open(os.path.join(PUBLIC, 'demo-srp.bin'), 'rb') as f:
         head = f.read(256)
     style, model, failed = int.from_bytes(head[128:136], 'little'), int.from_bytes(head[200:208], 'little'), []
+    until = [0]
 
     async def broken(route):
         start = int((route.request.headers.get('range') or 'bytes=0-').split('=')[1].split('-')[0])
         kind = 'model' if start == model else 'node' if start > style else None  # and the first request for the classes of some nodes
-        if kind and kind not in failed:
+        if kind and (kind not in failed or kind == 'model' and time.monotonic() < until[0]):  # the model stays out of reach for a second: one request in that time, not one for each node
+            if kind == 'model' and kind not in failed:
+                until[0] = time.monotonic() + 1
             failed.append(kind)
             return await route.abort()
         await route.continue_()
