@@ -61,7 +61,7 @@
 
 指標に関わる変更（形式、変換、ビューワー）は、PRに前後の表を付ける。
 
-1. `npm run metrics`（当たりを付けるだけなら `-- --quick`）。前は、このブランチが `main` から分かれた時点を同じPCで測る。部分だけ（`--only` や `--line`）の計測では採用の判定を出さない（悪くなったものは出す）。使い方は `bench/README.md`。初めてのPCでは、先に `npm run setup`（npmの依存と、`.venv` にPlaywrightなど）を通し、手元の Chrome（見つからなければ環境変数 `CHROME` にパス）、静岡08ND8704のLAZ、`gh`（デモデータを取ってくる。`gh auth login` 済みで、PATHに無ければ環境変数 `GH` にパス）を用意する（2026-12-26、Windowsで動くのを確かめた）
+1. `npm run metrics`（当たりを付けるだけなら `-- --quick`）。前は、このブランチが `develop` から分かれた時点を同じPCで測る。部分だけ（`--only` や `--line`）の計測では採用の判定を出さない（悪くなったものは出す）。使い方は `bench/README.md`。初めてのPCでは、先に `npm run setup`（npmの依存と、`.venv` にPlaywrightなど）を通し、手元の Chrome（見つからなければ環境変数 `CHROME` にパス）、静岡08ND8704のLAZ、`gh`（デモデータを取ってくる。`gh auth login` 済みで、PATHに無ければ環境変数 `GH` にパス）を用意する（2026-12-26、Windowsで動くのを確かめた）
 2. 出てきた表（`bench/.local/last.md`）をPR本文に貼る。判定の行もそのまま
 3. 採用するなら、3回の結果を `bench/results/` に追記する
 

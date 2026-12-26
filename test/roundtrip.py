@@ -4,6 +4,7 @@ Covers extra bytes, waveform packets, exact duplicates, dense spots, tiny files,
 appended surveys, a flipped byte and a file that is cut off. usage: python3 test/roundtrip.py
 """
 import json, os, pathlib, struct, subprocess, sys, tempfile
+import lazrs
 import numpy as np
 from las import LEN, body, load, make, pack
 
@@ -74,7 +75,7 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         with open(p('b.las'), 'wb'):
             pass
     # a header that counts fewer points than the file holds. A whole chunk too few (100,000 of 120,000) shows in the chunk table: the Node converter stops (#35).
-    # The Rust one still skips the unused entry (#25, PR #36): add it there once that is in. One point too few hides in the last chunk of a fixed-size table,
+    # The Rust one has its own cases below (#25, PR #36). One point too few hides in the last chunk of a fixed-size table,
     # which has no counts: only the Rust converter notices it (it checks where reading ends), and only it reads the old writers' files
     rust = [(pf, None, 119999) for pf in (3, 7)] + [(1, 'no table', 119999), (3, 'one piece', 119999), (7, 'no table', 119999)]
     for pf, old, n in rust if os.environ.get('SRP_CONVERT') else [(pf, None, 100000) for pf in (3, 7)]:
@@ -88,6 +89,79 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
             os.remove(p('few.srp'))
         c = run('convert', p('few.laz'), p('few.srp'))
         check(f'LAZ format {pf}, {old or "with a table"}: {120000 - n} point{"s" if 120000 - n > 1 else ""} too few in the header is noticed', c.returncode != 0 and not os.path.exists(p('few.srp')), c.stderr[-300:])
+    for pf, sizes, says in ((3, None, 100000), (7, None, 100000), (7, [50000, 20000, 50000], 100000), (7, None, 0)) if os.environ.get('SRP_CONVERT') else ():
+        make(p('a.las'), pf, 0, 70 + pf, 120000)  # the header lacks whole chunks
+        pack(p('a.las'), p('few.laz'), pf, 0, sizes)
+        b = bytearray(load(p('few.laz')))
+        struct.pack_into('<Q' if pf > 5 else '<I', b, 247 if pf > 5 else 107, says)
+        if not says:
+            struct.pack_into('<I', b, 107, 120000)
+        with open(p('few.laz'), 'wb') as f:
+            f.write(b)
+        c = run('convert', p('few.laz'), p('few.srp'))
+        check(f'LAZ format {pf}, {"varying" if sizes else "fixed"} chunks: {says} instead of 120000 points in the header is noticed', c.returncode != 0 and not os.path.exists(p('few.srp')), c.stderr[-300:])
+    for pf, n in ((3, 100000), (7, 100000), (3, 120000), (7, 120000)) if os.environ.get('SRP_CONVERT') else ():
+        rec = make(p('a.las'), pf, 0, 80 + pf, n)
+        pack(p('a.las'), p('a.laz'), pf, 0, None)
+        whole = load(p('a.laz'))
+        start, = struct.unpack_from('<I', whole, 96)
+        table, = struct.unpack_from('<q', whole, start)
+        lost = whole[:start] + struct.pack('<q', -1) + whole[start + 8:]  # the table is there, its place is lost
+        for name, b, good in (('whole', whole, True), ('a table cut short', lost[:table + 9], True), ('a table nobody points to', lost + b'?' * 30, True), ('zeros', lost[:table] + bytes(100001), False), ('a list of other chunks', lost[:table] + lost[table:table + 8] + b'?' * 30, False), ('half of the points as zeros', lost[:table // 2] + bytes(len(lost) - table // 2), False), ('something else', lost[:table] + b'?' * 100, False)):
+            with open(p('rest.laz'), 'wb') as f:
+                f.write(b)
+            for q in ('b.las', 'rest.srp'):
+                if os.path.exists(p(q)):
+                    os.remove(p(q))
+            c = run('convert', p('rest.laz'), p('rest.srp'))
+            if good:
+                run('restore', p('rest.srp'), p('b.las'))
+            check(f'LAZ format {pf}, {n} points, behind them {name}: {"read" if good else "refused"}', (c.returncode == 0 and same(rec, body(load(p('b.las'))))) if good else c.returncode != 0 and not os.path.exists(p('rest.srp')), c.stderr[-300:])
+    for pf in (4, 5, 9, 10) if os.environ.get('SRP_CONVERT') else ():
+        rec = make(p('a.las'), pf, 0, 90 + pf)
+        whole_las, end = load(p('a.las')), (375 if pf > 5 else 235) + rec.size
+        for name, n in (('right behind the points', end), ('in the header of the first EVLR', end + 30), ('a byte early', len(whole_las) - 1)):
+            with open(p('few.las'), 'wb') as f:
+                f.write(whole_las[:n])
+            c = run('convert', p('few.las'), p('few.srp'))
+            check(f'format {pf} with waveforms, cut off {name}, is refused', c.returncode != 0 and 'waveforms' in c.stderr and not os.path.exists(p('few.srp')), c.stderr[-300:])
+            if os.path.exists(p('few.srp')):
+                os.remove(p('few.srp'))
+    rec = make(p('a.las'), 4, 0, 88)  # waveforms in a file of their own
+    b = bytearray(load(p('a.las'))[:235 + rec.size])
+    b[6] |= 4
+    with open(p('few.las'), 'wb') as f:
+        f.write(b)
+    c = run('convert', p('few.las'), p('rest.srp'))
+    run('restore', p('rest.srp'), p('b.las'))
+    check('format 4 with waveforms in another file', c.returncode == 0 and load(p('b.las'))[:235] == b[:235] and same(rec, body(load(p('b.las')))), c.stderr[-300:])
+    rec = make(p('a.las'), 7, 0, 87, 120000)
+    if os.environ.get('SRP_CONVERT'):  # the writer never came to fill in the header, and the points begin with zeros
+        b = bytearray(whole[:start] + struct.pack('<q', -1) + bytes(5000))
+        struct.pack_into('<Q', b, 247, 0)
+        struct.pack_into('<I', b, 107, 0)
+        with open(p('few.laz'), 'wb') as f:
+            f.write(b)
+        c = run('convert', p('a.las') + ',' + p('few.laz'), p('few.srp'))
+        check('a LAZ with data but 0 points in the header is refused', c.returncode != 0 and 'behind the 0 points' in c.stderr and not os.path.exists(p('few.srp')), c.stderr[-300:])
+    pack(p('a.las'), p('a.laz'), 7, 0, [50000, 20000, 50000])
+    b = load(p('a.laz'))
+    start, = struct.unpack_from('<I', b, 96)
+    table, = struct.unpack_from('<q', b, start)
+    vlr = lazrs.LazVlr.new_for_compression(7, 0, True)
+    with open(p('a.laz'), 'r+b') as f:  # a chunk without points is nothing lost
+        f.seek(start)
+        list_ = lazrs.read_chunk_table(f, vlr)
+        f.seek(start)
+        f.write(struct.pack('<q', table + 44))
+        f.seek(table)
+        f.write(bytes(44))
+        lazrs.write_chunk_table(f, [*list_, (0, 44)], vlr)
+        f.truncate()
+    c = run('convert', p('a.laz'), p('rest.srp'))
+    run('restore', p('rest.srp'), p('b.las'))
+    check('LAZ with an empty chunk', c.returncode == 0 and same(rec, body(load(p('b.las')))), c.stderr[-300:])
+    pack(p('a.las'), p('a.laz'), 7, 0, None, 'no table')
     b = load(p('a.laz'))
     with open(p('half.laz'), 'wb') as f:
         f.write(b[:len(b) // 2])
@@ -164,6 +238,13 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
                 f.write(b)
             r = run('append', p('loop.srp'), p('e5.las'))
             check(f'a file whose part points to {name} is refused', r.returncode != 0 and load(p('loop.srp')) == b, r.stderr[-300:])
+        for name, less in (('one byte', 1), ('its metadata', None)):  # cutting there would lose what is needed to restore the files
+            b = bytearray(after)
+            struct.pack_into('<Q', b, at + 152, struct.unpack_from('<Q', b, at + 144)[0] + 4 if less is None else struct.unpack_from('<Q', b, at + 152)[0] - less)
+            with open(p('short.srp'), 'wb') as f:
+                f.write(b)
+            r = run('append', p('short.srp'), p('e5.las'))
+            check(f'a part whose length leaves out {name} is refused', r.returncode != 0 and load(p('short.srp')) == b, r.stderr[-300:])
 
     if (os.environ.get('SRP_CONVERT') or '')[-4:] != '.mjs':
         run('convert', p('e2.las'), p('d.srp'), '--no-overlap', '--dump=' + p('dump'))

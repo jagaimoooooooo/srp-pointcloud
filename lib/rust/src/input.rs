@@ -1,7 +1,7 @@
 //! Steps 1 and 2: where the points are in every input, then all records sorted by tile. A record in the temporary files carries two more
 //! bytes: the number of its input file, and the step at which the thinning took it (255 = not yet).
 use crate::util::*;
-use laz::laszip::{ChunkTable, LazVlr};
+use laz::laszip::{ChunkTable, ChunkTableEntry, LazVlr};
 use laz::record::{LayeredPointRecordDecompressor, RecordDecompressor, SequentialPointRecordDecompressor};
 use std::collections::HashMap;
 use std::fs::File;
@@ -68,9 +68,22 @@ impl Input {
         if pf > 10 || rl < RECORD[pf as usize] {
             return Err(format!("point format {pf} with {rl} bytes is not supported").into());
         }
+        if count == 0 && minor == 4 && u32_at(&h, 107) > 0 {
+            return Err("the header has two numbers of points, and only the old one is filled in".into());
+        }
         let head = slice(&file, 0, start)?;
         let evlrs = if minor == 4 && u32_at(&h, 243) > 0 { u64_at(&h, 235) } else { 0 };
         let wave = if minor == 3 && h.len() >= 235 { u64_at(&h, 227) } else { 0 };
+        // all EVLRs have to be there. In LAS 1.3 the waveforms are the only one, unless they are in a file of their own (bit 2 of the global encoding)
+        let inside = matches!(pf, 4 | 5) && h[6] & 4 == 0;
+        let (mut at, named) = if evlrs > 0 { (evlrs, u32_at(&h, 243)) } else { (wave, (wave > 0 && inside) as u32) };
+        for _ in 0..named {
+            let end = at.checked_add(60).filter(|&e| e <= size);
+            let Some(end) = end.map(|e| slice(&file, at, e)).transpose()?.and_then(|b| end?.checked_add(u64_at(&b, 20))).filter(|&e| e <= size) else {
+                return Err("the file ends before the end of the EVLRs or waveforms that the header names".into());
+            };
+            at = end;
+        }
         let tail = if evlrs > 0 {
             slice(&file, evlrs, size)?
         } else if wave > 0 && wave < size {
@@ -124,6 +137,9 @@ impl Input {
                     if points > 0 && points <= left && at + c.byte_count <= size {
                         chunks.push(Chunk { points, at, bytes: c.byte_count as usize });
                         left -= points;
+                    } else if if v.uses_variable_size_chunks() { c.point_count > 0 } else { c.byte_count >= rl as u64 } {
+                        // here are points that would not be read: a chunk begins with a whole record
+                        return Err("the header and the list of LAZ chunks disagree about the number of points".into());
                     }
                     at += c.byte_count;
                 }
@@ -158,8 +174,9 @@ impl Input {
             f.read_exact(&mut table)?;
             ends.push(u64::from_le_bytes(table));
         }
-        let (mut left, mut at) = (self.count, base);
+        let (mut left, mut at, mut chunks) = (self.count, base, ChunkTable::default());
         while left > 0 {
+            let from = f.stream_position()?;
             let mut b = vec![0; self.rl + 4];
             if self.pf > 5 {
                 f.read_exact(&mut b).map_err(|e| bad(e.to_string()))?;
@@ -186,10 +203,21 @@ impl Input {
                 at += b.len() as u64;
             }
             left -= n;
+            drop(d);
+            chunks.push(ChunkTableEntry { point_count: n as u64, byte_count: f.stream_position()? - from });
         }
         let end = f.stream_position()?;
-        if !ends.contains(&end) {
-            return Err(bad(format!("the header says {} points, but there is more data behind them", self.count)).into());
+        let rest = ends.iter().filter(|&&e| e >= end).min().map_or(0, |e| e - end);
+        if rest == 0 {
+            return Ok(());
+        }
+        // more than expected. Only the list of the chunks just read, whole or cut off, is surely no point: zeros or a few odd bytes can belong to one
+        let mut list = vec![];
+        chunks.write_to(&mut list, v)?;
+        let mut found = vec![];
+        f.take(rest.min(list.len() as u64)).read_to_end(&mut found)?;
+        if found.len() < 8 || !list.starts_with(&found) || self.count == 0 && rest > 8 {
+            return Err(format!("{}: {rest} bytes behind the {} points of the header are not the list of their chunks. There may be more points than the header says", self.path, self.count).into());
         }
         Ok(())
     }
