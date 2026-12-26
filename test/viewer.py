@@ -29,6 +29,28 @@ async def split_index(p, errors):
     return shown
 
 
+async def colours(p, errors):
+    """SRP alone, coloured by class: every point on the screen gets its class, and photo colours read nothing more"""
+    browser, page = await open_demo(p, serve() + '?srp=demo-srp.bin', 1280, 800, errors)
+    await page.evaluate("fly(false);cam.dist=300;cam.pitch=.9;cam.yaw=-.8;cam.x=cam.y=0")
+    await page.wait_for_function("eng.srp.want>0&&eng.srp.shown>=eng.srp.want&&!eng.srp.jobs.size&&!eng.srp.near.some(s=>!s.fine)", timeout=40000)
+    before = await page.evaluate("eng.srp.bytes")
+    await page.select_option('#color', 'class')
+    try:
+        await page.wait_for_function("(l=>l.length&&l.every(s=>s.clsN>=s.drawn))([...eng.srp.state.values()].filter(s=>s.stamp===eng.srp.stamp&&s.drawn))", timeout=40000)
+    except Exception:
+        pass
+    # 255 in the buffer of a node: class not known yet
+    r = await page.evaluate("""() => { const g = document.getElementById('cv').getContext('webgl2'); let points = 0, unknown = 0; for (const s of eng.srp.state.values()) { if (s.stamp !== eng.srp.stamp || !s.drawn || !s.buf[3]) continue; const o = new Uint8Array(s.clsN); g.bindBuffer(g.COPY_READ_BUFFER, s.buf[3]); g.getBufferSubData(g.COPY_READ_BUFFER, 0, o); points += o.length; unknown += o.filter(c => c === 255).length; } return { points, unknown, shown: eng.srp.shown }; }""")
+    r |= {'legend': await page.inner_text('#legend'), 'bytes': await page.evaluate("eng.srp.bytes") - before}
+    now = await page.evaluate("eng.srp.bytes")
+    await page.select_option('#color', 'rgb')
+    await page.wait_for_timeout(1000)
+    r['back'] = await page.evaluate("eng.srp.bytes") - now
+    await browser.close()
+    return r
+
+
 async def main():
     errors, bad = [], []
     async with async_playwright() as p:
@@ -71,6 +93,10 @@ async def main():
             await browser.close()
         else:
             print('Shizuoka alone: skipped,', HOME, 'is not in viewer/')
+        paint = await colours(p, errors)
+        print('colours by class', paint, sep='\n  ')
+        if not (paint['points'] == paint['shown'] > 0 and paint['unknown'] == 0 and paint['legend'] == '2 地表\n6 建物' and paint['bytes'] > 0 and paint['back'] == 0):
+            bad.append('colours by class')
         one, many = await split_index(p, errors)
         print('index in one page', one, 'in many', many, sep='\n  ')
         if not (one['pages'] == 0 < many['pages'] and one['shown'] == one['want'] == many['shown'] == many['want'] > 0):
