@@ -29,7 +29,7 @@ target/release/srp-convert append city.srp 2026.laz   # 後から計測を足す
 
 - 3つの点群とも、八分木、表示用の点、精密座標、強度と分類の符号が、Node版とバイト単位で同じ。違うのはdeflateのライブラリ（zlibとlibdeflate）を通る部分だけ
 - 3つの点群とも、`verify.mjs` で全点一致。`restore.mjs` でLASに戻し、全レコードの全バイトが元と一致（並び順を除く）
-- `test/roundtrip.py` に全部合格（80件）：`SRP_CONVERT=lib/rust/target/release/srp-convert python3 test/roundtrip.py`
+- `test/roundtrip.py` に全部合格（88件）：`SRP_CONVERT=lib/rust/target/release/srp-convert python3 test/roundtrip.py`
 - ビューワーで、Node版の出力と同じ画面になり、点の属性も読める。索引を分割したファイルも表示できる
 - コア数（静岡で1と4、Autzenで2と4）、GCCとclang、SSE4.1を使う版と使わない版で、出力が同じ
 
@@ -42,8 +42,9 @@ target/release/srp-convert append city.srp 2026.laz   # 後から計測を足す
 
 ## 追記、`--dump`、古いLAZ（2026-12-26）
 
-- 追記は、足す部分を元のファイルの後ろへ直接書く。最後に先頭部分の8バイトを書き換えるまで、読む側には元のファイルのままに見える。途中で失敗したら元の長さに戻す。静岡08ND8704にAutzen（1,065万点）を足して9.2秒、最大144 MB、`verify.mjs` で全点一致
+- 追記は、足す部分を元のファイルの後ろへ直接書く。最後に先頭部分の8バイトを書き換えるまで、読む側には元のファイルのままに見える。途中で失敗したら元の長さに戻す。途中で止められて残った書きかけは、次の追記で消える。静岡08ND8704にAutzen（1,065万点）を足して9.2秒、最大144 MB、`verify.mjs` で全点一致
 - `--dump` の `rec.bin` と `nodes.json` は、静岡08ND8704でNode版とバイト単位で同じ
+- LAZは、ヘッダーの点数と中の点の数が合わないと、エラーで止める。
 - 塊の表がないLAZと、塊に分かれていない最初期のLAZは、先頭から1コアで展開してから変換する。試したのは合成したファイルだけで、古いソフトが書いた実物では試していない。同じファイルで、Node版はlaz-perfの中のエラーで止まった
 
 ## 仕組み

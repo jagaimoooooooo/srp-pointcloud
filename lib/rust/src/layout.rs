@@ -311,6 +311,7 @@ impl Survey<'_> {
         let (pointer, old) = last_part(path)?;
         let mut f = File::options().read(true).write(true).open(path).map_err(named)?;
         let at = old.next_multiple_of(16);
+        f.set_len(old).map_err(named)?;
         f.seek(SeekFrom::Start(at))?;
         let mut w = BufWriter::with_capacity(4 << 20, &f);
         let wrote = body(&mut w);
@@ -329,7 +330,7 @@ impl Survey<'_> {
 /// of the format
 const VERSION: [u8; 2] = [0, 8];
 
-/// Where the last part of a file has its pointer to the next one, and the size of the file
+/// Where the last part of a file has its pointer to the next one, and where it ends. What follows is left from an append that was interrupted
 pub fn last_part(path: &std::path::Path) -> Res<(u64, u64)> {
     let bad = |e: &str| format!("{}: {e}, nothing was added", path.display());
     let f = File::options().read(true).write(true).open(path).map_err(|e| bad(&e.to_string()))?;
@@ -344,11 +345,14 @@ pub fn last_part(path: &std::path::Path) -> Res<(u64, u64)> {
             return Err(bad("not an SRP file of the version that this converter writes").into());
         }
         let (length, next) = (u64_at(&h, 152), u64_at(&h, 216));
+        if length < HEADER {
+            return Err(bad("the file is damaged").into());
+        }
         if size - at < length {
             return Err(bad("the file is incomplete").into());
         }
         if next == 0 {
-            return Ok((at + 216, size));
+            return Ok((at + 216, at + length));
         }
         if next < at + length {
             return Err(bad("its parts overlap").into());

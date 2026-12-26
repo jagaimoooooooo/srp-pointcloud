@@ -1,11 +1,11 @@
 //! Steps 1 and 2: where the points are in every input, then all records sorted by tile. A record in the temporary files carries two more
 //! bytes: the number of its input file, and the step at which the thinning took it (255 = not yet).
 use crate::util::*;
-use laz::laszip::{ChunkTable, LasZipDecompressor, LazVlr};
+use laz::laszip::{ChunkTable, LazVlr};
 use laz::record::{LayeredPointRecordDecompressor, RecordDecompressor, SequentialPointRecordDecompressor};
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{self, BufReader, Cursor, Read, Seek, SeekFrom};
+use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
 
 /// A run of points in an input file
 #[derive(Clone, Copy)]
@@ -36,6 +36,10 @@ pub struct Input {
     chunks: Vec<Chunk>,
     /// LAZ without a usable table of chunks: only a pass from front to back can unpack it, see `unroll`
     pub rolled: bool,
+    /// all points in one piece, like the first LAZ writers did it, without the 8 bytes for the place of a table
+    one_piece: bool,
+    /// where the points can end
+    ends: Vec<u64>,
     /// onto the grid of the first file: x * k + d
     pub k: [i64; 3],
     pub d: [i64; 3],
@@ -75,7 +79,7 @@ impl Input {
             vec![]
         };
         // VLRs: coordinate system, LASzip, COPC
-        let (mut wkt, mut laz, mut copc, mut laz_way) = (None, None, None, 0);
+        let (mut wkt, mut laz, mut copc, mut one_piece) = (None, None, None, false);
         let mut o = u16_at(&head, 94) as usize;
         for _ in 0..u32_at(&head, 100) {
             if o + 54 > head.len() {
@@ -87,7 +91,7 @@ impl Input {
                 wkt = Some(String::from_utf8_lossy(data).trim_end_matches('\0').to_string());
             } else if user.starts_with(b"laszip encoded") && id == 22204 {
                 laz = Some(LazVlr::from_buffer(data)?);
-                laz_way = u16_at(data, 0); // 1: all points in one piece, without the 8 bytes for the place of a table
+                one_piece = u16_at(data, 0) == 1;
             } else if user.starts_with(b"copc\0") && id == 1 && data.len() >= 160 {
                 copc = Some((u64_at(data, 40), u64_at(data, 48)));
             }
@@ -112,8 +116,7 @@ impl Input {
                 let mut f = &file;
                 f.seek(SeekFrom::Start(start))?;
                 // very old writers have no chunks, some later ones leave the table out, and a broken copy may have lost it
-                let chunked = laz_way != 1;
-                let table = chunked.then(|| ChunkTable::read_from(&mut f, v).ok()).flatten().unwrap_or_default();
+                let table = (!one_piece).then(|| ChunkTable::read_from(&mut f, v).ok()).flatten().unwrap_or_default();
                 let mut at = start + 8;
                 let mut left = count;
                 for c in &table {
@@ -136,21 +139,62 @@ impl Input {
             }
             chunks = plain_chunks(start, count, rl);
         }
+        let mut ends = vec![size, evlrs, wave];
+        if rolled && size >= start + 8 {
+            ends.push(u64_at(&slice(&file, size - 8, size)?, 0)); // the place of a table can also be the last thing in the file
+        }
         let f3 = |o: usize, step: usize| [0, 1, 2].map(|a| f64_at(&h, o + step * a));
-        Ok(Input { path: path.into(), survey, pf, rl, count, scale: f3(131, 8), offset: f3(155, 8), max: f3(179, 16), min: f3(187, 16), head, tail, wkt, laz, chunks, rolled, k: [1; 3], d: [0; 3], file })
+        Ok(Input { path: path.into(), survey, pf, rl, count, scale: f3(131, 8), offset: f3(155, 8), max: f3(179, 16), min: f3(187, 16), head, tail, wkt, laz, chunks, rolled, one_piece, ends, k: [1; 3], d: [0; 3], file })
     }
     /// Unpacks a rolled file into `to`, from `base` on. From then on it is read from there, like a plain LAS file
     pub fn unroll(&self, base: u64, to: &Store) -> Res<()> {
-        let bad = |e: String| format!("{}: damaged LAZ data ({e})", self.path);
+        let v = self.laz.as_ref().unwrap();
+        let (bad, start) = (|e: String| self.damaged(e), self.head.len() as u64);
         let mut f = BufReader::with_capacity(1 << 20, File::open(&self.path)?);
-        f.seek(SeekFrom::Start(self.head.len() as u64))?;
-        let mut d = LasZipDecompressor::new(Forward(f), self.laz.clone().unwrap()).map_err(|e| bad(e.to_string()))?;
-        for c in plain_chunks(base, self.count, self.rl) {
-            let mut b = vec![0; c.bytes];
-            d.decompress_many(&mut b).map_err(|e| bad(e.to_string()))?;
-            to.write(c.at, &b)?;
+        f.seek(SeekFrom::Start(start))?;
+        let mut ends = self.ends.clone();
+        if !self.one_piece {
+            let mut table = [0; 8];
+            f.read_exact(&mut table)?;
+            ends.push(u64::from_le_bytes(table));
+        }
+        let (mut left, mut at) = (self.count, base);
+        while left > 0 {
+            let mut b = vec![0; self.rl + 4];
+            if self.pf > 5 {
+                f.read_exact(&mut b).map_err(|e| bad(e.to_string()))?;
+                f.seek_relative(-(b.len() as i64))?;
+            }
+            let says = points_in(&b, self.rl);
+            b.truncate(self.rl);
+            let mut d = unpacker(self.pf, v, &mut f).map_err(bad)?;
+            d.decompress_next(&mut b).map_err(|e| bad(e.to_string()))?;
+            let n = match (self.pf > 5, self.one_piece) {
+                (true, _) => says,
+                (false, true) => left,
+                (false, false) if v.uses_variable_size_chunks() => return Err(bad("chunks of varying size, but no table of them".into()).into()),
+                (false, false) => (v.chunk_size() as usize).min(left),
+            };
+            if n == 0 || n > left {
+                return Err(bad("the points are more than the header says".into()).into());
+            }
+            for i in (0..n).step_by(50000) {
+                let first = if i == 0 { self.rl } else { 0 };
+                b.resize((n - i).min(50000) * self.rl, 0);
+                d.decompress_many(&mut b[first..]).map_err(|e| bad(e.to_string()))?;
+                to.write(at, &b)?;
+                at += b.len() as u64;
+            }
+            left -= n;
+        }
+        let end = f.stream_position()?;
+        if !ends.contains(&end) {
+            return Err(bad(format!("the header says {} points, but there is more data behind them", self.count)).into());
         }
         Ok(())
+    }
+    fn damaged(&self, e: String) -> String {
+        format!("{}: damaged LAZ data ({e})", self.path)
     }
     pub fn unrolled(&mut self, base: u64) {
         self.chunks = plain_chunks(base, self.count, self.rl);
@@ -169,17 +213,16 @@ impl Input {
     }
 }
 
-/// A file that cannot go back. Then the decompressor does not look for a table, and starts at the first point
-struct Forward<R>(R);
-impl<R: Read> Read for Forward<R> {
-    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
-        self.0.read(b)
-    }
+/// Chunks of the point formats from 6 on say how many points they have, behind the first one
+fn points_in(chunk: &[u8], rl: usize) -> usize {
+    chunk.get(rl..rl + 4).map_or(0, |b| u32_at(b, 0) as usize)
 }
-impl<R> Seek for Forward<R> {
-    fn seek(&mut self, _: SeekFrom) -> io::Result<u64> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
+
+/// Unpacks one chunk, from where `src` stands
+fn unpacker<'a, R: Read + Seek + 'a>(pf: u8, v: &LazVlr, src: R) -> Result<Box<dyn RecordDecompressor<R> + 'a>, String> {
+    let mut d: Box<dyn RecordDecompressor<R> + 'a> = if pf > 5 { Box::new(LayeredPointRecordDecompressor::new(src)) } else { Box::new(SequentialPointRecordDecompressor::new(src)) };
+    d.set_fields_from(v.items()).map_err(|e| e.to_string())?;
+    Ok(d)
 }
 
 fn plain_chunks(start: u64, count: usize, rl: usize) -> Vec<Chunk> {
@@ -283,15 +326,12 @@ impl Sort<'_> {
                 continue;
             };
             let src = Cursor::new(slice(&q.file, c.at, c.at + c.bytes as u64)?);
-            let bad = |e: String| format!("{}: damaged LAZ data ({e})", q.path);
-            if q.pf > 5 {
-                let mut d = LayeredPointRecordDecompressor::new(src);
-                d.set_fields_from(v.items()).map_err(|e| bad(e.to_string()))?;
-                d.decompress_many(out).map_err(|e| bad(e.to_string()))?;
-            } else {
-                let mut d = SequentialPointRecordDecompressor::new(src);
-                d.set_fields_from(v.items()).map_err(|e| bad(e.to_string()))?;
-                d.decompress_many(out).map_err(|e| bad(e.to_string()))?;
+            let says = if q.pf > 5 { points_in(src.get_ref(), q.rl) } else { c.points };
+            let mut d = unpacker(q.pf, v, src).map_err(|e| q.damaged(e))?;
+            d.decompress_many(out).map_err(|e| q.damaged(e.to_string()))?;
+            // with a wrong number of points in the header, some would be missing without any error
+            if says != c.points || d.get().position() != c.bytes as u64 {
+                return Err(q.damaged("a chunk has more points than the header says".into()).into());
             }
         }
         Ok(raw)

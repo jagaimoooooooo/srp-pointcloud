@@ -24,7 +24,7 @@ def same(a, b):
 
 def run(tool, *args):
     if tool == 'convert' and os.environ.get('SRP_CONVERT'):  # another converter, e.g. lib/rust/target/release/srp-convert
-        return subprocess.run([os.path.abspath(os.environ['SRP_CONVERT']), *args], capture_output=True, text=True)
+        return subprocess.run([os.path.abspath(os.environ['SRP_CONVERT']), *args], capture_output=True, text=True, timeout=60)
     if tool == 'append' and (os.environ.get('SRP_CONVERT') or '.mjs')[-4:] != '.mjs':  # a program can append as well, the WebAssembly module cannot
         return run('convert', 'append', *args)
     return subprocess.run(['node', os.path.join(SRC, tool + '.mjs'), *args], capture_output=True, text=True)
@@ -64,13 +64,22 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
 
     # files of old writers: they can only be unpacked from front to back. The Node.js converter stops at them with an error inside laz-perf
     for pf, old in ((1, 'no table'), (3, 'one piece'), (7, 'no table')) if os.environ.get('SRP_CONVERT') else ():
-        rec = make(p('a.las'), pf, 0, 60 + pf, 50000 if old == 'one piece' else 120000)
-        pack(p('a.las'), p('a.laz'), pf, 0, None, old)
+        rec = make(p('a.las'), pf, 0, 60 + pf, 120000)
+        pack(p('a.las'), p('a.laz'), pf, 0, [120000] if old == 'one piece' else None, old)
         c = run('convert', p('a.laz'), p('a.srp'))
         run('restore', p('a.srp'), p('b.las'))
         check(f'LAZ format {pf}, {old}', c.returncode == 0 and same(rec, body(load(p('b.las')))), c.stderr[-300:])
         with open(p('b.las'), 'wb'):
             pass
+    for pf, old in ((3, None), (7, None), (1, 'no table'), (3, 'one piece'), (7, 'no table')) if os.environ.get('SRP_CONVERT') else ():
+        make(p('a.las'), pf, 0, 60 + pf, 120000)
+        pack(p('a.las'), p('few.laz'), pf, 0, [120000] if old == 'one piece' else None, old)
+        b = bytearray(load(p('few.laz')))
+        struct.pack_into('<I', b, 247 if pf > 5 else 107, 119999)
+        with open(p('few.laz'), 'wb') as f:
+            f.write(b)
+        c = run('convert', p('few.laz'), p('few.srp'))
+        check(f'LAZ format {pf}, {old or "with a table"}: a point too few in the header is noticed', c.returncode != 0 and not os.path.exists(p('few.srp')), c.stderr[-300:])
     b = load(p('a.laz'))
     with open(p('half.laz'), 'wb') as f:
         f.write(b[:len(b) // 2])
@@ -132,6 +141,21 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     check('cut file is refused', run('verify', p('cut.srp')).returncode != 0)
     r = run('append', p('cut.srp'), p('e4.las'))
     check('nothing is appended to a cut file', r.returncode != 0 and load(p('cut.srp')) == after[:-9], r.stderr[-300:])
+
+    if (os.environ.get('SRP_CONVERT') or '.mjs')[-4:] != '.mjs':
+        with open(p('rest.srp'), 'wb') as f:  # an append that was killed leaves something behind the last part
+            f.write(before + b'x' * 100001)
+        run('append', p('rest.srp'), p('e4.las'))
+        run('append', p('rest.srp'), p('e5.las'))
+        check('the rest of an interrupted append goes away', load(p('rest.srp')) == after)
+        for name, length, nx in (('itself', 0, 0), ('a short part', 100, 5000)):  # the pointer of the second part
+            b, at = bytearray(after), struct.unpack_from('<Q', after, 216)[0]
+            struct.pack_into('<Q', b, at + 152, length)
+            struct.pack_into('<Q', b, at + 216, at + nx)
+            with open(p('loop.srp'), 'wb') as f:
+                f.write(b)
+            r = run('append', p('loop.srp'), p('e5.las'))
+            check(f'a file whose part points to {name} is refused', r.returncode != 0 and load(p('loop.srp')) == b, r.stderr[-300:])
 
     if (os.environ.get('SRP_CONVERT') or '')[-4:] != '.mjs':
         run('convert', p('e2.las'), p('d.srp'), '--no-overlap', '--dump=' + p('dump'))
