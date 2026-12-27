@@ -1,9 +1,11 @@
-"""Synthetic LAS and LAZ files for the tests."""
-import struct
+"""Synthetic LAS and LAZ files for the tests, and the converter they go through."""
+import os, struct
 import lazrs
 import numpy as np
 
 LEN = [20, 28, 26, 34, 57, 63, 30, 36, 38, 59, 67]  # record length of every point format
+# srp-convert (lib/rust): npm run setup builds it. SRP_CONVERT: another build
+PROG = os.path.abspath(os.environ.get('SRP_CONVERT') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'lib', 'rust', 'target', 'release', 'srp-convert' + ('.exe' if os.name == 'nt' else '')))
 
 
 def make(path, pf, extra, seed, n=70000, shift=0, tight=False):

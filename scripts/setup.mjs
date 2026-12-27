@@ -1,5 +1,5 @@
 // 開発環境を整える: npm run setup
-// npm の依存を入れ、.venv を作って requirements-dev.txt（試験、計測、復号器のビルドに使う）を入れる
+// npm の依存を入れ、.venv を作って requirements-dev.txt（試験、計測、復号器のビルドに使う）を入れ、変換ツール srp-convert（lib/rust、cargo が要る）を作る
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -15,4 +15,7 @@ if (!existsSync(venv)) {
   run(py[0], [...py.slice(1), '-m', 'venv', '.venv']);
 }
 run(venv, ['-m', 'pip', 'install', '-q', '-r', 'requirements-dev.txt']);
-console.log('\n済み。ブラウザの試験と計測は、手元の Chrome を使う（見つからなければ CHROME にパスを入れる）');
+if (spawnSync('cargo', ['--version']).status !== 0) { console.error('Rust の cargo が見つかりません。変換ツール（lib/rust）を作るのに要ります。https://rustup.rs から入れて、もう一度実行してください'); process.exit(1); }
+run('npm', ['run', 'build:convert']);
+console.log('\n済み。');
+console.log('ブラウザの試験と計測は、手元の Chrome を使う（見つからなければ CHROME にパスを入れる）');

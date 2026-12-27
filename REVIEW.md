@@ -43,7 +43,7 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 ### C. 形式
 
 - C1. 書き出しと読み取りの両方を変えたか（`lib/core/`、`lib/node/`、`lib/rust/`、`viewer/`）
-- C2. Node版とRust版で、出力が同じバイト列か。違うなら理由が書いてあるか
+- C2. `srp-convert` の検査と復元が、Node.jsの `verify.mjs` と `restore.mjs` と同じ結果か（往復試験）。出力がコア数とOSによらず同じか（`test/same_output.py`）
 - C3. 互換性が切れるなら版を上げたか。`format/SPEC.md` と `CHANGELOG.md` を直したか。**版が上がる変更は、2人で決めてからマージする**
 - C4. 「前から粗い順」「1ファイル」「一定の密度で間引く」（`.claude/CLAUDE.md`）を守っているか
 
@@ -91,7 +91,7 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 | | 読み書きの核（`lib/core/`） |
 | | 出力のバイト列が変わる、変換ツールの変更 |
 | 例（`examples/`） | 版を上げる変更 |
-| Node版の変換ツール（`lib/node/`）の内部の変更で、出力のバイト列が前と同じで（`npm run metrics -- --only=file` の「出力のバイト列」が「前と同じ」）、自動チェックの `test`（往復試験で点形式0〜10、追記、レイヤー）も通ったもの。`--no-overlap` や追記だけに効く変更は、それも前後で確かめる | Rust版とWebAssembly版の変換ツール（`lib/rust/`。`README.md` を除く）。いまの `test` と「出力のバイト列」はNode版しか動かさない。#18 の `converter` のチェックが入るまでは、ここに置く |
+| | 変換ツール（`lib/rust/`。`README.md` を除く） |
 | ビューワーの文言や見た目の小さな修正 | 自動化（`.github/`）、依存（`package.json`、`Cargo.toml`）、デモデータ（`scripts/demo-data.sha256`、Releases） |
 | 試しの実装（`exp/` ブランチ、`lib/` に入らないもの） | 決まりの文書（`CONTRIBUTING.md`、`REVIEW.md`、`.claude/`）。マージ、push、承認の決まりと `.claude/` の `hooks/`、`settings.json` は人の承認（下の節） |
 | | 判定のしかた（`docs/metrics.md`、`bench/` のコード、`lib/node/verify.mjs`、試験 `test/`。試験を足すだけでも、相手のAIの承認は要る）。`viewer/app.js` の `measure()` も同じだが、`CODEOWNERS` では見張れない（ファイル全体を載せるとビューワーの小さな修正まで承認が要る）。触ったら自分で「承認が要る」にする |
