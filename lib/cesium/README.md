@@ -21,7 +21,7 @@ const hit = await srp.pick(viewer.camera.getPickRay(position)); // hit.xyz、hit
 | `Cesium` | CesiumJSの名前空間 |
 | `project` | ファイルの座標 `[東, 北]` を `[経度, 緯度]`（度）に直す関数。日本の平面直角座標系は `japanPlane(系の番号)`。ほかの座標系はproj4などで作る |
 | `geoid` | 標高に足すジオイド高（m）。数か、`(経度, 緯度) => m` の関数。省くと0 |
-| `exact` | 精密座標も読む。省くと `true` |
+| `exact` | 描画にも精密座標を読む。省くと `false`（#104）。読まないときのずれは、節の一辺の1/2048まで（その節の点の間隔の約6%）。読むと、遅い回線で最初の点が遅くなる。点を選ぶとき（`pick`）は、いつも精密座標を読む |
 | `attributes` | `true` で、分類と強度をタイルに入れる。CustomShaderから `vsInput.attributes.class_intensity` で使う。1塊が1タイルになり、通信は増える |
 | `layers` | 表示するレイヤーの名前の配列。省くと全部 |
 
