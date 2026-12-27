@@ -32,4 +32,4 @@
 
 `.bin` は、拡張子を選ばず配信できるように付けた名前です。中身は順に、SRP（demo-srp.bin）、COPC（demo-copc.bin）、glbをつないだもの（tiles-*.bin）、WebAssembly（laz-perf.bin、srp-codec.bin）です。
 
-デモデータを作り直したら、`index.html` にある読み取り範囲と図（`python research/v0.7/ranges.py --write --shots`）と、計測結果（`self.REFERENCE`、`npm run bench`）も更新します。
+デモデータを作り直したら、`index.html` にある読み取り範囲と図（`python research/v0.7/ranges.py --write --shots`）と、計測結果（`self.REFERENCE`。測り方と、ほかにそろえる場所は `CONTRIBUTING.md` の「文書」）も更新します。
