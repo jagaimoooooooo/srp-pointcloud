@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>同じ点群を3つの形式で読む | SRP</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="静岡市の航空レーザー点群763万点を、SRP、COPC、3D TilesにしてCesiumJSで並べて読み、通信量を比べます。">
+<link rel="stylesheet" href="vendor/cesium/Widgets/widgets.css">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="font.css"><link rel="stylesheet" href="opening.css"><link rel="stylesheet" href="menu.css">
+<script src="menu.js" defer></script>
+<style>
+:root{--paper:#f3f1ec;--ink:#17191b;--soft:#5b6166;--line:#d6d2c9;--deep:#1e2428;--mark:#17191b;color-scheme:light}
+html{background:var(--paper);color:var(--ink)}body{margin:0;font:16px/1.55 "Figtree",system-ui,"Hiragino Sans","Yu Gothic UI",sans-serif}
+a{color:inherit;text-underline-offset:.2em}
+.ts-track{grid-template-rows:auto auto auto auto;grid-template-areas:"title menu menu" "context context action" "work work work" "other other other";min-block-size:auto;align-items:start}
+.ts-track>.title{font-size:clamp(1.9rem,4.2vw,4.4rem)}.ts-track>.title>span{display:inline-block}.ts-track>.context{max-inline-size:52ch;color:var(--soft);font-size:clamp(1.05rem,1.3vw,1.35rem)}.ts-track>.action{align-self:end;justify-self:end;display:flex;gap:.6rem;flex-wrap:wrap}
+.ts-track>.action>.ghost{appearance:none;border:1px solid var(--line);background:none;border-radius:.48em;padding:.78em 1.1em;font-size:clamp(1rem,1.2vw,1.25rem);cursor:pointer;color:var(--ink)}
+.ts-track>.action>.ghost:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.views{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem}
+figure{margin:0;display:grid;gap:.45rem}figure>.view{position:relative;block-size:min(58svh,30vw);min-block-size:15rem;border-radius:.35rem;overflow:hidden;background:var(--deep)}
+figure>.view>div{position:absolute;inset:0}figcaption{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 1rem;align-items:baseline}figcaption span{min-inline-size:0;overflow-wrap:anywhere}figcaption b{font-weight:600;font-size:1.15rem}
+figcaption span{color:var(--soft);font-variant-numeric:tabular-nums}
+.cesium-viewer-bottom{display:none}
+.seek{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:clamp(.5rem,2vw,1rem);align-items:center;padding-block:.4rem 1.2rem}.seek output{font-variant-numeric:tabular-nums;color:var(--soft);min-inline-size:4ch;text-align:end}
+.seek input{accent-color:var(--ink);min-inline-size:0;inline-size:100%;block-size:2.75rem;margin:0}.table{overflow-x:auto;min-inline-size:0}
+table{border-collapse:collapse;inline-size:100%;font-variant-numeric:tabular-nums}th,td{white-space:nowrap;text-align:end;padding:.55rem .8rem;border-block-end:1px solid var(--line)}th:first-child,td:first-child{text-align:start;padding-inline-start:0}
+thead th{font-weight:500;color:var(--soft)}tbody th{font-weight:600}td.best{font-weight:600}
+.note{color:var(--soft);max-inline-size:70ch;margin:1rem 0 0}
+footer{padding:0 clamp(1.25rem,3.8vw,4rem) 2.5rem;color:var(--soft);font-size:.92rem;max-inline-size:80ch}
+footer p{margin:.4rem 0;overflow-wrap:anywhere}
+@media (max-width:760px){.ts-track{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"menu" "title" "context" "action" "work" "other"}.ts-track>.action{justify-self:start}.views{grid-template-columns:1fr}figure>.view{block-size:25svh;min-block-size:9rem}figure{gap:.25rem}th,td{padding:.5rem .25rem}table{font-size:.94rem}}
+</style></head><body>
+<main class="ts-track" style="--space:clamp(1.25rem,3.8vw,4rem)">
+  <nav class="menu" data-ts-menu><a href="../index.html" rel="home">SRP</a><a href="https://github.com/jagaimoooooooo/srp-pointcloud/blob/main/format/SPEC.md">仕様</a><a href="../index.html?compare">WebGLで測る</a><a href="https://github.com/jagaimoooooooo/srp-pointcloud" data-ts-keep>GitHub</a></nav>
+  <h1 class="title"><span>同じ点群を、</span><span>3つの形式で読む</span></h1>
+  <p class="context">静岡駅の北、400×300 mの航空レーザー点群763万点を、COPC、3D Tiles、SRPの3つのファイルにしました。点も八分木も同じで、3つともCesiumJSが同じ細かさの指定で描きます。違うのはファイルの形式と、その読み方だけです。</p>
+  <div class="action"><button class="ts-button" id="play" type="button">飛ぶ</button><button class="ghost" id="again" type="button">最初から測り直す</button></div>
+  <div class="work">
+    <div class="views">
+      <figure><div class="view"><div id="v-copc"></div></div><figcaption><b>COPC</b><span id="c-copc">読み込み中</span></figcaption></figure>
+      <figure><div class="view"><div id="v-tiles"></div></div><figcaption><b>3D Tiles</b><span id="c-tiles">読み込み中</span></figcaption></figure>
+      <figure><div class="view"><div id="v-srp"></div></div><figcaption><b>SRP</b><span id="c-srp">読み込み中</span></figcaption></figure>
+    </div>
+  </div>
+  <div class="other">
+    <div class="seek"><label for="t">道のり</label><input id="t" type="range" min="0" max="1000" value="0"><output id="tv" for="t">0 %</output></div>
+    <div class="table"><table><thead><tr><th scope="col">形式</th><th scope="col">通信量</th><th scope="col">要求</th><th scope="col">描いた点</th><th scope="col">ファイル</th></tr></thead><tbody id="rows"></tbody></table></div>
+    <p class="note">カメラは3つとも同じ道のりを動きます。どれかの画面を動かすと、残りの2つもついてきます。通信量は、ページを開いてから読んだバイトの合計です。SRPは1つの節の点を細かさの順に分けて持つので、同じ細かさの指定でも、描く点が少なくて済みます。測り直すときは、ブラウザーのキャッシュを空にしてから「最初から測り直す」を押してください。</p>
+  </div>
+</main>
+<footer><p>点群は<a href="https://registry.opendata.aws/virtual_shizuoka/">VIRTUAL SHIZUOKA 静岡県 3次元点群データ</a>（静岡県、<a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>）の2021年度 航空レーザー測量、図郭08ND8704（JGD2024版）を変換したものです。COPCに合わせて点の形式を7に移したので、走査角は0.006度の単位に丸めています。Virtual Shizuoka, 3D Point Cloud Data was accessed on 2026-12-25 from https://registry.opendata.aws/virtual_shizuoka.</p><p>描画は<a href="https://cesium.com/platform/cesiumjs/">CesiumJS</a>（Apache 2.0）、COPCの展開は<a href="https://github.com/hobuinc/laz-perf">laz-perf</a>（Apache 2.0）、文字はFigtree（SIL OFL 1.1、<a href="OFL.txt">OFL.txt</a>）です。</p></footer>
+<script>window.CESIUM_BASE_URL = 'vendor/cesium/';</script><script src="vendor/cesium/Cesium.js"></script>
+<script type="module">
+import { SrpSource, japanPlane } from './vendor/lib/cesium/srp-cesium.mjs';
+import { CopcSource } from './vendor/lib/cesium/copc-cesium.mjs';
+import { TilesSource } from './demo-tiles.mjs';
+const C = Cesium, GROUND = 19, SSE = 2.5, LONG = 60, $ = id => document.getElementById(id), project = japanPlane(8), common = { Cesium, project, geoid: -GROUND };
+const KEYS = ['copc', 'tiles', 'srp'], NAME = { copc: 'COPC', tiles: '3D Tiles', srp: 'SRP' }, FILE = { copc: 56384527, tiles: 42911788, srp: 55081673 }, views = {}, src = {}, sets = {};
+const open = { copc: () => CopcSource.open('../demo-copc.bin', { ...common, lazPerf: { js: '../laz-perf.js', wasm: '../laz-perf.bin' } }), tiles: () => TilesSource.open('../', common), srp: () => SrpSource.open('../demo-srp.bin', common) };
+for (const k of KEYS) { const v = views[k] = new C.Viewer('v-' + k, { baseLayer: false, baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false, navigationHelpButton: false, timeline: false, animation: false, infoBox: false, selectionIndicator: false, fullscreenButton: false, environmentMapOptions: { enabled: false } });
+  v.scene.backgroundColor = C.Color.fromCssColorString('#1e2428'); v.scene.globe.baseColor = C.Color.fromCssColorString('#2a3238'); v.scene.skyAtmosphere.show = false; v.scene.skyBox.show = false; v.scene.sun.show = false; v.scene.moon.show = false; v.scene.globe.showGroundAtmosphere = false; }
+
+// ---------- the route: east, north, up in metres round the middle of the survey (ground at 0), camera and the point it looks at
+const [lon, lat] = project([-10200, -114150]), ENU = C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromDegrees(lon, lat, 0));
+const ROUTE = [[[-380, -420, 360], [0, 0, 10]], [[-180, -160, 140], [0, 40, 20]], [[-60, -40, 45], [60, 60, 30]], [[40, 20, 25], [160, 80, 25]], [[140, 100, 60], [60, 160, 20]], [[120, 180, 140], [-120, 40, 10]]];
+const cr = (a, b, c, d, u) => a.map((_, i) => .5 * (2 * b[i] + (c[i] - a[i]) * u + (2 * a[i] - 5 * b[i] + 4 * c[i] - d[i]) * u * u + (3 * b[i] - a[i] - 3 * c[i] + d[i]) * u * u * u));
+const at = t => { const n = ROUTE.length - 1, f = Math.min(t, .99999) * n, i = Math.floor(f), u = f - i, P = j => ROUTE[Math.max(0, Math.min(n, j))]; return [0, 1].map(w => cr(P(i - 1)[w], P(i)[w], P(i + 1)[w], P(i + 2)[w], u)); };
+const world = p => C.Matrix4.multiplyByPoint(ENU, new C.Cartesian3(...p), new C.Cartesian3());
+function put(t) { const [p, q] = at(t), pos = world(p), dir = C.Cartesian3.normalize(C.Cartesian3.subtract(world(q), pos, new C.Cartesian3()), new C.Cartesian3()), sky = C.Ellipsoid.WGS84.geodeticSurfaceNormal(pos, new C.Cartesian3()), right = C.Cartesian3.normalize(C.Cartesian3.cross(dir, sky, new C.Cartesian3()), new C.Cartesian3()), up = C.Cartesian3.cross(right, dir, new C.Cartesian3());
+  for (const k of KEYS) views[k].camera.setView({ destination: pos, orientation: { direction: dir, up } }); $('t').value = Math.round(t * 1000); $('tv').textContent = `${Math.round(t * 100)} %`; }
+
+// ---------- playing, seeking, and a camera moved by hand: the one that moved leads, the others copy it
+let t = 0, playing = false, last = 0, lead = null; put(0);
+const play = on => { playing = on; $('play').textContent = on ? '止める' : t >= 1 ? 'もう一度飛ぶ' : '飛ぶ'; if (on) { if (t >= 1) t = 0; lead = null; last = performance.now(); requestAnimationFrame(step); } };
+function step(now) { if (!playing) return; t = Math.min(1, t + (now - last) / 1000 / LONG); last = now; put(t); if (t >= 1) play(false); else requestAnimationFrame(step); }
+$('play').onclick = () => play(!playing); $('again').onclick = () => location.reload();
+$('t').oninput = e => { play(false); lead = null; t = e.target.value / 1000; put(t); };
+for (const k of KEYS) for (const ev of ['pointerdown', 'wheel']) views[k].canvas.addEventListener(ev, () => { play(false); lead = k; }, { passive: true });
+views.srp.scene.postRender.addEventListener(() => { if (!lead) return; const c = views[lead].camera; for (const k of KEYS) if (k !== lead) views[k].camera.setView({ destination: c.positionWC.clone(), orientation: { direction: c.directionWC.clone(), up: c.upWC.clone() } }); });
+
+// ---------- the three files, with the same settings
+for (const k of KEYS) open[k]().then(async s => { src[k] = s; const ts = sets[k] = await s.tileset({ maximumScreenSpaceError: SSE }); views[k].scene.primitives.add(ts); })
+  .catch(x => { $('c-' + k).textContent = `開けませんでした（${x.message}）`; console.error(x); });
+const mb = b => `${(b / 1e6).toFixed(1)} MB`, num = n => n >= 1e4 ? `${(n / 1e4).toFixed(1)}万` : `${n}`;
+function count() { const r = KEYS.map(k => { const s = src[k], ts = sets[k]; return { k, b: s?.io.bytes ?? 0, q: s?.io.reqs ?? 0, p: ts?.statistics.numberOfPointsSelected ?? 0, busy: !ts || !ts.tilesLoaded }; }), low = Math.min(...r.filter(x => sets[x.k]).map(x => x.b));
+  $('rows').innerHTML = r.map(x => `<tr><th scope="row">${NAME[x.k]}</th><td${sets[x.k] && x.b === low ? ' class="best"' : ''}>${mb(x.b)}</td><td>${x.q}</td><td>${num(x.p)}</td><td>${mb(FILE[x.k])}</td></tr>`).join('');
+  for (const x of r) if (sets[x.k]) $('c-' + x.k).textContent = `${mb(x.b)}、${x.q}回${x.busy ? '、読み込み中' : ''}`; }
+setInterval(count, 500); count();
+window.__cmp = { views, sets, src, put };
+</script></body></html>
