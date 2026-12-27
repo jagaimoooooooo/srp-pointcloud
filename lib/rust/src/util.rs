@@ -61,12 +61,16 @@ impl Temp {
         if cfg!(target_family = "wasm") {
             return Ok(Temp("/tmp".into())); // the host makes the empty files, and removes them after the last instance
         }
+        #[allow(unused_mut)]
+        let mut make = fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700); // the points of a file that only its owner may read pass through here
         let id = std::process::id();
         for i in 0..1000 {
             let mut name = out.file_name().ok_or("the output needs a file name")?.to_os_string();
             name.push(format!(".tmp-{id}-{i}"));
             let dir = out.with_file_name(name);
-            match fs::create_dir(&dir) {
+            match make.create(&dir) {
                 Ok(()) => return Ok(Temp(dir)),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(format!("{}: {e}", dir.display()).into()),
