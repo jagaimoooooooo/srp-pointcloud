@@ -3,7 +3,7 @@ and a file whose index is split into pages shows as many points as the same file
 import asyncio, os, shutil, subprocess, sys, tempfile
 from playwright.async_api import async_playwright
 from browser import PUBLIC, open_demo, serve
-from las import PROG
+from las import NATIVE as PROG
 
 HOME = 'shizuoka-center.srp'
 

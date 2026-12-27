@@ -6,5 +6,5 @@ const TILES = ['7783', '7773', '7774', '7784', '7793', '7794', '8703', '8704'], 
 const root = fileURLToPath(new URL('..', import.meta.url)), keep = process.argv.find(a => a.startsWith('--laz='))?.slice(6), dir = keep ? path.resolve(keep) : fs.mkdtempSync(path.join(os.tmpdir(), 'srp-center-')); fs.mkdirSync(dir, { recursive: true });
 const files = TILES.map(t => path.join(dir, `08ND${t}_org.laz`));
 await Promise.all(files.map(async (f, i) => { if (fs.existsSync(f)) return; const r = await fetch(`${FROM}/${TILES[i].slice(0, 2)}/${path.basename(f)}`); if (!r.ok) throw new Error(`${r.url}: HTTP ${r.status}`); const b = Buffer.from(await r.arrayBuffer()); fs.writeFileSync(f + '.part', b); fs.renameSync(f + '.part', f); }));
-const s = spawnSync(build(root), [files.join(','), path.join(root, 'viewer/shizuoka-center.srp')], { stdio: 'inherit' }); // srp-convert (lib/rust), built here if it is not there yet
+const s = spawnSync(build(root), [files.join(','), path.join(root, 'viewer/shizuoka-center.srp')], { stdio: 'inherit' }); // srp-convert (lib/rust), brought up to date first
 if (!keep) fs.rmSync(dir, { recursive: true, force: true }); process.exit(s.status ?? 1);

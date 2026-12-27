@@ -64,7 +64,7 @@ npm run site                                                 # 公式サイト�
 ## 開発
 
 ```sh
-npm run setup                          # npm ci と、.venv に requirements-dev.txt（試験、計測、WebAssemblyのビルドに使う）
+npm run setup                          # npm ci、.venv に requirements-dev.txt（試験、計測、WebAssemblyのビルドに使う）、変換ツール srp-convert（Rust の cargo が要る）
 gh release download shizuoka-data-v0.8.1 --dir viewer --pattern '*.bin'   # 比較デモの点群（約280 MB）
 npm run build:center                   # 既定の表示の点群（559 MB）を、公開されているLAZ 8ファイルから作る（数分）
 npm test                               # 全LAS形式の往復試験とデモデータの照合（Windowsでも動く）

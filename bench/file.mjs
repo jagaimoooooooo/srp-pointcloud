@@ -1,7 +1,7 @@
 // measures the file metrics of docs/metrics.md for one checkout: converts the Shizuoka tile with that checkout's converter, 3 times, and prints one JSON line (medians).
 // usage: node bench/file.mjs [--root=dir] [--laz=file.laz] [--runs=3] [--out=file.jsonl]
 //   --root  the checkout whose converter is used (default: this one): srp-convert (lib/rust, built there if needed), or lib/node/convert.mjs in checkouts from before #65. For "before", see bench/run.mjs --base
-import { spawnSync } from 'node:child_process'; import { createHash } from 'node:crypto'; import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process'; import { createHash } from 'node:crypto'; import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { fileURLToPath } from 'node:url'; import { build } from '../scripts/srp.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), opt = Object.fromEntries(process.argv.slice(2).filter(a => a.startsWith('--')).map(a => { const [k, ...v] = a.slice(2).split('='); return [k, v.length ? v.join('=') : true]; }));
 const root = path.resolve(opt.root || path.join(here, '..')), laz = path.resolve(opt.laz || path.join(here, '..', '..', 'srp-data', 'shizuoka', '08ND8704_org.laz')), runs = +(opt.runs || 3);
 if (!fs.existsSync(laz)) { console.error(`no ${laz}: give --laz=08ND8704_org.laz (公開LAZ、静岡県 VIRTUAL SHIZUOKA)`); process.exit(1); }
@@ -9,8 +9,8 @@ if (!fs.existsSync(laz)) { console.error(`no ${laz}: give --laz=08ND8704_org.laz
 const h = Buffer.alloc(255), fd = fs.openSync(laz, 'r'); fs.readSync(fd, h, 0, 255, 0); fs.closeSync(fd);
 const points = h[25] >= 4 && h.readBigUInt64LE(247) ? Number(h.readBigUInt64LE(247)) : h.readUInt32LE(107);
 // the converter of that checkout: Node.js before #65, srp-convert after (never SRP_CONVERT: both sides would use the same program)
-const old = fs.existsSync(path.join(root, 'lib', 'node', 'convert.mjs')), exe = path.join(root, 'lib', 'rust', 'target', 'release', 'srp-convert' + (process.platform === 'win32' ? '.exe' : ''));
-if (!old && !fs.existsSync(exe)) { const b = spawnSync('cargo', ['build', '--locked', '--release', '--manifest-path', path.join(root, 'lib', 'rust', 'Cargo.toml')], { stdio: 'inherit' }); if (b.error || b.status !== 0) { console.error('srp-convert を作れない（Rust の cargo が要る）'); process.exit(1); } }
+const old = fs.existsSync(path.join(root, 'lib', 'node', 'convert.mjs'));
+let exe; if (!old) try { exe = build(root, { env: false }); } catch (e) { console.error(e.message); process.exit(1); }
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'srp-metrics-')), out = path.join(tmp, 'out.srp'), peak = path.join(tmp, 'peak.mjs'), peakFile = path.join(tmp, 'peak.txt');
 fs.writeFileSync(peak, `import fs from 'node:fs'; process.on('exit', () => fs.writeFileSync(${JSON.stringify(peakFile)}, String(process.resourceUsage().maxRSS)));`);
 // read the LAZ once untimed: the side measured first would otherwise pay for the cold disk cache (35 s against 15 s for the same code, 2026-12-26)

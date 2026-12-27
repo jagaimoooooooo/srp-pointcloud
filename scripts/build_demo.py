@@ -23,10 +23,10 @@ def node(script, *args):
     subprocess.run(['node', '--max-old-space-size=12000', os.path.join(ROOT, script), *args], check=True)
 
 
-def srp(*args):  # the converter srp-convert (lib/rust), as scripts/srp.mjs finds it: built here if it is not there yet
+def srp(*args):  # the converter srp-convert (lib/rust), as scripts/srp.mjs finds it
     exe = os.environ.get('SRP_CONVERT') or os.path.join(ROOT, 'lib', 'rust', 'target', 'release', 'srp-convert' + ('.exe' if os.name == 'nt' else ''))
-    if not os.path.exists(exe):
-        subprocess.run(['cargo', 'build', '--locked', '--release', '--manifest-path', os.path.join(ROOT, 'lib', 'rust', 'Cargo.toml')], check=True)
+    if not os.environ.get('SRP_CONVERT'):  # brought up to date: cargo does nothing when it is current
+        subprocess.run(['cargo', 'build', '--locked', '--release', '--quiet', '--manifest-path', os.path.join(ROOT, 'lib', 'rust', 'Cargo.toml'), '--target-dir', os.path.join(ROOT, 'lib', 'rust', 'target')], check=True)
     subprocess.run([os.path.abspath(exe), *args], check=True)
 
 

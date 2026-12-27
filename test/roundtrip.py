@@ -6,11 +6,12 @@ appended surveys, a flipped byte and a file that is cut off. usage: python3 test
 import json, os, pathlib, struct, subprocess, sys, tempfile
 import lazrs
 import numpy as np
-from las import LEN, PROG, body, load, make, pack
+from las import LEN, NATIVE, PROG, body, load, make, pack
 
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'lib', 'node')  # verify.mjs and restore.mjs: the second reader
-if not os.path.exists(PROG):
-    sys.exit(f'{PROG} が無い。先に npm run setup（または npm run build:convert）で作る')
+WASM = PROG.endswith('.mjs')  # SRP_CONVERT=lib/rust/wasm/convert-node.mjs: the WebAssembly module, without append and --dump
+if not os.path.exists(PROG) or not os.path.exists(NATIVE):
+    sys.exit(f'{PROG if not os.path.exists(PROG) else NATIVE} が無い。先に npm run build:convert で作る')
 EXTRA = [0, 5, 0, 3, 0, 2, 4, 0, 0, 1, 0]  # extra bytes added in the test
 failed = []
 
@@ -26,13 +27,15 @@ def same(a, b):
 
 
 def run(tool, *args):
-    if tool in ('convert', 'append'):
-        return subprocess.run([PROG, *(('append',) if tool == 'append' else ()), *args], capture_output=True, text=True, timeout=60)
+    if tool == 'convert':
+        return subprocess.run([*(['node'] if WASM else []), PROG, *args], capture_output=True, text=True, timeout=60)
+    if tool == 'append':  # the WebAssembly module cannot append: the program does
+        return subprocess.run([NATIVE, 'append', *args], capture_output=True, text=True, timeout=60)
     r = subprocess.run(['node', os.path.join(SRC, tool + '.mjs'), *args], capture_output=True, text=True)  # lib/core/format.mjs reads the file as well
     out = [*args]  # the program verifies and restores: it must agree with the Node.js tools
     if tool == 'restore':
         out[1] += '.rs.las'
-    q = subprocess.run([PROG, tool, *out], capture_output=True, text=True, timeout=120)
+    q = subprocess.run([NATIVE, tool, *out], capture_output=True, text=True, timeout=120)
     if tool == 'verify':
         ok = q.returncode == r.returncode and q.stdout == r.stdout
     else:
@@ -280,16 +283,17 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         r = run('append', p('short.srp'), p('e5.las'))
         check(f'a part whose length leaves out {name} is refused', r.returncode != 0 and load(p('short.srp')) == b, r.stderr[-300:])
 
-    run('convert', p('e2.las'), p('d.srp'), '--no-overlap', '--dump=' + p('dump'))
-    with open(p('dump/nodes.json')) as f:
-        nodes = json.load(f)
-    at, inside = 0, True
-    rec = np.fromfile(p('dump/rec.bin'), np.uint8).reshape(-1, LEN[7])
-    for _, d, x, y, z, n, _ in nodes['nodes']:  # every node holds the records that lie in its cube
-        v = (rec[at:at + n, :12].copy().view('<i4').reshape(n, 3) - nodes['root']) // 2 ** (nodes['R'] - d)
-        inside &= bool((v == [x, y, z]).all())
-        at += n
-    check('dump', inside and at == len(rec) and same(B, rec))
+    if not WASM:
+        run('convert', p('e2.las'), p('d.srp'), '--no-overlap', '--dump=' + p('dump'))
+        with open(p('dump/nodes.json')) as f:
+            nodes = json.load(f)
+        at, inside = 0, True
+        rec = np.fromfile(p('dump/rec.bin'), np.uint8).reshape(-1, LEN[7])
+        for _, d, x, y, z, n, _ in nodes['nodes']:  # every node holds the records that lie in its cube
+            v = (rec[at:at + n, :12].copy().view('<i4').reshape(n, 3) - nodes['root']) // 2 ** (nodes['R'] - d)
+            inside &= bool((v == [x, y, z]).all())
+            at += n
+        check('dump', inside and at == len(rec) and same(B, rec))
 
 print(f'{len(failed)} failed' if failed else 'all passed')
 sys.exit(1 if failed else 0)

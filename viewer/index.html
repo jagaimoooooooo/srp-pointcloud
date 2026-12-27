@@ -110,7 +110,7 @@ figure{margin:0}.shot{background:var(--deep);border-radius:4px;overflow:clip}.sh
 <tr><td>追記した計測</td><td>後から足した計測。同じ構造をもう1組つなげる</td><td>その計測を表示するとき</td></tr></tbody></table>
 <p class="note">時期の違う計測も1ファイルに入ります。追記しても、すでにある点は書き換えません。LASの点形式0から10のすべてで、変換して復元した結果が元と一致しました。</p></div></section>
 <style>#use{padding-block:var(--s9) var(--s8)}.codes{display:grid;gap:var(--s4);margin-top:var(--s2)}.codes div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s3);align-items:center;border-top:1px solid var(--rule);padding-block:var(--s4)}.codes h3{grid-column:1/-1}.codes pre{margin:0;overflow-x:auto;font:500 15px/1.6 var(--code)}.codes .btn{min-height:44px}#dl[hidden]{display:none}#dl{margin-top:var(--s5)}@media(max-width:560px){.codes pre{white-space:pre-wrap;overflow-wrap:anywhere}}</style>
-<section id="use"><div class="w two"><div><h2>変換、追記、復元</h2><p>試作ツールはNode.jsで動きます。入力はLAS、LAZ、COPCです。</p><p id="dl" hidden><a class="btn" href="srp-tools.zip" download>試作ツールを入手する</a></p></div><div class="codes">
+<section id="use"><div class="w two"><div><h2>変換、追記、復元</h2><p>変換ツールはRustで書いてあります。zipを開き、<code>npm run build:convert</code>で作ってから使います（RustとCコンパイラーが要ります）。入力はLAS、LAZ、COPCです。</p><p id="dl" hidden><a class="btn" href="srp-tools.zip" download>試作ツールを入手する</a></p></div><div class="codes">
 <div><h3>1つの計測を変換する</h3><pre>npm run convert -- survey.laz survey.srp</pre><button class="btn" type="button">コピー</button></div>
 <div><h3>時期の違う計測をまとめる</h3><pre>npm run convert -- 2019=old.laz 2024=new.laz city.srp</pre><button class="btn" type="button">コピー</button></div>
 <div><h3>後から計測を足す</h3><pre>npm run append -- city.srp 2026.laz</pre><button class="btn" type="button">コピー</button></div>

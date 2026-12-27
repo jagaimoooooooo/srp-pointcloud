@@ -4,7 +4,7 @@ import asyncio, os, shutil, struct, subprocess, sys, tempfile
 import numpy as np
 from playwright.async_api import async_playwright
 from browser import WINDOWS_CHROME, serve
-from las import PROG, make
+from las import NATIVE as PROG, make
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 HTML = """<!doctype html><div id="map" style="width:640px;height:400px"></div><script>window.CESIUM_BASE_URL='cesium/'</script><script src="cesium/Cesium.js"></script>
