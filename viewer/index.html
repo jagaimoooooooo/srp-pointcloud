@@ -52,9 +52,12 @@ footer p{margin:.4rem 0;overflow-wrap:anywhere}
 import { SrpSource, japanPlane } from './cesium/vendor/lib/cesium/srp-cesium.mjs';
 import { CopcSource } from './cesium/vendor/lib/cesium/copc-cesium.mjs';
 import { TilesSource } from './cesium/demo-tiles.mjs';
+import { measure } from './cesium/measure.mjs';
 const C = Cesium, GROUND = 19, SSE = 2.5, LONG = 60, $ = id => document.getElementById(id), project = japanPlane(8), common = { Cesium, project, geoid: -GROUND };
-const KEYS = ['copc', 'tiles', 'srp'], NAME = { copc: 'COPC', tiles: '3D Tiles', srp: 'SRP' }, FILE = { copc: 56384527, tiles: 42911788, srp: 55081673 }, views = {}, src = {}, sets = {};
+const MEASURE = new URLSearchParams(location.search).get('measure'), KEYS = ['copc', 'tiles', 'srp'].filter(k => !MEASURE || k === MEASURE), // ?measure=srp: one format alone, for bench/cesium.py
+  NAME = { copc: 'COPC', tiles: '3D Tiles', srp: 'SRP' }, FILE = { copc: 56384527, tiles: 42911788, srp: 55081673 }, views = {}, src = {}, sets = {};
 const open = { copc: () => CopcSource.open('demo-copc.bin', { ...common, lazPerf: { js: 'laz-perf.js', wasm: 'laz-perf.bin' } }), tiles: () => TilesSource.open('./', common), srp: () => SrpSource.open('demo-srp.bin', common) };
+if (MEASURE) { for (const f of document.querySelectorAll('figure')) if (!f.querySelector('#v-' + MEASURE)) f.remove(); document.querySelector('.views').style.gridTemplateColumns = '1fr'; }
 for (const k of KEYS) { const v = views[k] = new C.Viewer('v-' + k, { baseLayer: false, baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false, navigationHelpButton: false, timeline: false, animation: false, infoBox: false, selectionIndicator: false, fullscreenButton: false });
   v.scene.backgroundColor = C.Color.fromCssColorString('#1e2428'); v.scene.globe.baseColor = C.Color.fromCssColorString('#2a3238'); v.scene.skyAtmosphere.show = false; v.scene.skyBox.show = false; v.scene.sun.show = false; v.scene.moon.show = false; v.scene.globe.showGroundAtmosphere = false; }
 // ---------- the route: east, north, up in metres round the middle of the survey (ground at 0), camera and the point it looks at
@@ -72,10 +75,10 @@ function step(now) { if (!playing) return; t = Math.min(1, t + (now - last) / 10
 $('play').onclick = () => play(!playing); $('again').onclick = () => location.reload();
 $('t').oninput = e => { play(false); lead = null; t = e.target.value / 1000; put(t); };
 for (const k of KEYS) for (const ev of ['pointerdown', 'wheel']) views[k].canvas.addEventListener(ev, () => { play(false); lead = k; }, { passive: true });
-views.srp.scene.postRender.addEventListener(() => { if (!lead) return; const c = views[lead].camera; for (const k of KEYS) if (k !== lead) views[k].camera.setView({ destination: c.positionWC.clone(), orientation: { direction: c.directionWC.clone(), up: c.upWC.clone() } }); });
+views[KEYS.at(-1)].scene.postRender.addEventListener(() => { if (!lead) return; const c = views[lead].camera; for (const k of KEYS) if (k !== lead) views[k].camera.setView({ destination: c.positionWC.clone(), orientation: { direction: c.directionWC.clone(), up: c.upWC.clone() } }); });
 // ---------- the three files, with the same settings
-for (const k of KEYS) open[k]().then(async s => { src[k] = s; const ts = sets[k] = await s.tileset({ maximumScreenSpaceError: SSE }); views[k].scene.primitives.add(ts); })
-  .catch(x => { $('c-' + k).textContent = `開けませんでした（${x.message}）`; console.error(x); });
+for (const k of KEYS) open[k]().then(async s => { src[k] = s; const ts = sets[k] = await s.tileset({ maximumScreenSpaceError: SSE }); views[k].scene.primitives.add(ts); if (MEASURE) window.__result = await measure({ viewer: views[k], source: s, tileset: ts, put, jumps: [0, .2, .4, .6, .8, 1] }); })
+  .catch(x => { $('c-' + k).textContent = `開けませんでした（${x.message}）`; console.error(x); if (MEASURE) window.__result = { error: x.message }; });
 const mb = b => `${(b / 1e6).toFixed(1)} MB`, num = n => n >= 1e4 ? `${(n / 1e4).toFixed(1)}万` : `${n}`;
 function count() { const r = KEYS.map(k => { const s = src[k], ts = sets[k]; return { k, b: s?.io.bytes ?? 0, q: s?.io.reqs ?? 0, p: ts?.statistics.numberOfPointsSelected ?? 0, busy: !ts || !ts.tilesLoaded }; }), low = Math.min(...r.filter(x => sets[x.k]).map(x => x.b));
   for (const x of r) if (sets[x.k]) { const c = $('c-' + x.k); c.textContent = mb(x.b); c.classList.toggle('best', x.b === low); $('d-' + x.k).textContent = `要求 ${x.q}回、描いた点 ${num(x.p)}、ファイル ${mb(FILE[x.k])}${x.busy ? '、読み込み中' : ''}`; } }
