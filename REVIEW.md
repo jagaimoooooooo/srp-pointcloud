@@ -65,7 +65,7 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 
 - F1. `npm run test:viewer`（Cesiumなら `npm run test:cesium`）を通したか
 - F2. 幅1280と390で見たか。コンソールにエラーが無いか
-- F3. 文章と見た目が、Hallmarkの指針（AIらしい定型表現を避ける）に合うか
+- F3. 文章と見た目が、`DESIGN.md` と、Hallmarkの指針（AIらしい定型表現を避ける）に合うか
 - F4. Pagesのサイトが1 GBを超えないか
 
 ### G. 自動化と配布（`.github/`、`scripts/`、`package.json`）
