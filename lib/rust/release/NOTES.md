@@ -11,9 +11,10 @@ LAS / LAZ / COPC を `.srp` に変換する、コマンドラインのツール�
 ```sh
 srp-convert input.laz output.srp
 srp-convert append city.srp 2026.laz   # 後から計測を足す
+srp-convert verify city.srp            # 全レコードが元と同じか確かめる
+srp-convert restore city.srp out.las   # LASに戻す
 ```
 
 - どれも、合成した点群で、全レコードが元に戻ることと、出力がOSによらず同じことを確かめてあります。Intel用のmacOS版は、Appleシリコンの上のRosettaで試験しています
 - 署名はしていません。macOSでは、最初に `xattr -d com.apple.quarantine srp-convert` が要ります。Windowsでは警告が出ることがあります
-- 検査とLASへの復元には、リポジトリのNode.jsのツールを使います
 - 使っているライブラリのライセンスは、同梱の `THIRD-PARTY-LICENSES.txt` にあります。このツール自体のライセンスは未定です
