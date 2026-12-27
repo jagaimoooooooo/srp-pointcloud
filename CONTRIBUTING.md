@@ -92,3 +92,10 @@ Claudeのプロジェクトが自動で付ける `claude/...` もそのまま使
 2. `claude plugin marketplace add "Leonxlnx/taste-skill#033b4aa63209158a6a8dd90c8a20bc2e782efbca" --scope local`（取り寄せ先を同じコミットで登録する。`.claude/settings.local.json` に書かれ、Gitには入らない）
 3. `claude plugin install taste-skill@taste-skill --scope project`
 4. `claude plugin marketplace list` で、taste-skill の取り寄せ先がこのコミットか確かめる
+
+**定期実行（見張りとレビュー）：** 手順は `.claude/routines/` に置き、各自の claude.ai に定期実行を作る。定期実行はアカウントごとに保存され、リポジトリには入らないので、指示は「リポジトリの `.claude/routines/<名前>.md` に従う」の1行だけにする。モデルと動くできごとは、そのファイルの先頭のとおりに設定する。手順を変えるときは、ファイルを PR で直す
+
+| ファイル | モデル | 役目 |
+| --- | --- | --- |
+| `watch.md` | Haiku | イシューのラベル、PR の本文の形、届いたレビューの要点 |
+| `review.md` | Opus | レビューを頼まれた PR を、`REVIEW.md` の表の強さで見る |
