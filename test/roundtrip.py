@@ -70,7 +70,7 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         a = load(p('a.las'))
         hs, = struct.unpack_from('<H', a, 94)
         one = lambda size, data: struct.pack('<H16sHH32s', 0, b'test', 1, size, b'') + data
-        for name, vl, count in (('a VLR says 100 bytes, 10 are there', one(100, b'x' * 10), 1), ('a VLR too many, 30 bytes left', one(6, b'abcdef') + b'y' * 30, 2)):
+        for name, vl, count in (('a VLR says 100 bytes, 10 are there', one(100, b'x' * 10), 1), ('a VLR too many, 30 bytes left', one(6, b'abcdef') + b'y' * 30, 2), ('a VLR too many, 10 bytes left', one(6, b'abcdef') + b'y' * 10, 2), ('a VLR too many, nothing left', one(6, b'abcdef'), 2), ('a VLR named, none there', b'', 1)):
             b = bytearray(a[:hs]) + vl + a[hs:]
             struct.pack_into('<II', b, 96, hs + len(vl), count)
             with open(p('vlr.las'), 'wb') as f:
