@@ -196,6 +196,9 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     r = run('verify', p('x.srp'))
     check('one flipped bit is found in one node', r.returncode == 1 and '1 damaged nodes' in r.stdout)
 
+    r = subprocess.run(['node', os.path.join(os.path.dirname(SRC), '..', 'test', 'damaged.mjs'), p('l.srp')], capture_output=True, text=True)
+    check('a node with keys outside of it is stopped, the others still decode', r.returncode == 0, (r.stdout + r.stderr[-300:]).strip())
+
     make(p('s.las'), 3, 0, 9, 3)
     run('convert', p('s.las'), p('s.srp'))
     check('file with 3 points', *intact(p('s.srp')))
