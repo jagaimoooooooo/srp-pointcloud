@@ -61,12 +61,16 @@ impl Temp {
         if cfg!(target_family = "wasm") {
             return Ok(Temp("/tmp".into())); // the host makes the empty files, and removes them after the last instance
         }
+        #[allow(unused_mut)]
+        let mut make = fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700); // the points of a file that only its owner may read pass through here
         let id = std::process::id();
         for i in 0..1000 {
             let mut name = out.file_name().ok_or("the output needs a file name")?.to_os_string();
             name.push(format!(".tmp-{id}-{i}"));
             let dir = out.with_file_name(name);
-            match fs::create_dir(&dir) {
+            match make.create(&dir) {
                 Ok(()) => return Ok(Temp(dir)),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(format!("{}: {e}", dir.display()).into()),
@@ -97,6 +101,94 @@ impl Temp {
 impl Drop for Temp {
     fn drop(&mut self) {
         self.remove();
+    }
+}
+/// Ctrl+C ends the program without dropping anything: the folder has to go first
+#[cfg(not(target_family = "wasm"))]
+pub fn on_stop(temp: &std::sync::Arc<Temp>) -> Res<()> {
+    let temp = std::sync::Arc::downgrade(temp);
+    Ok(ctrlc::set_handler(move || {
+        if let Some(t) = temp.upgrade() {
+            t.remove();
+        }
+        std::process::exit(1);
+    })?)
+}
+
+/// Where the output goes. It is written in the temporary folder and takes its name when it is complete: until then an older file of that name
+/// stays as it was. If that is not possible (a device, a link whose file is not there yet, the WebAssembly module), it is written directly
+pub struct Place {
+    /// behind a link: the file it leads to
+    pub path: PathBuf,
+    pub aside: bool,
+}
+impl Place {
+    /// other: how a file begins that is surely not an older output, but something that would be lost by mistake, and what to say then
+    pub fn new(out: &Path, other: &[u8], says: &str) -> Res<Place> {
+        let at = |path: &Path, aside| Ok(Place { path: path.into(), aside });
+        if cfg!(target_family = "wasm") {
+            return at(out, false);
+        }
+        let path = match fs::symlink_metadata(out) {
+            Err(_) => return at(out, true),
+            Ok(m) if m.is_symlink() => match fs::canonicalize(out) {
+                Ok(p) => p,
+                Err(_) => return at(out, false),
+            },
+            Ok(_) => out.into(),
+        };
+        let named = |e: io::Error| format!("{}: {e}", out.display());
+        if !fs::metadata(&path).map_err(named)?.is_file() {
+            return at(out, false);
+        }
+        // a new name for another file would also replace one that must not be written to
+        OpenOptions::new().write(true).open(&path).map_err(named)?;
+        let mut head = vec![0; other.len()];
+        if File::open(&path).is_ok_and(|f| read_at(&f, &mut head, 0).is_ok()) && head == other {
+            return Err(format!("{}: {says}", out.display()).into());
+        }
+        at(&path, true)
+    }
+    /// The file to write to
+    pub fn draft(&self, temp: &Temp) -> PathBuf {
+        if self.aside { temp.0.join("output") } else { self.path.clone() }
+    }
+    /// The draft is complete
+    pub fn finish(&self, temp: &Temp) -> Res<()> {
+        if !self.aside {
+            return Ok(());
+        }
+        let draft = self.draft(temp);
+        if let Ok(old) = fs::metadata(&self.path) {
+            let f = OpenOptions::new().write(true).open(&draft)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::{fchown, MetadataExt};
+                // only root may give a file away
+                if fchown(&f, Some(old.uid()), Some(old.gid())).is_err() {
+                    let _ = fchown(&f, None, Some(old.gid()));
+                }
+            }
+            let _ = f.set_permissions(old.permissions()); // not every drive has them
+            f.sync_all()?; // the old file goes only when the new one is on the disk
+        }
+        let mut tries = 0;
+        while let Err(e) = fs::rename(&draft, &self.path) {
+            tries += 1;
+            if cfg!(windows) && tries < 6 {
+                std::thread::sleep(std::time::Duration::from_millis(200)); // a virus scanner may have it open for a moment
+                continue;
+            }
+            // open in another program, or mounted by itself. Keep the new file, it may have taken long
+            let mut name = self.path.file_name().unwrap_or_default().to_os_string();
+            name.push(format!(".new-{}", std::process::id()));
+            let kept = self.path.with_file_name(name);
+            return Err(match fs::rename(&draft, &kept) {
+                Ok(()) => format!("{}: cannot be replaced ({e}) and stays as it was. The new file is {}", self.path.display(), kept.display()),
+                Err(_) => format!("{}: {e}", self.path.display()),
+            }.into());
+        }
+        Ok(())
     }
 }
 

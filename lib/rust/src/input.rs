@@ -151,7 +151,7 @@ impl Input {
                         left -= points;
                     } else if if v.uses_variable_size_chunks() { c.point_count > 0 } else { c.byte_count >= rl as u64 && !(pf >= 6 && c.byte_count <= 4 + 4 * (12 + (rl as u64).saturating_sub(RECORD[pf as usize] as u64)) && at + c.byte_count <= size && slice(&file, at, at + c.byte_count)?.iter().all(|&x| x == 0)) } {
                         // here are points that would not be read: a chunk begins with a whole record. In formats 6 and up an empty chunk still has its count, 0,
-                        // and the size of each layer (at most 12, and one more for each extra byte), all zeros and longer than a record. A chunk with points has a count of 1 or more behind its first record (#63)
+                        // and the size of each layer (at most 12, and one more for each extra byte), all zeros; in formats 6 to 8 that is longer than a record (in 9 and 10 it is shorter, and the length test above already lets it through). A chunk with points has a count of 1 or more behind its first record (#63)
                         return Err("the header and the list of LAZ chunks disagree about the number of points".into());
                     }
                     at += c.byte_count;

@@ -53,3 +53,16 @@ test('WebAssemblyの復号器を初期化できる', async () => {
   const K = await SRP.createCodec(await readFile(new URL('../viewer/srp-codec.bin', import.meta.url)));
   assert.equal(typeof K.decode, 'function');
 });
+
+test('壊れた塊のキーは decB の前に止める', async () => {
+  const K = await SRP.createCodec(await readFile(new URL('../lib/core/codec.wasm', import.meta.url)));
+  const [gaps, keys] = K.plan(K.start, 16, 16);
+  const fit = (cub, q, g, k) => { K.u32(gaps, g.length).set(g); K.u32(keys, k.length).set(k); return K.keysFit(cub, q, k.length, gaps, keys); };
+  assert.equal(fit(0, 0, [], [0, 5, 5, 2 ** 20 - 1]), true);
+  assert.equal(fit(1, 0, [], [0, 2 ** 30 - 1]), true);
+  assert.equal(fit(0, 0, [], [0, 2 ** 20]), false, '平らな塊の外');
+  assert.equal(fit(1, 0, [], [0, 2 ** 30]), false, '立方体の塊の外');
+  assert.equal(fit(0, 0, [], [5, 4]), false, '順番が逆');
+  assert.equal(fit(0, 2, [1, 0, 1], [3, 9]), true);
+  assert.equal(fit(0, 2, [1, 2, 1], [3, 9]), false, '隙間の数の合計が点数と違う');
+});

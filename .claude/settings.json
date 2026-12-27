@@ -12,5 +12,17 @@
         ]
       }
     ]
+  },
+  "extraKnownMarketplaces": {
+    "taste-skill": {
+      "source": {
+        "source": "github",
+        "repo": "Leonxlnx/taste-skill",
+        "ref": "033b4aa63209158a6a8dd90c8a20bc2e782efbca"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "taste-skill@taste-skill": true
   }
 }

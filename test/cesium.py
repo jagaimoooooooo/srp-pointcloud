@@ -4,7 +4,7 @@ import asyncio, os, shutil, struct, subprocess, sys, tempfile
 import numpy as np
 from playwright.async_api import async_playwright
 from browser import WINDOWS_CHROME, serve
-from las import make
+from las import NATIVE as PROG, make
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 HTML = """<!doctype html><div id="map" style="width:640px;height:400px"></div><script>window.CESIUM_BASE_URL='cesium/'</script><script src="cesium/Cesium.js"></script>
@@ -37,7 +37,7 @@ async def main():
 
     with tempfile.TemporaryDirectory(prefix='srp-cesium-') as T:
         p = lambda name: os.path.join(T, name)
-        tool = lambda name, *a: subprocess.run(['node', os.path.join(ROOT, 'lib', 'node', name + '.mjs'), *a], check=True, capture_output=True)
+        tool = lambda name, *a: subprocess.run([PROG, *(() if name == 'convert' else (name,)), *a], check=True, capture_output=True)  # srp-convert
         recs = [make(p('a.las'), 3, 0, 1), make(p('b.las'), 7, 0, 2, n=30000, shift=250000)]
         tool('convert', 'old=' + p('a.las'), p('a.srp'), '--page=1')
         tool('append', p('a.srp'), 'new=' + p('b.las'))
