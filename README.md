@@ -73,7 +73,7 @@ npm run bench                          # 模擬回線での計測
 npm run build:codec && npm run build:site   # lib/core/ を変えた後
 ```
 
-`build:center` の結果は、Node.jsの版（zlib）が違うとバイト単位で変わることがある。`scripts/demo-data.sha256` と Pages のワークフローは Node.js 22.24.0 の値。版が違ってハッシュが合わないときは、sha256 を書き換えず、`npm run verify` で点の一致を確かめる。
+`build:center` の結果は、`srp-convert`（`Cargo.lock`）と Rust の版で決まる。`scripts/demo-data.sha256` と Pages のワークフローは Rust 1.100.1 の値。版が違ってハッシュが合わないときは、sha256 を書き換えず、`npm run verify` で点の一致を確かめる。
 
 ## ライセンス
 
