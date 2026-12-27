@@ -78,7 +78,7 @@ Claudeのプロジェクトが自動で付ける `claude/...` もそのまま使
 文書はAIが毎回読むので、膨らませない。
 
 - **いまの状態だけを書く。** 経緯や「前はこうだった」は、コミットとPRとイシューに残す。経緯を書くと決めたファイル（`CHANGELOG.md`、方針を変えた理由の `docs/requirements.md`、決まりの理由の `docs/dev-process.md`、判定を変えた理由の `docs/metrics.md`）だけは別
-- **計測の結果は Git に入れない。** `npm run metrics` は、測った回数の中央値の表（`bench/.local/last.md` と `.json`）だけを残す。1回ごとの値は残らず、クラウドの環境では `.local/` ごと消えるので、要る値はPR本文に貼る。採用して基準の値が変わるときだけ、基準の値を書き換える。そのときは、`npm run metrics` の表に加えて、`npm run bench` を同じPCで3回回した3形式の中央値もPR本文に貼る（`metrics` の表には COPC と 3D Tiles が無い）。大きさは、元のLAZを変換したSRPなら `metrics` の表の「変換：ファイルの大きさ」、比較デモの3形式なら、`npm run metrics -- --build`（元のLAZから作り直す）の途中で `build:demo` が出すバイト数（作り直さなければ変わらない。作り直したら直すものは `.claude/CLAUDE.md` の点群の項と `REVIEW.md` の G3）。PCの構成（CPU、GPU、OS、Node）をPRに書く。置き場所は `docs/metrics.md`（判定に使う）、`docs/benchmarks.md`、`README.md`、`viewer/index.html` の `self.REFERENCE`、`output.md` の「残っている制限」で、全部そろえる。書き換えた値には、表を貼ったPRの番号を添える
+- **計測の結果は Git に入れない。** `npm run metrics` は、測った回数の中央値の表（`bench/.local/last.md` と `.json`）だけを残す。1回ごとの値は残らず、クラウドの環境では `.local/` ごと消えるので、要る値はPR本文に貼る。採用して基準の値が変わるときだけ、基準の値を書き換える。そのときは、書き換えに使った値を、出した命令と一緒に全部PR本文に貼る（`npm run metrics` の表だけでなく、`npm run bench` の3形式の値や、`build:demo` が出す大きさも）。作り直しの手順は #77 でまとめる。PCの構成（CPU、GPU、OS、Node）をPRに書く。置き場所は `docs/metrics.md`（判定に使う）、`docs/benchmarks.md`、`README.md`、`viewer/index.html` の `self.REFERENCE`、`output.md` の「残っている制限」で、全部そろえる。書き換えた値には、表を貼ったPRの番号を添える
 - 試して見送った案は、`output.md` に1行（何を、結果、イシュー番号）。詳しくはイシューに書く
 - 調べたことや作業の記録を、新しい `.md` にしない。イシューのコメントにする
 - 1ファイル16 KBを目安にする。超えたら、古い部分をイシューに移すか分ける
