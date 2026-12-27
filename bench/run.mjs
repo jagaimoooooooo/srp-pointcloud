@@ -77,7 +77,7 @@ const ROWS = [['file', 'bpp', 'ファイルの大きさ B/点', 1], ['file', 'se
 const NOISE = { bpp: .005, sec: 1, first: .05, first_base: .05, first_mb: .05, first_req: 3, base: .03, full: .05, full_max: .1, cover: .02, fine: .01, mb: .05, req: 5, ms: .03, mem: .3, fps: 2, p95: 5, jank: .02, block: .05 };
 const GROUP = Object.fromEntries([['file', '変換'], ...LINES.map(l => [l[0], l[3]])]);
 function table(a, b) {
-  const lines = [`| 指標 | 前 ${a.commit.slice(0, 7)} | 後 ${b.commit.slice(0, 7)}${b.dirty ? '+未コミット' : ''} | 差 | |`, '| --- | --- | --- | --- | --- |'], verdict = { better: [], worse: [], bad: [] };
+  const lines = [`| 指標 | 前 ${a.commit.slice(0, 7)} | 後 ${b.commit.slice(0, 7)}${b.dirty ? '+未コミット' : ''} | 差 | |`, '| --- | --- | --- | --- | --- |'], verdict = { better: [], worse: [], bad: [], slow: [] };
   for (const [g, k, name, main, up] of ROWS) {
     const get = r => g === 'file' ? r.file?.[k] : r[g]?.srp?.[k], x = get(a), y = get(b), label = `${GROUP[g]}：${name}${main ? '（主）' : ''}`;
     if (y == null && x == null) continue;
@@ -86,15 +86,16 @@ function table(a, b) {
     // the decision follows docs/metrics.md: the file and 5 Mbps by the 3% / 10% rule. The other lines only must not get worse by 10% (main metrics)
     const strict = g === 'file' || g === 'net5', delta = y - x, d = x ? delta / x * 100 : delta ? Infinity * Math.sign(delta) : 0, good = up ? d : -d, real = Math.abs(delta) >= (k === 'mem' && g === 'file' ? 20 : NOISE[k] ?? 0);
     const missed = k.startsWith('first') && b[g]?.srp?.first_missed && !a[g]?.srp?.first_missed;
-    const better = real && strict && main && good >= 3, worse = missed || real && (strict ? -good >= (main ? 3 : 10) : main && -good >= 10);
-    if (better) verdict.better.push(label); if (worse) (main ? verdict.bad : verdict.worse).push(label);
+    // the conversion time may lose 15%, and more if the main metrics gain enough to outweigh it: a person decides that, with the reason in the PR (docs/metrics.md)
+    const slow = g === 'file' && k === 'sec', better = real && strict && main && good >= 3, worse = missed || real && (strict ? -good >= (slow ? 15 : main ? 3 : 10) : main && -good >= 10);
+    if (better) verdict.better.push(label); if (worse) (slow ? verdict.slow : main ? verdict.bad : verdict.worse).push(label);
     lines.push(`| ${label} | ${x} | ${y} | ${Number.isFinite(d) ? `${d >= 0 ? '+' : ''}${d.toFixed(1)}%` : '0から変化'} | ${missed ? '**14秒で全体が見えなかった**' : better ? '良' : worse ? '悪' : ''} |`);
   }
   if (a.file && b.file) lines.push(`| 可逆 | ${a.file.lossless ? '✓' : '✗'} | ${b.file.lossless ? '✓' : '✗'} | | ${b.file.lossless ? '' : '**捨てる**'} |`, `| 出力のバイト列 | | ${a.file.sha256 === b.file.sha256 ? '前と同じ' : '変わった'} | | |`);
   // "adoptable" needs the whole decision of docs/metrics.md: the file, 5 Mbps and a lossless check on both sides. A part may still show worse
   const whole = !opt.line && only === 'all' && a.file && b.file && ['net5', 'net100', 'cpu4'].every(k => a[k] && b[k]) && b.file.lossless === true;
   const ok = whole && verdict.better.length && !verdict.bad.length && !verdict.worse.length;
-  lines.push('', `判定（docs/metrics.md）：${b.file?.lossless === false ? '可逆でない。捨てる' : verdict.bad.length || verdict.worse.length ? `採用できない（${[...verdict.bad, ...verdict.worse].join('、')}が悪くなった）` : !whole ? '一部だけの計測。採用は、変換（可逆を含む）と5 Mbpsの両方を測って決める' : ok ? `採用できる（${verdict.better.join('、')}が良くなった）` : '主な指標が3%以上良くなっていない'}${runs < 3 ? '。1回だけの計測なので、採用は3回で決める' : ''}`,
+  lines.push('', `判定（docs/metrics.md）：${b.file?.lossless === false ? '可逆でない。捨てる' : verdict.bad.length || verdict.worse.length ? `採用できない（${[...verdict.bad, ...verdict.worse, ...verdict.slow].join('、')}が悪くなった）` : !whole ? '一部だけの計測。採用は、変換（可逆を含む）と5 Mbpsの両方を測って決める' : ok ? `採用できる（${verdict.better.join('、')}が良くなった）${verdict.slow.length ? `。ただし変換が15%以上遅くなった。${verdict.better.join('、')}の改良がそれを上回るなら、PR本文に遅くなった割合と理由を書いて採用してよい` : ''}` : verdict.slow.length ? '変換が15%以上遅くなり、主な指標は3%以上良くなっていない。採用できない' : '主な指標が3%以上良くなっていない'}${runs < 3 ? '。1回だけの計測なので、採用は3回で決める' : ''}`,
     `条件：${runs}回の中央値、${new Date().toISOString().slice(0, 10)}、このPC。前後とも同じPCで測った値だけを比べる。差が小さすぎるもの（1フレーム、数リクエストなど）は変化に数えない`);
   return lines.join('\n');
 }
