@@ -129,7 +129,8 @@ def split_tiles(tmp, out, mode, parts):
     for o, n in J['tiles']:
         p = max(i for i in range(len(files)) if cut[i] <= o)
         tiles.append([p, o - cut[p], n])
-    json.dump({'tilesetBytes': J['tilesetBytes'], 'files': files, 'sizes': [cut[i + 1] - cut[i] for i in range(len(files))], 'tiles': tiles},
+    shutil.copyfile(os.path.join(tmp, f'{mode}.tileset.json'), os.path.join(out, f'tiles-{mode}.tileset.json'))  # the same tileset for CesiumJS; keys name its glb
+    json.dump({'tilesetBytes': J['tilesetBytes'], 'files': files, 'sizes': [cut[i + 1] - cut[i] for i in range(len(files))], 'tiles': tiles, 'keys': J['keys'], 'origin': J['origin']},
               open(os.path.join(out, f'tiles-{mode}.json'), 'w'), separators=(',', ':'))
 
 
