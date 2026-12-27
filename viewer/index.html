@@ -81,7 +81,8 @@ $('t').oninput = e => { play(false); lead = null; t = e.target.value / 1000; put
 for (const k of KEYS) for (const ev of ['pointerdown', 'wheel']) views[k].canvas.addEventListener(ev, () => { play(false); lead = k; }, { passive: true });
 views[KEYS.at(-1)].scene.postRender.addEventListener(() => { if (!lead) return; const c = views[lead].camera; for (const k of KEYS) if (k !== lead) views[k].camera.setView({ destination: c.positionWC.clone(), orientation: { direction: c.directionWC.clone(), up: c.upWC.clone() } }); });
 // ---------- the three files, with the same settings
-for (const k of KEYS) open[k]().then(async s => { src[k] = s; const ts = sets[k] = await s.tileset({ maximumScreenSpaceError: SSE }); views[k].scene.primitives.add(ts); if (MEASURE) window.__result = await measure({ viewer: views[k], source: s, tileset: ts, put, jumps: [0, .2, .4, .6, .8, 1] }); })
+const T0 = performance.now(); // the measurement counts from here: opening reads the index, and its bytes count as well (#103)
+for (const k of KEYS) open[k]().then(async s => { src[k] = s; const ts = sets[k] = await s.tileset({ maximumScreenSpaceError: SSE }); views[k].scene.primitives.add(ts); if (MEASURE) window.__result = await measure({ viewer: views[k], source: s, tileset: ts, put, t0: T0, jumps: [0, .2, .4, .6, .8, 1] }); })
   .catch(x => { $('c-' + k).textContent = `開けませんでした（${x.message}）`; console.error(x); if (MEASURE) window.__result = { error: x.message }; });
 const mb = b => `${(b / 1e6).toFixed(1)} MB`, num = n => n >= 1e4 ? `${(n / 1e4).toFixed(1)}万` : `${n}`;
 function count() { const r = KEYS.map(k => { const s = src[k], ts = sets[k]; return { k, b: s?.io.bytes ?? 0, q: s?.io.reqs ?? 0, p: ts?.statistics.numberOfPointsSelected ?? 0, busy: !ts || !ts.tilesLoaded }; }), low = Math.min(...r.filter(x => sets[x.k]).map(x => x.b));

@@ -31,7 +31,7 @@ bench/
   run.mjs        npm run metrics の本体。前後を測って表と判定を出す
   file.mjs       変換の指標（1つの checkout の変換ツールで静岡を変換する）
   viewer.py      表示の指標（ブラウザで比較デモの「1形式ずつ計測する」を動かす。--net、--cpu）
-  cesium.py      同じ指標を CesiumJS で（入口の ?measure=<形式>、回線は Chrome のまね）。まだ npm run metrics には使わない（#102）
+  cesium.py      同じ指標を CesiumJS で（入口の ?measure=<形式>）。bench/h2.mjs が HTTP/2 で配り、回線は Chrome の回線のまね（CDP。要求ごとの遅れと、全体で1本の速さ）。まだ npm run metrics には使わない（#102）
   decode.mjs     展開だけの速さ（npm run bench:decode）
   results/       2026-12-25までの古い計測の記録。もう足さない。新しい結果は .local/ に残り、PR本文に貼る
   .local/        手元の結果（Gitに入れない）

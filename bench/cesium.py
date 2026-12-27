@@ -39,7 +39,10 @@ async def one(p, url, spki, key, mbps, rtt, limit=600):
             if errors or time.monotonic() - t > limit:
                 return {'key': key, 'net': f'{mbps:g},{rtt:g}', 'error': errors[0] if errors else 'no result'}
             await asyncio.sleep(1)
-        return {'key': key, 'net': f'{mbps:g},{rtt:g}', **await page.evaluate('window.__result'), 'other_mb': sent[0] / 1e6}
+        r = await page.evaluate('window.__result')
+        if r.get('failed'):  # a tile that failed counts as the limit: the line must not pass for a normal one
+            r['error'] = f"{r['failed']} tiles failed"
+        return {'key': key, 'net': f'{mbps:g},{rtt:g}', **r, 'other_mb': sent[0] / 1e6}
     finally:
         await browser.close()
 
