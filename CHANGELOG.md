@@ -4,6 +4,7 @@
 
 ## 版0.8の草案（2026年12月25日）
 
+- サイトの入口（`viewer/index.html`）を、CesiumJSで3形式を並べる比較にした（#93）。前の入口（説明、図、計測結果、中心部のSRPの表示、`?compare`）は `viewer/webgl.html` に移した。`npm run test:viewer` と `npm run bench` は `webgl.html` を開く（前の版のサイトでは `index.html`）
 - CesiumJSで3形式を並べる比較ページ `viewer/cesium/compare.html` を足した（#93）。COPC用の部品 `lib/cesium/copc-cesium.mjs`（階層を tileset にし、LAZ の塊を laz-perf で点の glb にする）と、比較デモの3D Tilesを読む `viewer/cesium/demo-tiles.mjs` も。比較デモの作り方は、本物の tileset.json（`tiles-*.tileset.json`）と、glb の名前と原点も出す。`.bin` は前と同じ。08ND8704で、同じ道のりを飛んだ後の通信量は、幅1280でCOPC 6.2 MB、3D Tiles 2.8 MB、SRP 2.1 MB（ヘッドレスのChrome、SwiftShader、3回の中央値）。比較デモの3D Tilesの外接箱は、八分木の立方体をやめ、タイルとその子の点の範囲にした（tileset.json が小さくなる。.bin は同じ）
 - Windows向けの配布物の `srp-convert` は、`codec.c` を zig（clang）でコンパイルする。MinGWのGCCでは、スレッドごとの変数が emutls になって遅かった。静岡08ND8704で変換 6.2→5.3秒、検査 19.5→13.8秒（このPC、3回の中央値）。出力のバイト列は同じ（#71）
 - 変換ツールを Rust版の `srp-convert` 1つにした（#65）。`npm run convert`、`append`、`verify`、`restore`、`build:center`、`build:demo` は `srp-convert` を呼ぶ。`npm run setup`（または `npm run build:convert`）で作る。Rust の cargo が要る。Node.jsの変換（`convert.mjs` など6ファイル）は消した。Node.jsで読む `verify.mjs` と `restore.mjs` は残し、往復試験で `srp-convert` の結果と比べる。形式は変わらない。出力はNode.jsの変換とディレクトリのdeflateだけが違い、静岡08ND8704では604バイト大きい（57,397,242バイト）。既定の表示（`shizuoka-center.srp`）、比較デモの5ファイル、`shizuoka-08ND8704.srp` は、元のLAZから作り直した。後の6つはReleasesのタグ `shizuoka-data-v0.8.1` に置く。前のタグのデータは、いまのコードで同じLAZから作ったものと合わなかった（Node.jsの変換でも。COPCと3D Tilesも少し違う）
