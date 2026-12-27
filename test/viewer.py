@@ -76,8 +76,8 @@ async def main():
             if 'GPS' not in info:
                 bad.append('click')
             await browser.close()
-        if os.path.isfile(os.path.join(PUBLIC, HOME)):  # the page without a query: the Shizuoka sample alone
-            browser, page = await open_demo(p, serve(), 1280, 800, errors)
+        if os.path.isfile(os.path.join(PUBLIC, HOME)):  # the Shizuoka sample alone (the page without a query has no demo since #93)
+            browser, page = await open_demo(p, serve() + '?srp=' + HOME, 1280, 800, errors)
             await page.wait_for_timeout(600)
             await page.evaluate("fly(false);cam.dist=300;cam.pitch=.9;cam.yaw=-.8;cam.x=cam.y=0")
             await page.wait_for_timeout(9000)

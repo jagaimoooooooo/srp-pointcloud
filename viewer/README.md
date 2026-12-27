@@ -14,7 +14,8 @@
 | URL | 表示 |
 | --- | --- |
 | `index.html` | 静岡駅周辺の763万点（図郭08ND8704を形式7に移したもの）を、COPC、3D Tiles、SRPにして、CesiumJSで並べる。同じ道のりでカメラを動かし、形式ごとの通信量を出す。`cesium/vendor/` が要る（下の `cesium/`） |
-| `webgl.html` | 説明、図、計測結果と、静岡市中心部の6,218万点（`shizuoka-center.srp`、559 MB、VIRTUAL SHIZUOKA、CC BY 4.0）をSRPだけで（WebGL2）。模擬回線は、ファイル全体をメモリに読むので選べない。このファイルが無ければ、下の比較になる |
+| `webgl.html` | 説明、図、計測結果。デモは入口と重なるので出さない |
+| `webgl.html?srp=shizuoka-center.srp` | 静岡市中心部の6,218万点（`shizuoka-center.srp`、559 MB、VIRTUAL SHIZUOKA、CC BY 4.0）をSRPだけで（WebGL2）。模擬回線は、ファイル全体をメモリに読むので選べない |
 | `webgl.html?compare` | `index.html` と同じ763万点を、COPC、3D Tiles、SRPで同時に、ビューワーの WebGL2 で描く。待ち時間も測れる。`npm run bench` と `npm run test:viewer` はこちらを使う |
 | `webgl.html?srp=<ファイル名>` | 同じフォルダーのSRPファイル1つ。隣に `<名前>.json`（`title` と、出典のHTMLの `credit`）を置くと、説明と出典を差し替える |
 | `cesium/` | 静岡市中心部の6,218万点を、改造していないCesiumJSで、地理院タイルに重ねて表示する。CesiumJSと `lib/` は `npm run build:cesium` で `cesium/vendor/` に写す（Gitには入れない）。Pagesのワークフローも同じことをする |

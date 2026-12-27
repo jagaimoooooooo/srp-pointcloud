@@ -220,5 +220,5 @@ async function start() { if (started) return; started = true; if (!gl) return bl
     place(H.known); for (const nd of H.known) nd.copc = hm.get([nd.d, nd.x, nd.y, nd.z].join()); fill(tree);
     const [lz, sc] = await Promise.all(['laz-perf.bin', 'srp-codec.bin'].map(async u => (await (await fetch(u)).arrayBuffer()))); if (has('tiles')) await setOf(O.tmode); for (const k of KEYS) { eng[k] = new Engine(k, new Pool(k === 'copc' ? { wasm: lz } : k === 'srp' ? { srp: sc, model: H.model } : {})); await eng[k].pool.ready; } await ready(); KEYS.forEach(k => eng[k].reset()); show(''); on = true; self.eng = eng; self.cam = cam; self.area = area; self.fly = fly; if (!matchMedia('(prefers-reduced-motion: reduce)').matches) fly(true); else { cam.dist = 700; $('zoom').value = d2z(700) * 1000; } requestAnimationFrame(frame);
   } catch (x) { blocked(x); } }
-const io = new IntersectionObserver(es => { seen = es.at(-1).isIntersecting; if (seen) start(); }, { rootMargin: '300px' }); io.observe($('stage'));
+const io = new IntersectionObserver(es => { seen = es.at(-1).isIntersecting; if (seen) start(); }, { rootMargin: '300px' }); if (own || Q.has('compare')) io.observe($('stage')); else $('demo').hidden = true; // the page to look at is the comparison on the entry (index.html); here the demo is for ?compare (measurement) and ?srp=
 }
