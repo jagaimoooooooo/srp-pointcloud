@@ -18,4 +18,5 @@ const server = http2.createSecureServer({ key: privateKey.export({ type: 'pkcs8'
   if (!m) { res.writeHead(200, { ...head, 'content-length': s.size }); return fs.createReadStream(f).pipe(res); }
   const a = +m[1], b = Math.min(m[2] ? +m[2] : s.size - 1, s.size - 1); res.writeHead(206, { ...head, 'content-range': `bytes ${a}-${b}/${s.size}`, 'content-length': b - a + 1 }); fs.createReadStream(f, { start: a, end: b }).pipe(res);
 });
-server.listen(0, '127.0.0.1', () => console.log(server.address().port));
+// the port, then the hash of the key: Chrome takes the certificate as valid with --ignore-certificate-errors-spki-list, and only then keeps responses in its cache
+server.listen(0, '127.0.0.1', () => console.log(server.address().port + '\n' + crypto.createHash('sha256').update(publicKey.export({ type: 'spki', format: 'der' })).digest('base64')));
