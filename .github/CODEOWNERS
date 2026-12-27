@@ -11,9 +11,10 @@
 /scripts/demo-data.sha256     @jagaimoooooooo @u-kitazawa
 /CONTRIBUTING.md              @jagaimoooooooo @u-kitazawa
 /REVIEW.md                    @jagaimoooooooo @u-kitazawa
-# 判定を出す道具。PRが自分の判定を甘くできないように。試験（test/）も入れる。承認は相手のAIのレビューか、出した本人の人でよい
+# 自動チェックが動かす道具。人の承認（REVIEW.md の「承認は相手のAIに任せてよい」）
 /scripts/review-check.mjs     @jagaimoooooooo @u-kitazawa
 /scripts/py.mjs               @jagaimoooooooo @u-kitazawa
+# 判定を出す道具。PRが自分の判定を甘くできないように。試験（test/）も入れる。承認は相手のAIのレビューか、出した本人の人でよい
 /test/                        @jagaimoooooooo @u-kitazawa
 /bench/*.mjs                  @jagaimoooooooo @u-kitazawa
 /bench/*.py                   @jagaimoooooooo @u-kitazawa
