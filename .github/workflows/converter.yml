@@ -23,7 +23,8 @@ env:
   RUST: 1.100.1
 
 jobs:
-  # LinuxとWindows用は同じLinuxの上で作る。Linux用は古い版のglibc（2.17）でも動くように、zigでつなぐ
+  # LinuxとWindows用は同じLinuxの上で作る。Linux用は古い版のglibc（2.17）でも動くように、zigでつなぐ。
+  # Windows用の codec.c は zig（clang）でコンパイルする。MinGWのGCCではスレッドごとの変数が emutls になり、検査が約4割遅い（#71）
   build:
     strategy:
       matrix:
@@ -48,7 +49,11 @@ jobs:
         run: |
           case "$TARGET" in
             *linux*) pip install --break-system-packages cargo-zigbuild==0.25.1 ziglang==0.17.1; cargo zigbuild --locked --release --target "$TARGET.2.17" ;;
-            *windows*) sudo apt-get update -q; sudo apt-get install -yq --no-install-recommends gcc-mingw-w64-x86-64; cargo build --locked --release --target "$TARGET" ;;
+            *windows*)
+              sudo apt-get update -q; sudo apt-get install -yq --no-install-recommends gcc-mingw-w64-x86-64; pip install --break-system-packages ziglang==0.17.1
+              printf '#!/bin/bash\nexec python3 -m ziglang cc "${@/#--target=x86_64-pc-windows-gnu/--target=x86_64-windows-gnu}"\n' > "$RUNNER_TEMP/zigcc"; chmod +x "$RUNNER_TEMP/zigcc"
+              CC_x86_64_pc_windows_gnu="$RUNNER_TEMP/zigcc" AR_x86_64_pc_windows_gnu=x86_64-w64-mingw32-ar cargo build --locked --release --target "$TARGET"
+              if x86_64-w64-mingw32-objdump -t target/"$TARGET"/release/srp-convert.exe | grep -q emutls; then echo "codec.c が emutls になった（#71）"; exit 1; fi ;;
             *) cargo build --locked --release --target "$TARGET" ;;
           esac
       - name: 使い方とライセンスの条文を添えて、1つにまとめる
