@@ -2,7 +2,9 @@
 <html lang="ja"><head><meta charset="utf-8">
 <title>同じ点群を3つの形式で読む | SRP</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<script>if (/[?&](compare|srp|fine)\b/.test(location.search)) location.replace('webgl.html' + location.search + location.hash); // links from before #93</script>
+<script>if (/[?&](compare|srp|fine)\b/.test(location.search)) location.replace('webgl.html' + location.search + location.hash); // links from before #93
+// a link to a part of the old entry (#spec, #results, #demo...): this page has no such part, webgl.html has
+addEventListener('DOMContentLoaded', () => { const h = decodeURIComponent(location.hash.slice(1)); if (h && !document.getElementById(h)) location.replace('webgl.html' + location.search + location.hash); });</script>
 <meta name="description" content="静岡市の航空レーザー点群763万点を、SRP、COPC、3D TilesにしてCesiumJSで並べて読み、通信量を比べます。">
 <link rel="stylesheet" href="cesium/vendor/cesium/Widgets/widgets.css">
 <link rel="icon" href="data:,">
@@ -55,7 +57,7 @@ import { TilesSource } from './cesium/demo-tiles.mjs';
 const C = Cesium, GROUND = 19, SSE = 2.5, LONG = 60, $ = id => document.getElementById(id), project = japanPlane(8), common = { Cesium, project, geoid: -GROUND };
 const KEYS = ['copc', 'tiles', 'srp'], NAME = { copc: 'COPC', tiles: '3D Tiles', srp: 'SRP' }, FILE = { copc: 56384527, tiles: 42911788, srp: 55081673 }, views = {}, src = {}, sets = {};
 const open = { copc: () => CopcSource.open('demo-copc.bin', { ...common, lazPerf: { js: 'laz-perf.js', wasm: 'laz-perf.bin' } }), tiles: () => TilesSource.open('./', common), srp: () => SrpSource.open('demo-srp.bin', common) };
-for (const k of KEYS) { const v = views[k] = new C.Viewer('v-' + k, { baseLayer: false, baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false, navigationHelpButton: false, timeline: false, animation: false, infoBox: false, selectionIndicator: false, fullscreenButton: false });
+for (const k of KEYS) { const v = views[k] = new C.Viewer('v-' + k, { baseLayer: false, baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false, navigationHelpButton: false, timeline: false, animation: false, infoBox: false, selectionIndicator: false, fullscreenButton: false, environmentMapOptions: { enabled: false } });
   v.scene.backgroundColor = C.Color.fromCssColorString('#1e2428'); v.scene.globe.baseColor = C.Color.fromCssColorString('#2a3238'); v.scene.skyAtmosphere.show = false; v.scene.skyBox.show = false; v.scene.sun.show = false; v.scene.moon.show = false; v.scene.globe.showGroundAtmosphere = false; }
 // ---------- the route: east, north, up in metres round the middle of the survey (ground at 0), camera and the point it looks at
 const [lon, lat] = project([-10200, -114150]), ENU = C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromDegrees(lon, lat, 0));
