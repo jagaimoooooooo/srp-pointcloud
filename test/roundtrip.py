@@ -286,6 +286,72 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         r = run('append', p('short.srp'), p('e5.las'))
         check(f'a part whose length leaves out {name} is refused', r.returncode != 0 and load(p('short.srp')) == b, r.stderr[-300:])
 
+    if not WASM:  # what is there already is not lost by a wrong name or a failure (#74, #83)
+        os.mkdir(p('keep'))
+        k = lambda name: p('keep/' + name)
+        prog = lambda *args, **more: subprocess.run([PROG, *args], capture_output=True, text=True, timeout=120, **more)
+        put = lambda name, b: pathlib.Path(k(name)).write_bytes(b)
+        names = lambda: sorted(os.listdir(p('keep')))
+        rec = make(k('in.las'), 7, 0, 60, 30000)
+        las = load(k('in.las'))
+        prog(k('in.las'), k('old.srp'))
+        srp = load(k('old.srp'))
+        for name, link in (('another input file', None), ('a hard link to the input', os.link), ('a symbolic link to the input', os.symlink)):
+            try:
+                link(k('in.las'), k('out.las')) if link else put('out.las', las)
+            except OSError:  # Windows lets only some users make symbolic links
+                continue
+            r = prog(k('in.las'), k('out.las'))
+            check(f'convert onto {name} is refused', r.returncode != 0 and 'error: ' in r.stderr and load(k('in.las')) == las == load(k('out.las')) and names() == ['in.las', 'old.srp', 'out.las'], r.stderr[-300:])
+            os.remove(k('out.las'))
+        os.link(k('old.srp'), k('link.srp'))
+        for name in ('old.srp', 'link.srp'):
+            r = prog('restore', k('old.srp'), k(name))
+            check(f'restore onto the file it reads is refused ({name})', r.returncode != 0 and load(k('old.srp')) == srp and names() == ['in.las', 'link.srp', 'old.srp'], r.stderr[-300:])
+
+        other = make(k('new.las'), 7, 0, 61, 20000)  # an older output is replaced as a whole. Another name of it, e.g. in a backup, keeps the old one
+        if os.name != 'nt':
+            os.chmod(k('old.srp'), 0o640)
+        r = prog(k('new.las'), k('old.srp'))
+        q = prog('restore', k('old.srp'), k('back.las'))
+        check('convert onto an older output', r.returncode == q.returncode == 0 and same(other, body(load(k('back.las')))) and load(k('link.srp')) == srp and names() == ['back.las', 'in.las', 'link.srp', 'new.las', 'old.srp'], (r.stderr + q.stderr)[-300:])
+        if os.name != 'nt':
+            check('it keeps its permissions', os.stat(k('old.srp')).st_mode & 0o777 == 0o640)
+            os.symlink('old.srp', k('sym.srp'))
+            os.symlink('later.srp', k('sym2.srp'))
+            r, q = prog(k('in.las'), k('sym.srp')), prog(k('in.las'), k('sym2.srp'))
+            check('a link stays a link, also to a file that is not there yet', r.returncode == q.returncode == 0 and os.path.islink(k('sym.srp')) and os.path.islink(k('sym2.srp')) and load(k('old.srp')) == load(k('later.srp')) == srp, (r.stderr + q.stderr)[-300:])
+            os.chmod(k('later.srp'), 0o444)
+            if not os.access(k('later.srp'), os.W_OK):  # root may write to everything
+                r = prog(k('new.las'), k('later.srp'))
+                check('a write-protected file is not replaced', r.returncode != 0 and load(k('later.srp')) == srp, r.stderr[-300:])
+            r = prog('restore', k('link.srp'), '/dev/null')
+            check('restore into a device', r.returncode == 0, r.stderr[-300:])
+
+        make(k('new.las'), 9, 0, 62, 20000)  # with waveforms, which restore writes behind the points
+        prog(k('new.las'), k('link.srp'))
+        before = names()
+        b = bytearray(load(k('link.srp')))
+        meta, = struct.unpack_from('<Q', b, 144)
+        size, = struct.unpack_from('<I', b, meta)
+        at, = [q for q in json.loads(b[meta + 4:meta + 4 + size])['blocks'] if q['name'] == 'evlr 0']
+        b[meta + 4 + size + at['offset']] = 255  # no kind of deflate block begins like this
+        put('link.srp', b)
+        put('back.las', las)
+        r = prog('restore', k('link.srp'), k('back.las'))
+        check('restore fails half way: the older file stays', r.returncode != 0 and load(k('back.las')) == las and names() == before, r.stderr[-300:])
+        if os.name != 'nt':
+            import resource
+            make(k('new.las'), 7, 0, 63, 20000)
+            b = bytearray(load(k('new.las'))) + struct.pack('<H16sHQ32s', 0, b'test', 7, 3000000, b'') + np.random.default_rng(1).bytes(3000000)
+            struct.pack_into('<QI', b, 235, len(b) - 3000060, 1)  # the output is much larger than each of the files in between
+            put('new.las', b)
+            old = load(k('old.srp'))
+            r = prog(k('new.las'), k('old.srp'), preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (2000000, 2000000)), restore_signals=False)
+            check('convert, no room for the output: the older file stays', r.returncode != 0 and load(k('old.srp')) == old and names() == before, r.stderr[-300:])
+            r = prog(k('new.las'), k('old.srp'))
+            check('the same with room', r.returncode == 0 and load(k('old.srp')) != old and names() == before, r.stderr[-300:])
+
     if not WASM:
         run('convert', p('e2.las'), p('d.srp'), '--no-overlap', '--dump=' + p('dump'))
         with open(p('dump/nodes.json')) as f:
