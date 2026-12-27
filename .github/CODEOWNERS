@@ -1,5 +1,5 @@
-# ここに載った場所を変えるPRは、承認が要る（REVIEW.md の「承認が要る」）。載っていなくても、場所によらない条件（出力のバイト列が変わる、指標が悪くなるなど）は REVIEW.md の表で見る
-# 承認するのは相手か、出した本人の人のどちらか一人。版上げは2人（REVIEW.md の「誰が承認するか」）。GitHubが承認を強制するのは main へのPRだけ
+# ここに載った場所を変えるPRは、もう1人の承認が要る（REVIEW.md の「承認が要る」）。載っていない場所は、自動チェックが通れば出した本人がマージしてよい
+# 出した本人は自分のPRを承認できないので、2人を並べておけば、必ず相手の承認になる。相手のAIのレビューで承認してよい場合は REVIEW.md
 /format/                      @jagaimoooooooo @u-kitazawa
 /lib/core/                    @jagaimoooooooo @u-kitazawa
 /lib/rust/                    @jagaimoooooooo @u-kitazawa
@@ -14,7 +14,7 @@
 # 自動チェックが動かす道具。人の承認（REVIEW.md の「承認は相手のAIに任せてよい」）
 /scripts/review-check.mjs     @jagaimoooooooo @u-kitazawa
 /scripts/py.mjs               @jagaimoooooooo @u-kitazawa
-# 判定を出す道具。PRが自分の判定を甘くできないように。試験（test/）も入れる。承認は相手のAIのレビューか、出した本人の人でよい
+# 判定を出す道具。PRが自分の判定を甘くできないように。試験（test/）も入れる。承認は相手のAIのレビューでよい
 /test/                        @jagaimoooooooo @u-kitazawa
 /bench/*.mjs                  @jagaimoooooooo @u-kitazawa
 /bench/*.py                   @jagaimoooooooo @u-kitazawa
