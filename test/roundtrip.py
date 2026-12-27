@@ -244,6 +244,7 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
 fs.openSync = (p, ...a) => { const fd = openSync(p, ...a); if (new RegExp(name).test(p)) seen.add(fd); else seen.delete(fd); return fd; };
 if (process.env.STUCK) fs.renameSync = () => { throw Object.assign(new Error('rename failed'), { code: process.env.STUCK }); };
 let broken = false; const sync = fs.fsyncSync; fs.fsyncSync = fd => { if (process.env.UNSURE && seen.has(fd) && !broken && linked) { broken = true; throw new Error('EIO'); } return sync(fd); }; let linked = false;
+const readFile = fs.readFileSync; if (process.env.MOUNTED) fs.readFileSync = (p, ...a) => p === '/proc/self/mountinfo' ? `36 35 8:1 /x ${process.env.MOUNTED.replace(/ /g, '\\\\040')} rw - ext4 /dev/sda1 rw\\n` : readFile(p, ...a);
 fs.writeSync = (fd, b, o = 0, n = b.length - o, at = null) => { if (!seen.has(fd)) return writeSync(fd, b, o, n, at); if (b.length === 8) linked = true; if (left <= 0) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }); n = Math.min(n, left, 50000); left -= n; return writeSync(fd, b, o, n, at); };""")
         disk = lambda name, room: {**os.environ, 'DISK': name, 'ROOM': str(room), 'NODE_OPTIONS': '--require ' + json.dumps(p('disk.cjs').replace(os.sep, '/'))}
         old = load(p('ap.srp'))
@@ -267,8 +268,11 @@ fs.writeSync = (fd, b, o = 0, n = b.length - o, at = null) => { if (!seen.has(fd
         if os.name != 'nt':  # a file that is mounted by itself cannot be replaced: it is written into
             with open(p('full.srp'), 'wb') as f:
                 f.write(before)
-            r = run('convert', p('e5.las'), p('full.srp'), env={**disk('^$', 1e12), 'STUCK': 'EBUSY'})
-            check('convert onto a mounted file', r.returncode == 0 and intact(p('full.srp'))[0] and load(p('full.srp')) != before, r.stderr[-300:])
+            r = run('convert', p('e5.las'), p('full.srp'), env={**disk('^$', 1e12), 'STUCK': 'EBUSY', 'MOUNTED': os.path.realpath(p('full.srp'))})
+            with open(p('b.las'), 'wb'):
+                pass
+            run('restore', p('full.srp'), p('b.las'))
+            check('convert onto a mounted file writes into it', r.returncode == 0 and same(E, body(load(p('b.las')))), r.stderr[-300:])
         with open(p('cut1.srp'), 'wb') as f:  # cut right behind the first part, whose pointer leads past the end
             f.write(after[:len(before)])
         r = run('append', p('cut1.srp'), p('e5.las'))
