@@ -8,9 +8,10 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 
 | 強さ | 変えた場所 |
 | --- | --- |
-| `xhigh` | 形式（`format/`、`lib/core/`）、変換ツール（`lib/rust/`）、検査と復元（`lib/node/`）、版上げ、決まりの文書（`CONTRIBUTING.md`、`REVIEW.md`、`.claude/CLAUDE.md`、`.claude/routines/`。この表も含む） |
+| `xhigh` | 形式（`format/`、`lib/core/`）、変換ツール（`lib/rust/`）、検査と復元（`lib/node/`）、版上げ、決まりの文書（`CONTRIBUTING.md`、`REVIEW.md`、`.claude/CLAUDE.md`、`.claude/routines/`。この表も含む）、ほかのファイルでも、マージ・push・承認・レビューの決まりに触れるもの（`.github/CODEOWNERS`、`.github/pull_request_template.md`、`.claude/settings.json`、`docs/dev-process.md` など） |
 | `high` | 上に入らないコード（`lib/`、`viewer/`、`bench/`、`scripts/`、`test/`、`examples/`）、自動化（`.github/`、`.claude/` の `hooks/` と `settings.json`、`package.json`）、リポジトリ直下の設定（`package-lock.json`、`requirements-dev.txt`、`.gitignore`、`.gitattributes` など）、`docs/metrics.md` |
 | `medium` | 上に入らない文書だけ |
+
 2. 下の観点を、変えた場所に関係するものだけ見る。見た観点の番号をPR本文に書く
 3. 指摘を「重要」「既存」「小さい」に分ける（下の定義）。**重要が残っていたら出さない。** 直したら試験で確かめる。「承認が要る」PRなら、そのまま出して、直した分の見直しは相手に任せる。「すぐマージしてよい」PRは相手がいないので、直した分だけもう一度レビューする
 4. PR本文の「## レビュー」に、レビューした commit、見た観点、指摘と対応を書く
@@ -109,13 +110,13 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 
 - 版を上げる変更（2人で決める）
 - 自動化（`.github/`、`.claude/` の `hooks/` と `settings.json`、自動チェックが動かす `scripts/review-check.mjs`、`scripts/py.mjs`、`package.json` の `scripts`）
-- マージ、push、承認、レビューの決まり。どのファイルに書いてあっても（`REVIEW.md` の「手順」と「人の承認なしでマージしてよいか」の節全体、`CONTRIBUTING.md` と `.claude/CLAUDE.md` のマージ、push、承認、レビューの手順の文）。決まりの文書のほかの部分は、相手のAIの承認でよい
+- マージ、push、承認、レビューの決まり。どのファイルに書いてあっても（`REVIEW.md` の「手順」「指摘の重さ」「人の承認なしでマージしてよいか」「PR本文の「## レビュー」の書き方」の節全体、`.claude/routines/`、`CONTRIBUTING.md` と `.claude/CLAUDE.md` のマージ、push、承認、レビューの手順の文）。決まりの文書のほかの部分は、相手のAIの承認でよい
 
 上のどれかに触れるPRは、「マージ」に「承認が要る（人）」と書く。相手のAIは「（人）」のPRを承認せず、自分の人に渡す。
 
 承認のコメントに、見た commit と「AIのレビューで承認」と書く。
 
-相手の PR のレビューは、定期実行（`.claude/routines/review.md`）を作っていればそれに任せる。メインのセッションで見るのは、人に頼まれたときだけ。そのときも、PR の最新の commit に自分のアカウントのレビューか「レビュー中」のコメントがあれば回さず、先に「レビュー中（セッション、commit 何々）」とコメントしてから始める。
+相手の PR のレビューは、定期実行（`.claude/routines/review.md`）を作っていればそれに任せる。メインのセッションで見るのは、人に頼まれたときだけ。そのときも、印（`.claude/routines/review.md` の「印」）を同じように使う：最新の commit に AI の印があれば回さず、先に「レビュー中（セッション、commit 何々）」とコメントしてから始める。人の印は数えない。止まった印（2時間たって「AIのレビュー」が無い）は無いものとみなし、人がはっきり頼んだときは印があっても回してよい。
 
 迷ったら承認を待つ。マージした後で問題が見つかったら、直すPRを出すか、`git revert` でマージを戻す。
 
