@@ -1,6 +1,5 @@
-//! LAS / LAZ / COPC -> SRP 0.8 draft. The same steps as lib/node/convert.mjs, and the same codec.c. It never holds all points: they go through
-//! files next to the output, sorted by place. Every number that decides something is computed as in the Node.js version, so that both make the
-//! same tree and the same codes; only the deflate library differs.
+//! LAS / LAZ / COPC -> SRP 0.8 draft, with codec.c. It never holds all points: they go through files next to the output, sorted by place.
+//! Until #65 a Node.js converter made the same tree and the same codes (only the deflate library differed); this is the one converter now.
 use crate::codec::{self, Codec, Model};
 use crate::crew::{each, me, sum};
 use crate::input::{self, Input, Sort, RECORD};
@@ -110,7 +109,7 @@ async fn convert(o: Options) -> Res<()> {
     let files: usize = o.surveys.iter().map(|s| s.1.len()).sum();
     if files > 256 {
         // the file number of a point is stored in one byte
-        return Err(format!("{files} input files: one conversion takes at most 256. Merge some of them first, or add the rest with append.mjs").into());
+        return Err(format!("{files} input files: one conversion takes at most 256. Merge some of them first, or add the rest with srp-convert append").into());
     }
     let mut inputs = vec![];
     for (s, (_, list)) in o.surveys.iter().enumerate() {

@@ -23,6 +23,13 @@ def node(script, *args):
     subprocess.run(['node', '--max-old-space-size=12000', os.path.join(ROOT, script), *args], check=True)
 
 
+def srp(*args):  # the converter srp-convert (lib/rust), as scripts/srp.mjs finds it
+    exe = os.environ.get('SRP_CONVERT') or os.path.join(ROOT, 'lib', 'rust', 'target', 'release', 'srp-convert' + ('.exe' if os.name == 'nt' else ''))
+    if not os.environ.get('SRP_CONVERT'):  # brought up to date: cargo does nothing when it is current
+        subprocess.run(['cargo', 'build', '--locked', '--release', '--quiet', '--manifest-path', os.path.join(ROOT, 'lib', 'rust', 'Cargo.toml'), '--target-dir', os.path.join(ROOT, 'lib', 'rust', 'target')], check=True)
+    subprocess.run([os.path.abspath(exe), *args], check=True)
+
+
 def spread(v):
     v = v.astype(np.uint64)
     for s, m in ((16, 0x30000ff), (8, 0x300f00f), (4, 0x30c30c3), (2, 0x9249249)):
@@ -147,7 +154,7 @@ if __name__ == '__main__':
             src = os.path.join(tmp, 'demo.laz' if pf & 128 else 'demo.las')
             shutil.copy(a.source, src)
         crs = wkt_only(vlrs, None if pf & 63 in (2, 3) else a.source)  # format 2 and 3: to_format7 has warned already
-        node('lib/node/convert.mjs', src, os.path.join(tmp, 'demo.srp'), '--no-overlap', '--dump=' + tmp)
+        srp(src, os.path.join(tmp, 'demo.srp'), '--no-overlap', '--dump=' + tmp)
         J, rec = json.load(open(os.path.join(tmp, 'nodes.json'))), np.fromfile(os.path.join(tmp, 'rec.bin'), np.uint8).reshape(-1, RL)
         morton_order(J, rec)
         rec.tofile(os.path.join(tmp, 'rec.bin'))

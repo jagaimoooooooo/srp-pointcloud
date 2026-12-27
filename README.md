@@ -64,8 +64,8 @@ npm run site                                                 # 公式サイト�
 ## 開発
 
 ```sh
-npm run setup                          # npm ci と、.venv に requirements-dev.txt（試験、計測、WebAssemblyのビルドに使う）
-gh release download shizuoka-data-v0.8 --dir viewer --pattern '*.bin'   # 比較デモの点群（約280 MB）
+npm run setup                          # npm ci、.venv に requirements-dev.txt（試験、計測、WebAssemblyのビルドに使う）、変換ツール srp-convert（Rust の cargo が要る）
+gh release download shizuoka-data-v0.8.1 --dir viewer --pattern '*.bin'   # 比較デモの点群（約280 MB）
 npm run build:center                   # 既定の表示の点群（559 MB）を、公開されているLAZ 8ファイルから作る（数分）
 npm test                               # 全LAS形式の往復試験とデモデータの照合（Windowsでも動く）
 npm run test:viewer                    # ブラウザで3形式を表示（Chromeが必要）
@@ -73,7 +73,7 @@ npm run bench                          # 模擬回線での計測
 npm run build:codec && npm run build:site   # lib/core/ を変えた後
 ```
 
-`build:center` の結果は、Node.jsの版（zlib）が違うとバイト単位で変わることがある。`scripts/demo-data.sha256` と Pages のワークフローは Node.js 22.24.0 の値。版が違ってハッシュが合わないときは、sha256 を書き換えず、`npm run verify` で点の一致を確かめる。
+`build:center` の結果は、`srp-convert`（`Cargo.lock`）と Rust の版で決まる。`scripts/demo-data.sha256` と Pages のワークフローは Rust 1.100.1 の値。版が違ってハッシュが合わないときは、sha256 を書き換えず、`npm run verify` で点の一致を確かめる。
 
 ## ライセンス
 
