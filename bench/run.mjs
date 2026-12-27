@@ -65,7 +65,8 @@ function before(ref) {
   // outside the repository Node cannot find the packages by walking up: lend it this checkout's node_modules
   if (!fs.existsSync(path.join(dir, 'node_modules'))) fs.symlinkSync(path.join(root, 'node_modules'), path.join(dir, 'node_modules'), 'junction');
   const old = fs.readdirSync(BASES).map(n => path.join(BASES, n)).filter(p => p !== dir).sort((p, q) => fs.statSync(q).mtimeMs - fs.statSync(p).mtimeMs).slice(1);
-  for (const p of old) { log(`[before] 古い作業コピーを消す：${p}`); git('worktree', 'remove', '--force', p); }
+  // the lent node_modules is only a link: take the link away first, or git worktree remove --force empties this checkout's node_modules through it (#115)
+  for (const p of old) { log(`[before] 古い作業コピーを消す：${p}`); const nm = path.join(p, 'node_modules'); try { if (fs.lstatSync(nm).isSymbolicLink()) fs.unlinkSync(nm); } catch (e) { if (e.code !== 'ENOENT') throw e; } git('worktree', 'remove', '--force', p); }
   const r = measure(dir, `before ${sha.slice(0, 7)}`); fs.writeFileSync(file, JSON.stringify(r, null, 1)); return r;
 }
 
