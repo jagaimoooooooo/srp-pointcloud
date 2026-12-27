@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>3形式をCesiumJSで比べる | SRP</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="vendor/cesium/Widgets/widgets.css">
+<style>
+html,body{margin:0;height:100%;background:#1d2a33;color:#eef3f5;font:14px/1.5 system-ui,sans-serif}
+#grid{display:grid;grid-template-columns:repeat(3,1fr);height:100%;gap:2px}
+.pane{position:relative;min-height:0}.pane>div{position:absolute;inset:0}
+.label{position:absolute;z-index:1;left:8px;top:8px;padding:4px 8px;background:#1d2a33cc;border-radius:3px;white-space:pre-line}
+@media (max-width:700px){#grid{grid-template-columns:1fr;grid-template-rows:repeat(3,1fr)}}
+</style></head><body>
+<div id="grid"><div class="pane"><div id="v-copc"></div><p class="label" id="l-copc">COPC</p></div><div class="pane"><div id="v-tiles"></div><p class="label" id="l-tiles">3D Tiles</p></div><div class="pane"><div id="v-srp"></div><p class="label" id="l-srp">SRP</p></div></div>
+<script>window.CESIUM_BASE_URL = 'vendor/cesium/';</script><script src="vendor/cesium/Cesium.js"></script>
+<script type="module">
+import { SrpSource, japanPlane } from './vendor/lib/cesium/srp-cesium.mjs';
+import { CopcSource } from './vendor/lib/cesium/copc-cesium.mjs';
+import { TilesSource } from './demo-tiles.mjs';
+const GROUND = 19, SSE = 2.5, $ = id => document.getElementById(id), common = { Cesium, project: japanPlane(8), geoid: -GROUND };
+const KEYS = ['copc', 'tiles', 'srp'], NAME = { copc: 'COPC', tiles: '3D Tiles', srp: 'SRP' }, views = {}, src = {}, sets = {};
+const open = { copc: () => CopcSource.open('../demo-copc.bin', { ...common, lazPerf: { js: '../laz-perf.js', wasm: '../laz-perf.bin' } }), tiles: () => TilesSource.open('../', common), srp: () => SrpSource.open('../demo-srp.bin', common) };
+for (const k of KEYS) { const v = views[k] = new Cesium.Viewer('v-' + k, { baseLayer: false, baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false, navigationHelpButton: false, timeline: false, animation: false, infoBox: false, selectionIndicator: false, fullscreenButton: false, requestRenderMode: false });
+  v.scene.globe.baseColor = Cesium.Color.fromCssColorString('#2b3a47'); v.scene.skyAtmosphere.show = false; v.scene.skyBox.show = false; v.scene.backgroundColor = Cesium.Color.fromCssColorString('#1d2a33'); }
+// the camera that moved last leads; the others copy it
+let lead = null; for (const k of KEYS) { const c = views[k].camera; c.percentageChanged = 0; views[k].canvas.addEventListener('pointerdown', () => lead = k); views[k].canvas.addEventListener('wheel', () => lead = k); }
+views.srp.scene.postRender.addEventListener(() => { if (!lead) return; const c = views[lead].camera; for (const k of KEYS) if (k !== lead) views[k].camera.setView({ destination: c.positionWC.clone(), orientation: { direction: c.directionWC.clone(), up: c.upWC.clone() } }); });
+for (const k of KEYS) open[k]().then(async s => { src[k] = s; const t = sets[k] = await s.tileset({ maximumScreenSpaceError: SSE }); views[k].scene.primitives.add(t); if (k === 'srp') { for (const q of KEYS) views[q].camera.flyToBoundingSphere(t.boundingSphere, { duration: 0, offset: new Cesium.HeadingPitchRange(.35, -.6, 600) }); } })
+  .catch(x => { $('l-' + k).textContent = `${NAME[k]}：開けませんでした（${x.message}）`; console.error(x); });
+setInterval(() => { for (const k of KEYS) { const t = sets[k], s = src[k]; if (!t) continue; $('l-' + k).textContent = `${NAME[k]}\n${Math.round(t.statistics.numberOfPointsSelected / 1e4)}万点、通信 ${(s.io.bytes / 1e6).toFixed(1)} MB、${s.io.reqs}回${t.tilesLoaded ? '' : '、読み込み中'}`; } }, 400);
+window.__cmp = { views, sets, src };
+</script></body></html>

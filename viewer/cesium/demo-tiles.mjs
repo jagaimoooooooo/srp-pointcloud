@@ -1,0 +1,31 @@
+// The 3D Tiles of the comparison in CesiumJS. They are ordinary 3D Tiles 1.1 (tileset.json and glb, meshopt or plain), only the glb are packed
+// into one or two files so that the site stays small (tiles-<mode>.json: where each glb is). A subclass of Cesium's Resource hands Cesium the
+// tileset.json, with a transform to the globe, and each glb from a range request. Cesium parses and decodes everything itself.
+const AX = [0, 1, 2], BUSY = 24;
+
+export class TilesSource {
+  // base: URL of the folder with tiles-<mode>.json. project, geoid: as for SrpSource
+  static async open(base, { Cesium, project, geoid = 0, mode = 'meshopt' }) {
+    const s = new TilesSource(), b = new URL(base, location.href); Object.assign(s, { Cesium, project, geoid: typeof geoid === 'function' ? geoid : () => geoid, io: { bytes: 0, reqs: 0 }, stop: new AbortController(), busy: 0 });
+    s.map = await (await fetch(new URL(`tiles-${mode}.json`, b))).json(); s.files = s.map.files.map(f => new URL(f, b).href); s.where = new Map(s.map.keys.map((k, i) => [k, s.map.tiles[i]]));
+    s.json = await s.text(new URL(`tiles-${mode}.tileset.json`, b).href); const T = JSON.parse(s.json), h = T.root.boundingVolume.box, o = s.map.origin, c = AX.map(a => o[a] + h[a]), C = Cesium;
+    s.toWorld = C.Transforms.eastNorthUpToFixedFrame(s.place(...c)); s.toLocal = C.Matrix4.inverseTransformation(s.toWorld, new C.Matrix4());
+    const P = AX.map(a => s.local(...c.map((v, k) => v + (a === k ? 1 : 0)))), M = AX.map(a => s.local(...c.map((v, k) => v - (a === k ? 1 : 0)))), J = AX.map(a => P[a].map((v, i) => (v - M[a][i]) / 2)), mid = s.local(...c);
+    // tileset coordinates: metres from the corner of the octree, z up (the glb are written that way, so gltfUpAxis Z). local = mid + J (p - (c - o))
+    const t = AX.map(i => mid[i] - AX.reduce((q, a) => q + J[a][i] * h[a], 0)), L = new C.Matrix4(J[0][0], J[1][0], J[2][0], t[0], J[0][1], J[1][1], J[2][1], t[1], J[0][2], J[1][2], J[2][2], t[2], 0, 0, 0, 1);
+    T.asset.gltfUpAxis = 'Z'; T.root.transform = C.Matrix4.toArray(C.Matrix4.multiply(s.toWorld, L, new C.Matrix4())); s.tree = T; return s; }
+  async text(u) { this.io.reqs++; const r = await fetch(u, { signal: this.stop.signal }); if (!r.ok) throw new Error(`HTTP ${r.status}`); const t = await r.text(); this.io.bytes += t.length; return t; }
+  async get(u, a, b) { this.io.reqs++; const r = await fetch(u, { headers: { Range: `bytes=${a}-${b - 1}` }, signal: this.stop.signal }); if (!r.ok) throw new Error(`HTTP ${r.status}`); const o = new Uint8Array(await r.arrayBuffer()); this.io.bytes += o.length; return o.length > b - a ? o.slice(a, b).buffer : o.buffer; }
+  place(x, y, z) { const [lon, lat] = this.project([x, y]); return this.Cesium.Cartesian3.fromDegrees(lon, lat, z + this.geoid(lon, lat)); }
+  local(x, y, z) { const C = this.Cesium, p = C.Matrix4.multiplyByPoint(this.toLocal, this.place(x, y, z), new C.Cartesian3()); return [p.x, p.y, p.z]; }
+  destroy() { this.stop.abort(); }
+  resource() { const s = this, { Resource } = this.Cesium;
+    class TilesResource extends Resource {
+      clone(result) { return super.clone(result ?? new TilesResource({ url: this.url, parseUrl: false })); }
+      fetchJson() { return Promise.resolve(s.tree); }
+      fetchArrayBuffer() { if (s.busy >= BUSY) return undefined; const [, k] = /(\d+\/\d+_\d+_\d+)\.glb$/.exec(this.url), [f, off, len] = s.where.get(k); s.busy++; return s.get(s.files[f], off, off + len).finally(() => { s.busy--; }); }
+    } return new TilesResource({ url: this.files[0].replace(/[^/]*$/, '') + 'tileset/tileset.json' }); }
+  // the colours of these glb are sRGB as in the LAS file, which glTF reads as linear: the custom shader turns them back, so the three formats look the same
+  tileset(options = {}) { const C = this.Cesium, { pointCloudShading, ...rest } = options; return C.Cesium3DTileset.fromUrl(this.resource(), { maximumScreenSpaceError: 1.5, dynamicScreenSpaceError: false, foveatedScreenSpaceError: false, pointCloudShading: { attenuation: true, maximumAttenuation: 3, eyeDomeLighting: true, eyeDomeLightingStrength: .35, ...pointCloudShading },
+    customShader: new C.CustomShader({ fragmentShaderText: 'void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) { material.diffuse = czm_srgbToLinear(material.diffuse); }' }), ...rest }); }
+}
