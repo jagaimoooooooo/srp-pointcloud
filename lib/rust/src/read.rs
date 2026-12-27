@@ -748,7 +748,13 @@ fn restore(inp: &str, outp: &str, which: &str) -> Res<()> {
     hd[104] &= 63;
     hd[96..100].copy_from_slice(&((hs + vl) as u32).to_le_bytes());
     hd[100..104].copy_from_slice(&count.to_le_bytes());
-    let file = File::create(outp).map_err(|e| format!("{outp}: {e}"))?;
+    let place = Place::new(std::path::Path::new(outp), b"SRP\x1a", "there is an SRP file of this name. The output is a LAS file: give it another name")?;
+    let temp = if place.aside { Some(std::sync::Arc::new(Temp::new(&place.path)?)) } else { None };
+    #[cfg(not(target_family = "wasm"))]
+    if let Some(t) = &temp {
+        on_stop(t)?;
+    }
+    let file = File::create(temp.as_ref().map_or(place.path.clone(), |t| place.draft(t))).map_err(|e| format!("{outp}: {e}"))?;
     let mut out = BufWriter::with_capacity(4 << 20, &file);
     out.write_all(&hd)?;
     for v in &vlrs {
@@ -847,6 +853,10 @@ fn restore(inp: &str, outp: &str, which: &str) -> Res<()> {
     out.flush()?;
     drop(out);
     write_at(&file, &hd, 0)?;
+    drop(file);
+    if let Some(t) = &temp {
+        place.finish(t)?;
+    }
     println!("{n} points of {} -> {outp}", src["name"].text());
     Ok(())
 }
