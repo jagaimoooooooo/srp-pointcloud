@@ -30,7 +30,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.24.0 # 圧縮に使うzlibの版で中身が変わるので、SHA-256を取ったときの版に固定する
+          node-version: 22.24.0 # 試験とビルドの版をそろえる（点群のバイト列は Node.js の版では変わらない。#90）
       - name: 最終更新の日時と更新者を書き出す（ページの下に出す）
         run: |
           git log -1 --first-parent --format='{"time":"%cI","author":"%an","commit":"%h"}' -- viewer lib/core format > viewer/updated.json
@@ -49,7 +49,7 @@ jobs:
         if: steps.center.outputs.cache-hit != 'true'
         run: |
           npm ci --omit=dev
-          rustup toolchain install 1.100.1 --profile minimal # 変換ツール srp-convert（lib/rust）。converter.yml と同じ版
+          rustup toolchain install 1.100.1 --profile minimal # 変換ツール srp-convert（lib/rust）。converter.yml と同じ版。shizuoka-center.srp のSHA-256はこの版で取った
           rustup default 1.100.1
           npm run build:center
       - name: 点群を SHA-256 で確かめる
