@@ -15,7 +15,7 @@ export class TilesSource {
     const t = AX.map(i => mid[i] - AX.reduce((q, a) => q + J[a][i] * h[a], 0)), L = new C.Matrix4(J[0][0], J[1][0], J[2][0], t[0], J[0][1], J[1][1], J[2][1], t[1], J[0][2], J[1][2], J[2][2], t[2], 0, 0, 0, 1);
     T.asset.gltfUpAxis = 'Z'; T.root.transform = C.Matrix4.toArray(C.Matrix4.multiply(s.toWorld, L, new C.Matrix4())); s.tree = T; return s; }
   async text(u) { this.io.reqs++; const r = await fetch(u, { signal: this.stop.signal }); if (!r.ok) throw new Error(`HTTP ${r.status}`); const t = await r.text(); this.io.bytes += t.length; return t; }
-  async get(u, a, b) { this.io.reqs++; const r = await fetch(u, { headers: { Range: `bytes=${a}-${b - 1}` }, signal: this.stop.signal }); if (!r.ok) throw new Error(`HTTP ${r.status}`); const o = new Uint8Array(await r.arrayBuffer()); this.io.bytes += o.length; return o.length > b - a ? o.slice(a, b).buffer : o.buffer; }
+  async get(u, a, b) { this.io.reqs++; const r = await fetch(u, { headers: { Range: `bytes=${a}-${b - 1}` }, signal: this.stop.signal }); if (r.status !== 206) throw new Error(r.ok ? `the server does not answer byte ranges (HTTP ${r.status})` : `HTTP ${r.status}`); const o = await r.arrayBuffer(); this.io.bytes += o.byteLength; return o; }
   place(x, y, z) { const [lon, lat] = this.project([x, y]); return this.Cesium.Cartesian3.fromDegrees(lon, lat, z + this.geoid(lon, lat)); }
   local(x, y, z) { const C = this.Cesium, p = C.Matrix4.multiplyByPoint(this.toLocal, this.place(x, y, z), new C.Cartesian3()); return [p.x, p.y, p.z]; }
   destroy() { this.stop.abort(); }
