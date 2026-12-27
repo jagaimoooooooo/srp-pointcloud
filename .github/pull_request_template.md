@@ -21,10 +21,10 @@ Closes #
 
 ## レビュー
 
-<!-- REVIEW.md。/code-review xhigh を通してから書く。無いと自動チェックが落ちる。指摘は「重要 0、既存 N、小さい N」、マージは「すぐマージしてよい」か「承認が要る」と理由 -->
+<!-- REVIEW.md。/code-review を手順1の表の強さで通してから書く。無いと自動チェックが落ちる。指摘は「重要 0、既存 N、小さい N」、マージは「すぐマージしてよい」か「承認が要る」と理由 -->
 
 - commit:
-- 方法: /code-review xhigh（Claude Code）
+- 方法: /code-review 強さ（Claude Code、表のどの行か）
 - 観点:
 - 指摘:
 - マージ:
