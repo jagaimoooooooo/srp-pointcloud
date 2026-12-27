@@ -39,6 +39,12 @@ extern "C" {
     fn srp_tokStyle(cub: c_int, nseg: c_int, cnt: *const c_int, pt: *const Pt, i: *const u16, c: *const u8, hd: *mut c_int, cp: *mut Pt, ci: *mut c_int, tok: *mut u16, raw: *mut u8, count: *mut c_int) -> c_int;
     fn srp_tokPath(known: c_int, ranks: *mut c_int, n: c_int, pt: *const Pt, ord: *const c_int, time: *const f64, unit: f64, period: f64, line: f64, hd: *mut c_int, nx: *mut c_int, pv: *mut c_int, tok: *mut u16, raw: *mut u8, count: *mut c_int) -> c_int;
     fn srp_orderTile(n: c_int, p: *const P3, j: c_int, b: c_int, e: *mut u32, key: *mut u32, out: *mut u32);
+    fn srp_tables(freq: *const u16, t: *mut u32, nctx: c_int);
+    fn srp_fillPt(n: c_int, ax: c_int, pos: *const u32, pt: *mut Pt);
+    fn srp_decA(cub: c_int, q: c_int, m: c_int, inp: *const u8, t: *const u32, known: *const u32, cnt: *mut u32, p: *mut u32);
+    fn srp_decB(cub: c_int, ax: c_int, at: c_int, m: c_int, inp: *const u8, t: *const u32, p: *const u32, pt: *mut Pt, hd: *mut c_int, cp: *mut Pt, ci: *mut c_int, pos: *mut u32, rgba: *mut u32);
+    fn srp_decStyle(cub: c_int, nseg: c_int, cnt: *const c_int, inp: *const u8, t: *const u32, pt: *const Pt, i: *mut u16, c: *mut u8, hd: *mut c_int, cp: *mut Pt, ci: *mut c_int);
+    fn srp_decPath(n: c_int, stop: c_int, pt: *const Pt, inp: *const u8, t: *const u32, timed: c_int, unit: f64, period: f64, line: f64, hd: *mut c_int, nx: *mut c_int, pv: *mut c_int, cand: *mut u64, ord: *mut c_int, time: *mut f64) -> c_int;
     fn srp_thinTile(n: c_int, p: *const P3, st: *mut u8, d: *mut f32, nf: c_int, f: *const PS, ox: c_int, oy: c_int, oz: c_int, side: c_int, r0: f64, k0: c_int, k1: c_int, l: *mut c_int, a: *mut PS, nx: *mut c_int, hd: *mut c_int);
 }
 
@@ -183,6 +189,103 @@ impl Codec {
 /// Room for `n` points and what codec.c may read behind them
 pub fn points(n: usize) -> Vec<Pt> {
     vec![Pt::default(); n + PAD]
+}
+
+// ---------- decoding, for verify and restore. The file may be damaged: before codec.c runs, everything that it uses as a length or an
+// index is checked, and its input gets room behind it for all it can read
+/// 64 words and 2048 bytes per context
+const CTX: usize = 64 + 2048 / 4;
+/// Tables of a model for the decoders
+pub struct Tables(Vec<u32>);
+impl Tables {
+    /// None if a context does not sum to 2048 or 0
+    pub fn new(freq: &[u16]) -> Option<Tables> {
+        if freq.chunks(64).any(|c| !matches!(c.iter().map(|&f| f as u32).sum::<u32>(), 0 | 2048)) {
+            return None;
+        }
+        let nctx = freq.len() / 64;
+        // damaged blocks can lead to contexts a little beyond the last one: they read zeros
+        let mut t = vec![0u32; (nctx + 64) * CTX];
+        unsafe { srp_tables(freq.as_ptr(), t.as_mut_ptr(), nctx as c_int) };
+        Some(Tables(t))
+    }
+}
+/// A coded block, 4-byte aligned, with room for `symbols` symbols behind it: none takes more than 2 bytes of words and 9 of raw bits.
+/// None if its header puts the raw bits outside of it
+fn coded(b: &[u8], symbols: usize) -> Option<Vec<u32>> {
+    if b.len() < 20 || 20 + 2 * crate::util::u32_at(b, 16) as usize > b.len() {
+        return None;
+    }
+    let mut v = vec![0u32; (b.len() + 16 * symbols + 64).div_ceil(4)];
+    unsafe { std::slice::from_raw_parts_mut(v.as_mut_ptr() as *mut u8, b.len()) }.copy_from_slice(b);
+    Some(v)
+}
+fn fill(axis: u8, pos: &[u32]) -> Vec<Pt> {
+    let mut pt = points(pos.len());
+    unsafe { srp_fillPt(pos.len() as c_int, axis as c_int, pos.as_ptr(), pt.as_mut_ptr()) };
+    pt
+}
+/// The display points of a node, as for the GPU: 10:10:10 positions and RGBA, in stored order. None if a segment is damaged
+pub fn display_points(cubic: bool, axis: u8, segs: &[Vec<u8>], counts: &[u32], t: &Tables) -> Option<(Vec<u32>, Vec<u32>)> {
+    let all: usize = counts.iter().map(|&m| m as usize).sum();
+    let most = counts.iter().copied().max().unwrap_or(0) as usize;
+    let (mut known, mut merged, mut gaps) = (vec![0u32; all + PAD], vec![0u32; all + PAD], vec![0u32; all + PAD]);
+    let (mut keys, mut pos, mut rgba) = (vec![0u32; most + PAD], vec![0u32; most + PAD], vec![0u32; most + PAD]);
+    let (mut pt, mut cells, mut near, mut index) = (points(all), vec![0 as c_int; CELLS], vec![Pt::default(); all + PAD], vec![0 as c_int; all + PAD]);
+    let (mut out_pos, mut out_rgba) = (Vec::with_capacity(all), Vec::with_capacity(all));
+    let (cub, end) = (cubic as c_int, if cubic { (1u32 << 30) - 1 } else { (1 << 20) - 1 });
+    let mut q = 0;
+    for (s, (b, &m)) in segs.iter().zip(counts).enumerate() {
+        let m = m as usize;
+        let la = crate::util::u32_at(b.get(..4)?, 0) as usize;
+        let (a, bb) = (coded(b.get(4..4 + la)?, q + m + 4)?, coded(&b[4 + la..], 4 * m + 4)?);
+        unsafe { srp_decA(cub, q as c_int, m as c_int, a.as_ptr() as *const u8, t.0.as_ptr(), known.as_ptr(), gaps.as_mut_ptr(), keys.as_mut_ptr()) };
+        // keys outside of the node, or out of order, would put points outside of the grid of decB
+        if keys[..m].iter().any(|&k| k > end) || keys[..m].windows(2).any(|w| w[0] > w[1]) {
+            return None;
+        }
+        unsafe {
+            srp_decB(cub, axis as c_int, q as c_int, m as c_int, bb.as_ptr() as *const u8, t.0.as_ptr(), keys.as_ptr(), pt.as_mut_ptr(), cells.as_mut_ptr(), near.as_mut_ptr(), index.as_mut_ptr(), pos.as_mut_ptr(), rgba.as_mut_ptr())
+        };
+        out_pos.extend_from_slice(&pos[..m]);
+        out_rgba.extend_from_slice(&rgba[..m]);
+        if s + 1 < segs.len() {
+            unsafe { srp_mergeKeys(q as c_int, known.as_ptr(), m as c_int, keys.as_ptr(), merged.as_mut_ptr()) };
+            std::mem::swap(&mut known, &mut merged);
+        }
+        q += m;
+    }
+    Some((out_pos, out_rgba))
+}
+/// Intensity and class of the points of a node, stored order. b: the coded block. has: 1 intensity, 2 class
+pub fn style_values(cubic: bool, axis: u8, b: &[u8], has: u8, counts: &[u32], pos: &[u32], t: &Tables) -> Option<(Vec<u16>, Vec<u8>)> {
+    let n = pos.len();
+    let input = coded(b, 2 * n + 4)?;
+    let (pt, mut cells, mut near, mut index) = (fill(axis, pos), vec![0 as c_int; CELLS], vec![Pt::default(); n + PAD], vec![0 as c_int; n + PAD]);
+    let (mut i, mut c) = (vec![0u16; n + PAD], vec![0u8; n + PAD]);
+    let cnt: Vec<c_int> = counts.iter().map(|&m| m as c_int).collect();
+    let (ip, cp) = (if has & 1 > 0 { i.as_mut_ptr() } else { std::ptr::null_mut() }, if has & 2 > 0 { c.as_mut_ptr() } else { std::ptr::null_mut() });
+    unsafe { srp_decStyle(cubic as c_int, cnt.len() as c_int, cnt.as_ptr(), input.as_ptr() as *const u8, t.0.as_ptr(), pt.as_ptr(), ip, cp, cells.as_mut_ptr(), near.as_mut_ptr(), index.as_mut_ptr()) };
+    i.truncate(n);
+    c.truncate(n);
+    Some((i, c))
+}
+/// The stored index of every point in time order, and the times. None if the block is damaged
+pub fn time_order(axis: u8, b: &[u8], pos: &[u32], t: &Tables, unit: f64, period: f64, line: f64) -> Option<(Vec<u32>, Vec<f64>)> {
+    let n = pos.len();
+    // per point at most 11 symbols, and 64 raw bits for the first time
+    let input = coded(b, 11 * n + 8)?;
+    let pt = fill(axis, pos);
+    let (mut cells, mut next, mut prev, mut cand) = (vec![0 as c_int; CELLS], vec![0 as c_int; n + PAD], vec![0 as c_int; n + PAD], vec![0u64; 520]);
+    let (mut ord, mut time) = (vec![0 as c_int; n + PAD], vec![0f64; n + PAD]);
+    let m = unsafe {
+        srp_decPath(n as c_int, -1, pt.as_ptr(), input.as_ptr() as *const u8, t.0.as_ptr(), 1, unit, period, line, cells.as_mut_ptr(), next.as_mut_ptr(), prev.as_mut_ptr(), cand.as_mut_ptr(), ord.as_mut_ptr(), time.as_mut_ptr())
+    };
+    if m as usize != n {
+        return None;
+    }
+    time.truncate(n);
+    Some((ord[..n].iter().map(|&i| i as u32).collect(), time))
 }
 
 /// Frequencies of the 64 tokens in every context, one table for the whole file
