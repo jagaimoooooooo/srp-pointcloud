@@ -263,7 +263,7 @@ fs.writeSync = (fd, b, o = 0, n = b.length - o, at = null) => { if (!seen.has(fd
         check('append, the disk fails after the pointer is written: back to the old file', r.returncode != 0 and 'EIO' in r.stderr and load(p('full.srp')) == before, r.stderr[-300:])
         r = run('convert', p('e4.las'), p('full.srp'), env={**disk('out[.]srp$', 1e12), 'STUCK': '1'})
         left = [q for q in os.listdir(T) if q.startswith('full.srp.')]
-        check('convert, the new file cannot take the name: both stay', r.returncode != 0 and load(p('full.srp')) == before and len(left) == 1 and intact(p(left[0] + '/out.srp'))[0], r.stderr[-300:])
+        check('convert, the new file cannot take the name: both stay', r.returncode != 0 and load(p('full.srp')) == before and len(left) == 1 and os.listdir(p(left[0])) == ['out.srp'] and intact(p(left[0] + '/out.srp'))[0], r.stderr[-300:])
         with open(p('cut1.srp'), 'wb') as f:  # cut right behind the first part, whose pointer leads past the end
             f.write(after[:len(before)])
         r = run('append', p('cut1.srp'), p('e5.las'))
