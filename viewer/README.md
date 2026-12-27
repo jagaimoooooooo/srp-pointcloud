@@ -1,6 +1,6 @@
 # viewer：ビューワーと公式サイト
 
-このフォルダーの中身を、そのまま静的サーバーに置けば動きます（`README.md` は除いてかまいません）。
+このフォルダーの中身を、そのまま静的サーバーに置けば動きます（`README.md` は除いてかまいません）。入口の `index.html` と `cesium/` は、先に `npm run build:cesium` で `cesium/vendor/` を作っておきます（Gitには入れない。Pagesのワークフローは自分で作る）。
 
 - 手元で確認：リポジトリで `npm start`（配布用zipでは `node serve.mjs`）を実行し、表示されたURLを開く（Node.js 20.11以上）
 - サーバーの条件：HTTPの範囲取得（Range）に対応し、`.bin` を圧縮せずに返すこと
