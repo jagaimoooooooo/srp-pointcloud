@@ -24,6 +24,20 @@ npm run setup            # npm の依存、.venv、Playwright
 
 前の結果は commit ごとに `bench/.local/commits/` に残すので、分かれた時点が変わらない限り、前は1回しか測らない。結果はPCごとに違うので、同じPCで測った前後だけを比べる。
 
+## 基準の値を作り直す
+
+形式、変換、ファイルの並びを変えて採用し、基準の値が変わるときだけ行う。ビューワーだけの変更なら、データは作り直さない。
+
+1. `npm run metrics -- --build` を回す。比較デモの5ファイルを元のLAZから作り直し（`build:demo -- --source <LAZ>`）、そのデータのまま測る。`--source` なしの `build:demo` は `viewer/demo-copc.bin` から作り、木が少し変わるので使わない
+2. 出た表（`bench/.local/last.md`）を、すぐPR本文に貼る。後で `--only=file` などを回すと `last.md` が上書きされる。`build:demo` が端末に出す各ファイルのバイト数も貼る（`last.md` にも `.json` にも残らない）
+3. 同じ `viewer/` のまま、同じPCで `npm run bench` を3回回し、値ごとに中央値を取る。間でデータを作り直さない。5と100 Mbpsの値は `metrics` の `.json` にあるので、`bench` から取るのは 1 Gbps だけ
+4. `npm run build:center` で既定の表示の点群も作り直す
+5. 作り直したデータを置く：
+   - Releasesに新しいタグで上げる（前のタグは消さない。上げるのは本人の承認のあと）。説明には、作ったcommit、命令、各ファイルのバイト数とB/ptを書く。前のタグのデータは、後のコードで作り直しても合わないことがある（#65）
+   - `scripts/demo-data.sha256`（5ファイルと `shizuoka-center.srp`）、`.github/workflows/pages.yml` の `DATA_TAG`、`.claude/CLAUDE.md`・`README.md`・`viewer/README.md`・`examples/README.md` のタグ名と大きさ、`viewer/tiles-*.json` をコミットする
+   - ページの読む範囲の図の数字を `python research/v0.7/ranges.py --write` で測り直す
+6. 基準の値を書き換える：`docs/metrics.md`（判定に使う）、`docs/benchmarks.md`、`README.md`、`viewer/index.html` の `self.REFERENCE`、`output.md` の「残っている制限」。全部そろえ、値には表を貼ったPRの番号を添える。PCの構成（CPU、GPU、OS、Node、Rust）をPRに書く
+
 ## 置き場所
 
 ```

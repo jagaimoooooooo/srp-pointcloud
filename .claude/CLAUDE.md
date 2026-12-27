@@ -38,7 +38,7 @@ SRPは、Webビューワー向けの1ファイル点群形式です。経緯は 
 | `lib/core/codec.c` | `npm run build:codec && npm run build:site`、`npm test` |
 | `lib/core/format.mjs` | `npm run build:site`、`npm test` |
 | `lib/rust/` | `npm run build:convert`、`npm test`（試験は作った `srp-convert` を使う） |
-| ファイルの並びや符号化、変換 | 上に加えて `npm run metrics -- --build`（比較デモを元のLAZから作り直して測る）、`npm run build:center`、`npm run bench`、`format/SPEC.md`、`CHANGELOG.md`。採用して基準の値が変わるなら `docs/benchmarks.md` などの基準の値（`CONTRIBUTING.md` の「文書」）。互換性が切れるなら版を上げる |
+| ファイルの並びや符号化、変換 | 上に加えて `npm run metrics -- --build`（比較デモを元のLAZから作り直して測る）、`format/SPEC.md`、`CHANGELOG.md`。採用して基準の値が変わるなら、`bench/README.md` の「基準の値を作り直す」の手順。互換性が切れるなら版を上げる |
 | `lib/cesium/`、CesiumJSの版 | `npm run test:cesium`、`npm run build:cesium` のあと `examples/cesium/` と `viewer/cesium/` を幅1280と390で確認 |
 | `viewer/` | `npm run test:viewer`、幅1280と390で表示を確認 |
 
