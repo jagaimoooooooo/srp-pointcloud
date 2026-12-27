@@ -132,17 +132,11 @@ async fn convert(o: Options) -> Res<()> {
     let wave = match pf { 4 => Some(28), 5 => Some(34), 9 => Some(30), 10 => Some(38), _ => None };
     let gps = if !old { Some(22) } else if pf != 0 && pf != 2 { Some(20) } else { None };
 
-    let temp = std::sync::Arc::new(Temp::new(&o.out)?);
+    // an append adds to the file itself
+    let place = if o.append { None } else { Some(Place::new(&o.out, b"LASF", "there is a LAS or LAZ file of this name. The last name is the output: give it another one, e.g. city.srp")?) };
+    let temp = std::sync::Arc::new(Temp::new(place.as_ref().map_or(&o.out, |p| &p.path))?);
     #[cfg(not(target_family = "wasm"))]
-    {
-        let temp = std::sync::Arc::downgrade(&temp);
-        ctrlc::set_handler(move || {
-            if let Some(t) = temp.upgrade() {
-                t.remove();
-            }
-            std::process::exit(1);
-        })?;
-    }
+    on_stop(&temp)?;
     let runs = temp.file("runs")?;
 
     // LAZ files without a table of chunks are unpacked first, each on one core
@@ -356,7 +350,10 @@ async fn convert(o: Options) -> Res<()> {
         return Ok(());
     }
     let names: Vec<String> = o.surveys.iter().map(|s| s.0.clone()).collect();
-    let line = layout::Survey { inputs: &inputs, names: &names, trees: &trees, nodes: &nodes, coded: &coded, color: &coding.color, fields: &coding.fields, clock: &coding.clock, model: &model, attrs: &attrs, points, min: mn, max: mx, root, step0, page: o.page }.write(&o.out, o.append, &codes)?;
+    let line = layout::Survey { inputs: &inputs, names: &names, trees: &trees, nodes: &nodes, coded: &coded, color: &coding.color, fields: &coding.fields, clock: &coding.clock, model: &model, attrs: &attrs, points, min: mn, max: mx, root, step0, page: o.page }.write(&place.as_ref().map_or(o.out.clone(), |p| p.draft(&temp)), o.append, &codes)?;
+    if let Some(p) = &place {
+        p.finish(&temp)?;
+    }
     log(line);
     Ok(())
 }
