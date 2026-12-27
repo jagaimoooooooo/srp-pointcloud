@@ -65,6 +65,21 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         head = 375 if pf > 5 else 235 if pf in (4, 5) else 227
         check(f'format {pf} header and waveforms', a[:head] == b[:head] and a[head + rec.size:] == b[head + rec.size:])
 
+    for pf in (3, 7):  # a VLR runs past the start of the points, its length or the count is off: both tools keep the bytes as they are (#73)
+        rec = make(p('a.las'), pf, 0, 100 + pf, 5000)
+        a = load(p('a.las'))
+        hs, = struct.unpack_from('<H', a, 94)
+        one = lambda size, data: struct.pack('<H16sHH32s', 0, b'test', 1, size, b'') + data
+        for name, vl, count in (('a VLR says 100 bytes, 10 are there', one(100, b'x' * 10), 1), ('a VLR too many, 30 bytes left', one(6, b'abcdef') + b'y' * 30, 2)):
+            b = bytearray(a[:hs]) + vl + a[hs:]
+            struct.pack_into('<II', b, 96, hs + len(vl), count)
+            with open(p('vlr.las'), 'wb') as f:
+                f.write(b)
+            c = run('convert', p('vlr.las'), p('vlr.srp'))
+            r = run('restore', p('vlr.srp'), p('b.las')) if c.returncode == 0 else c
+            out = load(p('b.las')) if r.returncode == 0 else b''
+            check(f'format {pf}, {name}: restored', r.returncode == 0 and out[:hs + len(vl)] == bytes(b[:hs + len(vl)]) and same(rec, body(out)), (c.stderr + r.stderr)[-300:])
+
     for pf in (0, 3, 6, 7):  # LAZ, chunks of fixed and of varying size: the chunk table must be read right
         for sizes in (None, [1, 299, 5000, 40000, 700, 24000]):
             rec = make(p('a.las'), pf, 0, 40 + pf)

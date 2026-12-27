@@ -722,8 +722,9 @@ fn restore(inp: &str, outp: &str, which: &str) -> Res<()> {
     let (mut vlrs, mut count, mut o) = (vec![], 0u32, hs);
     let user = |b: &[u8]| { let u = b.get(2..18).unwrap_or(&[]); String::from_utf8_lossy(&u[..u.iter().position(|&c| c == 0).unwrap_or(u.len())]).into_owned() };
     for _ in 0..u32_at(&head, 100) {
-        let len = 54 + u16_at(head.get(o..o + 54).ok_or_else(short)?, 20) as usize;
-        let v = head.get(o..o + len).ok_or_else(short)?;
+        // a VLR may run past the stored header (its length or the count disagrees with where the points start): copy what is there, as restore.mjs does
+        let len = 54 + u16_at(head.get(o..o + 22).ok_or_else(short)?, 20) as usize;
+        let v = &head[o..(o + len).min(head.len())];
         if !matches!(user(v).as_str(), "laszip encoded" | "copc") {
             vlrs.push(v);
             count += 1;
