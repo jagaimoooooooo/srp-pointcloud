@@ -1,11 +1,13 @@
 # Rust版の変換ツール（試作）
 
-LAS / LAZ / COPC を `.srp` に変換します。手順は `lib/node/convert.mjs` と同じで、圧縮と間引きの計算は、同じ `lib/core/codec.c` を取り込んで直接動かします。検査と復元は、これまでどおり `lib/node/` を使います。
+LAS / LAZ / COPC を `.srp` に変換します。手順は `lib/node/convert.mjs` と同じで、圧縮と間引きの計算は、同じ `lib/core/codec.c` を取り込んで直接動かします。検査と、LASへの復元もできます（#65）。
 
 ```sh
 cargo build --release          # Rust と、Cコンパイラー（GCC か clang）が必要
 target/release/srp-convert input.laz output.srp
 target/release/srp-convert append city.srp 2026.laz   # 後から計測を足す
+target/release/srp-convert verify output.srp            # 全点を、元のレコードのチェックサムと比べる
+target/release/srp-convert restore output.srp back.las [番号]   # 1つの元ファイルをLASに戻す
 ```
 
 指定できるのは `--page`、`--no-overlap`、`--threads`、`--box`、`--dump` です。意味は [docs/tools.md](../../docs/tools.md) と同じです。
@@ -32,6 +34,21 @@ target/release/srp-convert append city.srp 2026.laz   # 後から計測を足す
 - `test/roundtrip.py` に全部合格（148件）：`SRP_CONVERT=lib/rust/target/release/srp-convert python3 test/roundtrip.py`
 - ビューワーで、Node版の出力と同じ画面になり、点の属性も読める。索引を分割したファイルも表示できる
 - コア数（静岡で1と4、Autzenで2と4）、GCCとclang、SSE4.1を使う版と使わない版で、出力が同じ
+
+## 検査と復元（2026-12-26）
+
+`lib/core/format.mjs` と同じ手順で読む。ファイル全体をメモリに読まず、塊ごとに読むので、2 GiBより大きいファイルも扱える（Node版はファイル全体を読む）。`test/roundtrip.py` は、`SRP_CONVERT` にプログラムを渡すと、検査と復元もそれで走らせ、Node版の `verify.mjs` と `restore.mjs` と出力が同じことを確かめる（65か所）。
+
+壊れたファイルでも、`codec.c` が配列の外に書かないようにした。Rust側で、符号の塊の長さ、キーの範囲と並び、確率表の合計を確かめてから渡し、読みすぎてもよいように後ろに余白を付ける。`codec.c` には2つの見張りを足した（塊Aの点の数、時刻順の順位）。正しいファイルの復号は変わらない。読む範囲の長さは、メモリを取る前にファイルの大きさと比べる。点の数は、塊ごとに2^27まで、全部でヘッダーの点数と同じでなければ止める。ただし、ヘッダーの点数まで書き換えたファイルでは、大きなメモリを取ろうとして止まることがある。確かめ忘れた所でRustが止まっても（パニック）、壊れているとして終わる。検査では、その塊を壊れたと数える。点形式3と7の小さなファイルで、1〜8か所のビットを反転したもの（1割は途中で切ったもの）を400個ずつ作って試すと、検査は800個とも壊れていると報告し、検査も復元も落ちなかった（復元は612個で、壊れたままLASを書いた。Node版も同じで、先に検査する）。
+
+静岡08ND8704（763万点、57 MB）を1コアで、このPC（Windows、GCC 11）で1回ずつ測った。
+
+| | 検査 | 復元 |
+| --- | --- | --- |
+| Rust版 | 21.9秒 | 21.6秒 |
+| Node版（`verify.mjs`、`restore.mjs`） | 17.6秒 | 17.8秒 |
+
+復元したLASは、Node版とバイト単位で同じ（259,398,543バイト）。Rust版が遅いのは、WindowsのGCC（MinGW）が、スレッドごとの変数を関数呼び出しで扱うため（emutls）。試しにスレッドごとにしない版を作ると、検査は14.7秒だった。変換も同じ影響を受けているはずで、別に直す。
 
 ## 劣る点と、まだのこと
 

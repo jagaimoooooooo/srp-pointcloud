@@ -45,7 +45,12 @@ struct Page {
 
 /// Place of a node on a Hilbert curve over the whole root square. Nodes that are close on the ground end up close in the file
 fn hilbert(nd: &Leaf) -> u64 {
-    let (mut x, mut y, mut v) = ((2 * nd.x as u64 + 1) << (24 - nd.d), (2 * nd.y as u64 + 1) << (24 - nd.d), 0);
+    curve(nd.x as u64, nd.y as u64, nd.d)
+}
+/// The same for the node x, y on level d, as hilbert() in format.mjs. Below level 24 its centre is cut to whole steps of 2^-25, as JavaScript does
+pub(crate) fn curve(x: u64, y: u64, d: u32) -> u64 {
+    let at = |v: u64| if d <= 24 { (2 * v + 1) << (24 - d) } else { (2 * v + 1) >> (d - 24).min(63) };
+    let (mut x, mut y, mut v) = (at(x), at(y), 0);
     let mut s = 1u64 << 24;
     while s > 0 {
         let (rx, ry) = ((x & s > 0) as u64, (y & s > 0) as u64);

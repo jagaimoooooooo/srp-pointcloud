@@ -14,6 +14,7 @@ use std::time::Instant;
 
 const USAGE: &str = "usage: srp-convert a.laz[,b.laz] [name=c.laz ...] out.srp
        srp-convert append city.srp survey.laz [more] [options]    adds a later survey; what is in the file stays as it is
+       srp-convert verify city.srp    srp-convert restore city.srp out.las [source number]
   files joined by \",\" form one survey; every further argument is a separate layer, e.g. 2019=old.laz 2024=new.laz
   --page=N  nodes per index page (default 4096)
   --no-overlap    keep overlapping strips in one tree    --box=minx,miny,maxx,maxy
@@ -378,6 +379,6 @@ fn dump(dir: &std::path::Path, sorted: &Store, w: usize, nodes: &[tree::Leaf], f
     Ok(std::fs::write(dir.join("nodes.json"), json)?)
 }
 
-fn same_file(a: &str, b: &std::path::Path) -> bool {
+pub(crate) fn same_file(a: &str, b: &std::path::Path) -> bool {
     matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
 }
