@@ -9,7 +9,7 @@
 3. コミットする。出す前に `/code-review xhigh origin/develop...HEAD` を自分で通し、結果をPR本文の「## レビュー」に書く（`REVIEW.md`）。範囲を付けないと、まだ公開していない他の人の変更まで見てしまう
 4. `develop` へPRを出す（`gh pr create --base develop`）。本文に `Closes #番号`（一部だけ、またはイシューを追い続けるなら `Refs #番号`）。まだ途中なら Draft。Claude Codeでは、`develop` 以外へのPRは hook が止める（公開と急ぎの修正を除く）
 5. `REVIEW.md` の「すぐマージしてよい」に入るなら、出した本人（AIでもよい）が確認なしでマージする。「承認が要る」に触れるなら、もう1人の承認を待ってからマージする。承認は、相手のAIのレビューで出してよい。版上げ、自動化、マージ・push・承認・レビューの手順の決まりは人が承認する（`REVIEW.md` の「承認は相手のAIに任せてよい」）
-6. マージしたら作業ブランチを消す（`develop` は消さない）。既定のブランチは `develop` なので、`Closes #` のイシューはマージで閉じる。次の作業は新しいブランチで
+6. マージしたら作業ブランチを消す（`develop` は消さない）。リモートは GitHub がマージで自動で消す。手元は `git fetch --prune` の後、`git branch --merged origin/develop` に出るものを `git branch -d` で消す。既定のブランチは `develop` なので、`Closes #` のイシューはマージで閉じる。次の作業は新しいブランチで
 
 **公開：** `develop` から `main` へのPRで出す。`main` に入るとPagesに載る。公開のPRは、どの場所を変えていても人が決めてマージする。中身は `develop` の各PRでレビュー済みなので、「## レビュー」は要らない（自動チェックは `develop` からのPRを見ない）。マージの時に「Delete branch」を押さない。
 
@@ -72,3 +72,13 @@ Claudeのプロジェクトが自動で付ける `claude/...` もそのまま使
 | `documentation` 文書 | `bench` 計測 |
 
 - 試して見送った案は、結果を書いてから閉じる（理由は「not planned」）。`output.md` の「試算して見送った案」にも1行残す
+
+## 文書
+
+文書はAIが毎回読むので、膨らませない。
+
+- **いまの状態だけを書く。** 経緯や「前はこうだった」は、コミットとPRとイシューに残す。経緯を書くと決めたファイル（`CHANGELOG.md`、方針を変えた理由の `docs/requirements.md`、決まりの理由の `docs/dev-process.md`、判定を変えた理由の `docs/metrics.md`）だけは別
+- **計測の結果は Git に入れない。** `npm run metrics` は、測った回数の中央値の表（`bench/.local/last.md` と `.json`）だけを残す。1回ごとの値は残らず、クラウドの環境では `.local/` ごと消えるので、要る値はPR本文に貼る。採用して基準の値が変わるときだけ、基準の値を書き換える。そのときは、まず `npm run metrics -- --build` で比較デモを元のLAZから作り直し、そのデータのまま `npm run bench` を同じPCで3回回して、値ごとに中央値を取る。使った値は、出した命令と一緒に全部PR本文に貼る（`metrics` の表、`bench` の中央値、`--build` の途中で `build:demo` が出す大きさ）。作り直したデータの扱いなど、足りない手順は #77 でまとめる。PCの構成（CPU、GPU、OS、Node）をPRに書く。置き場所は `docs/metrics.md`（判定に使う）、`docs/benchmarks.md`、`README.md`、`viewer/index.html` の `self.REFERENCE`、`output.md` の「残っている制限」で、全部そろえる。書き換えた値には、表を貼ったPRの番号を添える
+- 試して見送った案は、`output.md` に1行（何を、結果、イシュー番号）。詳しくはイシューに書く
+- 調べたことや作業の記録を、新しい `.md` にしない。イシューのコメントにする
+- 1ファイル16 KBを目安にする。超えたら、古い部分をイシューに移すか分ける

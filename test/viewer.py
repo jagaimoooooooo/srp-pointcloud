@@ -3,8 +3,8 @@ and a file whose index is split into pages shows as many points as the same file
 import asyncio, os, shutil, subprocess, sys, tempfile
 from playwright.async_api import async_playwright
 from browser import PUBLIC, open_demo, serve
+from las import NATIVE as PROG
 
-TOOLS = os.path.join(PUBLIC, '..', 'lib', 'node')
 HOME = 'shizuoka-center.srp'
 
 
@@ -12,7 +12,7 @@ async def split_index(p, errors):
     """the demo points again, once with the index in one page and once in many: returns the points shown for both"""
     shown = []
     with tempfile.TemporaryDirectory(prefix='srp-view-') as T:
-        tool = lambda name, *a: subprocess.run(['node', '--max-old-space-size=6000', os.path.join(TOOLS, name + '.mjs'), *a], check=True, capture_output=True)
+        tool = lambda name, *a: subprocess.run([PROG, *(() if name == 'convert' else (name,)), *a], check=True, capture_output=True)  # srp-convert
         site, las = os.path.join(T, 'site'), os.path.join(T, 'a.las')
         shutil.copytree(PUBLIC, site, ignore=shutil.ignore_patterns('demo-*.bin', 'tiles-*.bin', '*.srp'))
         tool('restore', os.path.join(PUBLIC, 'demo-srp.bin'), las)

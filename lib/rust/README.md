@@ -1,9 +1,9 @@
-# Rust版の変換ツール（試作）
+# 変換ツール srp-convert（試作）
 
-LAS / LAZ / COPC を `.srp` に変換します。手順は `lib/node/convert.mjs` と同じで、圧縮と間引きの計算は、同じ `lib/core/codec.c` を取り込んで直接動かします。検査と、LASへの復元もできます（#65）。
+LAS / LAZ / COPC を `.srp` に変換します。圧縮と間引きの計算は、`lib/core/codec.c` を取り込んで直接動かします。検査と、LASへの復元もできます。`npm run convert` などは、これを呼びます（#65 で一本化。それまではNode.jsの変換もあり、同じ八分木と符号を作っていた）。
 
 ```sh
-cargo build --release          # Rust と、Cコンパイラー（GCC か clang）が必要
+cargo build --release          # Rust と、Cコンパイラー（GCC か clang）が必要。リポジトリの上で npm run build:convert でも同じ
 target/release/srp-convert input.laz output.srp
 target/release/srp-convert append city.srp 2026.laz   # 後から計測を足す
 target/release/srp-convert verify output.srp            # 全点を、元のレコードのチェックサムと比べる
@@ -12,7 +12,7 @@ target/release/srp-convert restore output.srp back.las [番号]   # 1つの元�
 
 指定できるのは `--page`、`--no-overlap`、`--threads`、`--box`、`--dump` です。意味は [docs/tools.md](../../docs/tools.md) と同じです。
 
-## Node版との比較（2026-12-25）
+## Node.jsの変換（#65 で消した）との比較（2026-12-25）
 
 4コアのクラウド環境（Xeon 2.3 GHz、メモリ16 GB）。どちらも同じコア数、同じ `codec.c`（順位を塊ごとに1回だけ数える版）で、重なりを分ける既定の設定。
 
@@ -31,13 +31,13 @@ target/release/srp-convert restore output.srp back.las [番号]   # 1つの元�
 
 - 3つの点群とも、八分木、表示用の点、精密座標、強度と分類の符号が、Node版とバイト単位で同じ。違うのはdeflateのライブラリ（zlibとlibdeflate）を通る部分だけ
 - 3つの点群とも、`verify.mjs` で全点一致。`restore.mjs` でLASに戻し、全レコードの全バイトが元と一致（並び順を除く）
-- `test/roundtrip.py` に全部合格（148件）：`SRP_CONVERT=lib/rust/target/release/srp-convert python3 test/roundtrip.py`
+- `test/roundtrip.py` に全部合格：`npm test`（作った `srp-convert` を使う。ほかのビルドは `SRP_CONVERT` で渡す）
 - ビューワーで、Node版の出力と同じ画面になり、点の属性も読める。索引を分割したファイルも表示できる
 - コア数（静岡で1と4、Autzenで2と4）、GCCとclang、SSE4.1を使う版と使わない版で、出力が同じ
 
 ## 検査と復元（2026-12-26）
 
-`lib/core/format.mjs` と同じ手順で読む。ファイル全体をメモリに読まず、塊ごとに読むので、2 GiBより大きいファイルも扱える（Node版はファイル全体を読む）。`test/roundtrip.py` は、`SRP_CONVERT` にプログラムを渡すと、検査と復元もそれで走らせ、Node版の `verify.mjs` と `restore.mjs` と出力が同じことを確かめる（65か所）。
+`lib/core/format.mjs` と同じ手順で読む。ファイル全体をメモリに読まず、塊ごとに読むので、2 GiBより大きいファイルも扱える（Node版はファイル全体を読む）。`test/roundtrip.py` は、検査と復元をNode.jsの `verify.mjs` と `restore.mjs` でもして、出力が同じことを確かめる（65か所）。
 
 壊れたファイルでも、`codec.c` が配列の外に書かないようにした。Rust側で、符号の塊の長さ、キーの範囲と並び、確率表の合計を確かめてから渡し、読みすぎてもよいように後ろに余白を付ける。`codec.c` には2つの見張りを足した（塊Aの点の数、時刻順の順位）。正しいファイルの復号は変わらない。読む範囲の長さは、メモリを取る前にファイルの大きさと比べる。点の数は、塊ごとに2^27まで、全部でヘッダーの点数と同じでなければ止める。ただし、ヘッダーの点数まで書き換えたファイルでは、大きなメモリを取ろうとして止まることがある。確かめ忘れた所でRustが止まっても（パニック）、壊れているとして終わる。検査では、その塊を壊れたと数える。点形式3と7の小さなファイルで、1〜8か所のビットを反転したもの（1割は途中で切ったもの）を400個ずつ作って試すと、検査は800個とも壊れていると報告し、検査も復元も落ちなかった（復元は612個で、壊れたままLASを書いた。Node版も同じで、先に検査する）。
 
@@ -52,7 +52,7 @@ target/release/srp-convert restore output.srp back.las [番号]   # 1つの元�
 
 ## 劣る点と、まだのこと
 
-- 間引きの手順、八分木、後ろ側の列、索引の書き出しは、Node版と二重の実装になる（Rustで約2,500行）。形式を変えると両方を直すことになる。`codec.c` は共通
+- 変換を試すには Rust（cargo）が要る。`npm run setup` が作る
 - OSごとにビルドと配布が要る。`.github/workflows/converter.yml` が作って試験し、手動で動かすとReleasesに載せる。署名はしていない
 - wasmでは、追記と `--dump` は使えない
 - 1ファイル2,292万点より大きい点群では試していない

@@ -3,7 +3,8 @@
 | 場所 | 内容 | 依存 |
 | --- | --- | --- |
 | `core/` | 形式の読み書き `format.mjs`、圧縮と展開 `codec.c`（`codec.wasm`） | なし。ブラウザでもNodeでも動く |
-| `node/` | ファイルを開く `tools.mjs`、変換 `convert.mjs`、追記 `append.mjs`、検査 `verify.mjs`、復元 `restore.mjs` | `core/` とNode.js、LAZを読む `copc` |
+| `node/` | Node.jsで読む、ファイルを開く `tools.mjs`、検査 `verify.mjs`、復元 `restore.mjs`。試験で `srp-convert` の結果と比べる | `core/` とNode.js |
+| `rust/` | 変換ツール `srp-convert`（変換、追記、検査、復元。[説明](rust/README.md)）。`npm run build:convert` で作る | Rust、Cコンパイラー、`core/codec.c` |
 | `cesium/` | CesiumJSで表示する部品 `srp-cesium.mjs`（[説明](cesium/README.md)） | `core/`。CesiumJSは使う側が渡す |
 
 - `core/` から `node/` や `viewer/` を読み込まない。ブラウザで動かなくなるため

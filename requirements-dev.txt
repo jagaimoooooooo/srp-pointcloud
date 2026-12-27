@@ -1,4 +1,4 @@
-# test, demo data and benchmark only. The converter and the viewer need Node.js alone
+# test, demo data and benchmark only. The converter needs Rust (cargo) and a C compiler, the viewer nothing
 numpy
 lazrs
 playwright

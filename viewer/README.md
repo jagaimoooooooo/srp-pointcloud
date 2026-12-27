@@ -18,7 +18,7 @@
 | `?srp=<ファイル名>` | 同じフォルダーのSRPファイル1つ。隣に `<名前>.json`（`title` と、出典のHTMLの `credit`）を置くと、説明と出典を差し替える |
 | `cesium/` | 既定の表示と同じ6,218万点を、改造していないCesiumJSで、地理院タイルに重ねて表示する。CesiumJSと `lib/` は `npm run build:cesium` で `cesium/vendor/` に写す（Gitには入れない）。Pagesのワークフローも同じことをする |
 
-既定の表示の点群は `npm run build:center` で、公開されているLAZから作ります。比較の点群は、タグ `shizuoka-data-v0.8` のReleasesにあります（`gh release download shizuoka-data-v0.8 --dir viewer --pattern '*.bin'`）。
+既定の表示の点群は `npm run build:center` で、公開されているLAZから作ります。比較の点群は、タグ `shizuoka-data-v0.8.1` のReleasesにあります（`gh release download shizuoka-data-v0.8.1 --dir viewer --pattern '*.bin'`）。
 
 ## 開発
 
@@ -32,4 +32,4 @@
 
 `.bin` は、拡張子を選ばず配信できるように付けた名前です。中身は順に、SRP（demo-srp.bin）、COPC（demo-copc.bin）、glbをつないだもの（tiles-*.bin）、WebAssembly（laz-perf.bin、srp-codec.bin）です。
 
-デモデータを作り直したら、`index.html` にある読み取り範囲と図（`python research/v0.7/ranges.py --write --shots`）と、計測結果（`self.REFERENCE`、`npm run bench`）も更新します。
+デモデータを作り直したら、`index.html` にある読み取り範囲と図（`python research/v0.7/ranges.py --write --shots`）と、計測結果（`self.REFERENCE`。測り方と、ほかにそろえる場所は `CONTRIBUTING.md` の「文書」）も更新します。
