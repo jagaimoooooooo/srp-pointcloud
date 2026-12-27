@@ -1,15 +1,20 @@
 // One format at a time in CesiumJS, for bench/cesium.py (#102): the opening, then jumps to fixed views. Cesium decides what to read and when, as it
-// would for anyone. A view counts as complete when the tileset has every tile it wants, or after `limit` seconds.
+// would for anyone. A view counts as complete when the tileset has every tile it wants, or after `limit` seconds; a view with a tile that failed counts as `limit`.
+// Bytes, requests and decoding count from the start of the measurement, so reading the index while opening is left out (as bench/viewer.py, which resets them).
 // Names as in docs/metrics.md. Not measured here: base and cover (Cesium tells no coverage), fine (Cesium shows exact positions only).
 export async function measure({ viewer, source, tileset, put, jumps, limit = 40 }) {
-  const scene = viewer.scene, now = () => performance.now(), frames = [], r = {}; let mem = 0, block = 0, prev = 0, t0 = now();
+  const scene = viewer.scene, now = () => performance.now(), frames = [], r = {}, b0 = source.io.bytes, q0 = source.io.reqs, m0 = source.ms ?? 0, t0 = now(); let mem = 0, block = 0, prev = 0, failed = 0, broken = null;
   const lt = self.PerformanceObserver && PerformanceObserver.supportedEntryTypes?.includes('longtask') ? new PerformanceObserver(l => { for (const x of l.getEntries()) block += Math.max(0, x.duration - 50); }) : null; lt?.observe({ type: 'longtask' });
   const tick = () => { const t = now(); if (prev) frames.push(t - prev); prev = t; mem = Math.max(mem, tileset.totalMemoryUsageInBytes); if (!r.first && tileset.statistics.numberOfPointsSelected > 0) r.first = (t - t0) / 1e3; };
+  const offFail = tileset.tileFailed.addEventListener(() => { failed++; }), offError = scene.renderError.addEventListener((_, e) => { broken = String(e?.message || e); });
   scene.postRender.addEventListener(tick);
-  // loaded: Cesium has every tile that the view wants (tilesLoaded, from the third frame after the view changed, when it has asked for them), else the limit
-  const loaded = () => new Promise(ok => { const s = now(); let n = 0; const f = () => { const t = now() - s; if (++n >= 3 && tileset.tilesLoaded || t > limit * 1e3) { scene.postRender.removeEventListener(f); ok(tileset.tilesLoaded ? t / 1e3 : null); } }; scene.postRender.addEventListener(f); });
-  put(jumps[0]); r.first_full = await loaded() ?? limit; r.first_mb = source.io.bytes / 1e6; r.first_req = source.io.reqs;
-  const full = []; for (const j of jumps.slice(1)) { put(j); full.push(await loaded() ?? limit); }
-  scene.postRender.removeEventListener(tick); lt?.disconnect(); const f = frames.slice(2).sort((a, b) => a - b), avg = a => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
-  return { ...r, first: r.first ?? limit, full: avg(full), full_max: Math.max(...full), mb: source.io.bytes / 1e6, req: source.io.reqs, ...(source.ms != null ? { ms: source.ms / 1e3 } : {}), mem: mem / 1e6, fps: 1e3 / avg(f), p95: f[Math.floor(f.length * .95)] || 0, jank: f.filter(x => x > 50).length / Math.max(1, f.length), ...(lt ? { block: block / 1e3 } : {}), timeouts: full.filter(x => x >= limit).length };
+  // loaded: Cesium has every tile that the view wants (tilesLoaded, from the third frame after the view changed, when it has asked for them). The limit is a timer:
+  // after a render error Cesium stops drawing, and postRender with it
+  const loaded = () => new Promise(ok => { const s = now(), f0 = failed; let n = 0; const end = v => { scene.postRender.removeEventListener(f); clearTimeout(to); ok(failed > f0 ? null : v); }, f = () => { if (++n >= 3 && tileset.tilesLoaded) end((now() - s) / 1e3); }, to = setTimeout(() => end(null), limit * 1e3); scene.postRender.addEventListener(f); });
+  const done = () => { scene.postRender.removeEventListener(tick); lt?.disconnect(); offFail(); offError(); };
+  put(jumps[0]); r.first_full = await loaded() ?? limit; r.first_mb = (source.io.bytes - b0) / 1e6; r.first_req = source.io.reqs - q0;
+  const full = []; for (const j of jumps.slice(1)) { if (broken) break; put(j); full.push(await loaded() ?? limit); }
+  done(); if (broken) return { error: `render error: ${broken}` };
+  const f = frames.slice(2).sort((a, b) => a - b), avg = a => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+  return { ...r, first: r.first ?? limit, full: avg(full), full_max: Math.max(...full), mb: (source.io.bytes - b0) / 1e6, req: source.io.reqs - q0, ...(source.ms != null ? { ms: (source.ms - m0) / 1e3 } : {}), mem: mem / 1e6, fps: 1e3 / avg(f), p95: f[Math.floor(f.length * .95)] || 0, jank: f.filter(x => x > 50).length / Math.max(1, f.length), ...(lt ? { block: block / 1e3 } : {}), timeouts: full.filter(x => x >= limit).length + (r.first_full >= limit), failed };
 }
