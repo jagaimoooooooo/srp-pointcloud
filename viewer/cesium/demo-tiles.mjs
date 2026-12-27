@@ -3,6 +3,8 @@
 // tileset.json, with a transform to the globe, and each glb from a range request. Cesium parses and decodes everything itself.
 const AX = [0, 1, 2], BUSY = 48, KEEP = 64e6; // as in srp-cesium.mjs
 
+// the bytes that came over the wire: a host such as Pages compresses JSON, and SRP and COPC are counted as sent too. null when the browser does not say
+const sent = u => { const e = performance.getEntriesByName(u, 'resource').at(-1); return e?.encodedBodySize || null; };
 export class TilesSource {
   // base: URL of the folder with tiles-<mode>.json. project, geoid: as for SrpSource
   static async open(base, { Cesium, project, geoid = 0, mode = 'meshopt' }) {
@@ -14,7 +16,7 @@ export class TilesSource {
     // tileset coordinates: metres from the corner of the octree, z up (the glb are written that way, so gltfUpAxis Z). local = mid + J (p - (c - o))
     const t = AX.map(i => mid[i] - AX.reduce((q, a) => q + J[a][i] * h[a], 0)), L = new C.Matrix4(J[0][0], J[1][0], J[2][0], t[0], J[0][1], J[1][1], J[2][1], t[1], J[0][2], J[1][2], J[2][2], t[2], 0, 0, 0, 1);
     T.asset.gltfUpAxis = 'Z'; T.root.transform = C.Matrix4.toArray(C.Matrix4.multiply(s.toWorld, L, new C.Matrix4())); s.tree = T; return s; }
-  async text(u) { this.io.reqs++; const r = await fetch(u, { signal: this.stop.signal }); if (!r.ok) throw new Error(`HTTP ${r.status}`); const t = await r.text(); this.io.bytes += t.length; return t; }
+  async text(u) { this.io.reqs++; const r = await fetch(u, { signal: this.stop.signal }); if (!r.ok) throw new Error(`HTTP ${r.status}`); const t = await r.text(); this.io.bytes += sent(r.url) ?? t.length; return t; }
   async get(u, a, b) { this.io.reqs++; const r = await fetch(u, { headers: { Range: `bytes=${a}-${b - 1}` }, signal: this.stop.signal }); if (r.status !== 206) throw new Error(r.ok ? `the server does not answer byte ranges (HTTP ${r.status})` : `HTTP ${r.status}`); const o = await r.arrayBuffer(); this.io.bytes += o.byteLength; return o; }
   // bytes that were read stay for a while, as in SrpSource: a tile that Cesium cancels and asks for again is not read twice
   hold(k, u, a, b) { let v = this.segs.get(k); if (v) this.segs.delete(k); else { v = this.get(u, a, b); v.size = b - a; this.held += v.size; v.catch(() => { if (this.segs.get(k) === v) { this.segs.delete(k); this.held -= v.size; } }); } this.segs.set(k, v); for (const [q, o] of this.segs) { if (this.held <= KEEP || q === k) break; this.segs.delete(q); this.held -= o.size; } return v.then(x => x.slice(0)); }
