@@ -93,6 +93,16 @@ Claudeのプロジェクトが自動で付ける `claude/...` もそのまま使
 3. `claude plugin install taste-skill@taste-skill --scope project`
 4. `claude plugin marketplace list` で、taste-skill の取り寄せ先がこのコミットか確かめる
 
+**caveman、ponytail、yomiyasu（短く、読みやすく）：** caveman（`JuliusBrussee/caveman`）は返答の文を、ponytail（`DietrichGebert/ponytail`）は実装を短くする。短くした日本語が読みにくくならないよう、文書、コミット、PR、イシューは yomiyasu（`nanaism/yomiyasu`、日本語の推敲）で整える。どれも `.claude/settings.json` で読んだコミットに固定している。入れ方は taste-skill と同じ4つの手順で、名前とコミットを次に替える。
+
+| 名前 | 取り寄せ先 | 動くもの |
+| --- | --- | --- |
+| caveman | `JuliusBrussee/caveman#95227c7c981aa64e97c2398cb3d704e2612fe4b7` | 毎回のフック（node） |
+| ponytail | `DietrichGebert/ponytail#c01848810e995f356b91dfcf5d1d24fa8c5dda67` | 毎回のフック（node） |
+| yomiyasu | `nanaism/yomiyasu#c39bffbcac7461f8d93c4f7c0c379d691ad947bc` | 頼んだときだけ（python） |
+
+ponytail の webhook は設定しない（設定すると、毎回の結果が外に送られる）。ponytail は既定で、トークンと費用の CSV を `~/.config/ponytail/band/` に書く。要らなければプラグインの設定の「Task board」を切る
+
 **定期実行（見張りとレビュー）：** 手順は `.claude/routines/` に置き、各自の claude.ai に定期実行を作る。定期実行はアカウントごとに保存され、リポジトリには入らないので、指示は「リポジトリの `.claude/routines/<名前>.md` に従う」の1行だけにする。モデルと動くできごとは、そのファイルの先頭のとおりに設定する。手順を変えるときは、ファイルを PR で直す。先頭（モデル、動くできごと）は各自の設定にしか効かないので、先頭を変える PR は本文にそう書き、マージの後で各自が定期実行を直す
 
 | ファイル | モデル | 役目 |

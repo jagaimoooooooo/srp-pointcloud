@@ -20,9 +20,33 @@
         "repo": "Leonxlnx/taste-skill",
         "ref": "033b4aa63209158a6a8dd90c8a20bc2e782efbca"
       }
+    },
+    "caveman": {
+      "source": {
+        "source": "github",
+        "repo": "JuliusBrussee/caveman",
+        "ref": "95227c7c981aa64e97c2398cb3d704e2612fe4b7"
+      }
+    },
+    "ponytail": {
+      "source": {
+        "source": "github",
+        "repo": "DietrichGebert/ponytail",
+        "ref": "c01848810e995f356b91dfcf5d1d24fa8c5dda67"
+      }
+    },
+    "yomiyasu": {
+      "source": {
+        "source": "github",
+        "repo": "nanaism/yomiyasu",
+        "ref": "c39bffbcac7461f8d93c4f7c0c379d691ad947bc"
+      }
     }
   },
   "enabledPlugins": {
-    "taste-skill@taste-skill": true
+    "taste-skill@taste-skill": true,
+    "caveman@caveman": true,
+    "ponytail@ponytail": true,
+    "yomiyasu@yomiyasu": true
   }
 }
