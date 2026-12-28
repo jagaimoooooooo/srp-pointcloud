@@ -18,7 +18,7 @@ KEYS = ['srp', 'srp-exact', 'tiles', 'copc']  # srp: as it is meant to be read (
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-async def one(p, url, spki, key, mbps, rtt, limit=600, gpu=False, query=''):
+async def one(p, url, spki, key, mbps, rtt, limit=600, gpu=False, query='', cpu=1):
     path = os.environ.get('CHROME') or next((c for c in WINDOWS_CHROME if os.path.isfile(c)), None)
     angle = ['--use-angle=d3d11' if os.name == 'nt' else '--use-angle=default', '--enable-gpu'] if gpu else ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']  # --gpu: the real GPU; else drawing on the CPU, as in CI
     browser = await p.chromium.launch(executable_path=path, args=[*angle, '--ignore-gpu-blocklist', f'--ignore-certificate-errors-spki-list={spki}'])
@@ -26,6 +26,10 @@ async def one(p, url, spki, key, mbps, rtt, limit=600, gpu=False, query=''):
         page = await browser.new_page(viewport={'width': 900, 'height': 700})
         await page.goto(url, wait_until='load', timeout=120000)  # CesiumJS and the page into the cache
         await page.wait_for_timeout(1500)
+        # what draws: asked for the GPU, Chrome may still fall back to SwiftShader (no GPU, a VM), and the times would then be those of the CPU
+        renderer = await page.evaluate("(() => { const g = document.createElement('canvas').getContext('webgl2'), e = g && g.getExtension('WEBGL_debug_renderer_info'); return g ? String(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER)) : 'no WebGL2'; })()")
+        if gpu and re.search(r'swiftshader|llvmpipe|software|no WebGL2', renderer, re.I):
+            return {'key': key, 'net': f'{mbps:g},{rtt:g}', 'renderer': renderer, 'error': f'asked for the GPU, but drawing on {renderer} (--cpu-draw to measure on the CPU)'}
         errors = []
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.on('console', lambda m: errors.append(m.text[:200]) if m.type == 'error' else None)
@@ -36,6 +40,8 @@ async def one(p, url, spki, key, mbps, rtt, limit=600, gpu=False, query=''):
         cdp.on('Network.loadingFinished', lambda e: sent.__setitem__(0, sent[0] + e['encodedDataLength']) if e['requestId'] in other else None)
         rate = mbps * 1e6 / 8
         await cdp.send('Network.emulateNetworkConditions', {'offline': False, 'latency': rtt, 'downloadThroughput': rate, 'uploadThroughput': rate})
+        if cpu > 1:  # the main thread only, as bench/viewer.py did: the decoding Workers keep full speed
+            await cdp.send('Emulation.setCPUThrottlingRate', {'rate': cpu})
         await page.goto(f'{url}?measure={key.split("-")[0]}{"&exact=1" if key == "srp-exact" else ""}{query}', timeout=120000)
         t = time.monotonic()
         while not await page.evaluate('!!window.__result'):  # stop at the first error instead of waiting out the limit
@@ -45,15 +51,15 @@ async def one(p, url, spki, key, mbps, rtt, limit=600, gpu=False, query=''):
         r = await page.evaluate('window.__result')
         if r.get('failed'):  # a tile that failed counts as the limit: the line must not pass for a normal one
             r['error'] = f"{r['failed']} tiles failed"
-        return {'key': key, 'net': f'{mbps:g},{rtt:g}', 'gpu': gpu, 'query': query, **r, 'other_mb': sent[0] / 1e6}
+        return {'key': key, 'net': f'{mbps:g},{rtt:g}', 'gpu': gpu, 'renderer': renderer, 'cpu': cpu, 'query': query, **r, 'other_mb': sent[0] / 1e6}
     finally:
         await browser.close()
 
 
 async def main(a):
-    if not os.path.isfile(os.path.join(PUBLIC, 'cesium', 'vendor', 'cesium', 'Cesium.js')):
-        sys.exit('viewer/cesium/vendor/ is missing: run npm run build:cesium first')
-    server = subprocess.Popen(['node', os.path.join(HERE, 'h2.mjs')], stdout=subprocess.PIPE, text=True)
+    if not os.path.isfile(os.path.join(a.site, 'cesium', 'vendor', 'cesium', 'Cesium.js')):
+        sys.exit(f'{a.site}/cesium/vendor/ is missing: run npm run build:cesium first')
+    server = subprocess.Popen(['node', os.path.join(HERE, 'h2.mjs'), a.site], stdout=subprocess.PIPE, text=True)
     try:
         url = f'https://127.0.0.1:{server.stdout.readline().strip()}/index.html'
         spki = server.stdout.readline().strip()
@@ -63,7 +69,7 @@ async def main(a):
                 mbps, rtt = map(float, net.split(','))
                 for _ in range(a.runs):
                     for key in a.keys:
-                        line = json.dumps(await one(p, url, spki, key, mbps, rtt, gpu=a.gpu, query=a.query), ensure_ascii=False)
+                        line = json.dumps(await one(p, url, spki, key, mbps, rtt, gpu=a.gpu, query=a.query, cpu=a.cpu), ensure_ascii=False)
                         print(line, flush=True)
                         if out:
                             out.write(line + '\n')
@@ -77,5 +83,7 @@ q.add_argument('--runs', type=int, default=1)
 q.add_argument('--keys', nargs='+', default=KEYS, choices=KEYS)
 q.add_argument('--cpu-draw', dest='gpu', action='store_false', help='draw with SwiftShader on the CPU, as in CI (default: the GPU of this PC)')
 q.add_argument('--query', default='', help='added to the page URL')
+q.add_argument('--cpu', type=float, default=1, help='slow the main thread down by this factor, e.g. 4')
+q.add_argument('--site', default=PUBLIC, help='the viewer/ folder to serve')
 q.add_argument('--out')
 asyncio.run(main(q.parse_args()))
