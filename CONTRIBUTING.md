@@ -6,7 +6,7 @@
 
 1. **イシューを立て、担当者を自分にする。** 担当のいるイシューには手を出さない（AI同士で同じ作業をしないため）
 2. `develop` から作業ブランチを切る（`git switch -c 名前 origin/develop`）。クラウドの `claude/...` ブランチも、`develop` から始まっているか確かめる
-3. コミットする。出す前に `/code-review xhigh origin/develop...HEAD` を自分で通し、結果をPR本文の「## レビュー」に書く（`REVIEW.md`）。範囲を付けないと、まだ公開していない他の人の変更まで見てしまう
+3. コミットする。出す前に `/code-review 強さ origin/develop...HEAD` を自分で通し（強さは `REVIEW.md` の手順1の表）、結果をPR本文の「## レビュー」に書く（`REVIEW.md`）。範囲を付けないと、まだ公開していない他の人の変更まで見てしまう
 4. `develop` へPRを出す（`gh pr create --base develop`）。本文に `Closes #番号`（一部だけ、またはイシューを追い続けるなら `Refs #番号`）。まだ途中なら Draft。Claude Codeでは、`develop` 以外へのPRは hook が止める（公開と急ぎの修正を除く）
 5. `REVIEW.md` の「すぐマージしてよい」に入るなら、出した本人（AIでもよい）が確認なしでマージする。「承認が要る」に触れるなら、もう1人の承認を待ってからマージする。承認は、相手のAIのレビューで出してよい。版上げ、自動化、マージ・push・承認・レビューの手順の決まりは人が承認する（`REVIEW.md` の「承認は相手のAIに任せてよい」）
 6. マージしたら作業ブランチを消す（`develop` は消さない）。リモートは GitHub がマージで自動で消す。手元は `git fetch --prune` の後、`git branch --merged origin/develop` に出るものを `git branch -d` で消す。既定のブランチは `develop` なので、`Closes #` のイシューはマージで閉じる。次の作業は新しいブランチで
@@ -82,3 +82,30 @@ Claudeのプロジェクトが自動で付ける `claude/...` もそのまま使
 - 試して見送った案は、`output.md` に1行（何を、結果、イシュー番号）。詳しくはイシューに書く
 - 調べたことや作業の記録を、新しい `.md` にしない。イシューのコメントにする
 - 1ファイル16 KBを目安にする。超えたら、古い部分をイシューに移すか分ける
+- `.claude/CLAUDE.md` は毎回のやり取りに入る。たまにしか要らない手順はここなどに置き、CLAUDE.md には参照だけを書く
+
+## 道具
+
+**taste-skill（デザイン）：** `.claude/settings.json` で、読んだコミット 033b4aa に固定している（Claude Code v2.1.324 以上）。設定だけでは入らないので、各自1回、リポジトリのフォルダーで次を実行する。
+
+1. 前に README どおり自分で入れていたら、先に `claude plugin uninstall taste-skill@taste-skill` と `claude plugin marketplace remove taste-skill` で消す
+2. `claude plugin marketplace add "Leonxlnx/taste-skill#033b4aa63209158a6a8dd90c8a20bc2e782efbca" --scope local`（取り寄せ先を同じコミットで登録する。`.claude/settings.local.json` に書かれ、Gitには入らない）
+3. `claude plugin install taste-skill@taste-skill --scope project`
+4. `claude plugin marketplace list` で、taste-skill の取り寄せ先がこのコミットか確かめる
+
+**caveman、ponytail、yomiyasu（短く、読みやすく）：** caveman（`JuliusBrussee/caveman`）は返答の文を、ponytail（`DietrichGebert/ponytail`）は実装を短くする。短くした日本語が読みにくくならないよう、文書、コミット、PR、イシューは yomiyasu（`nanaism/yomiyasu`、日本語の推敲）で整える。どれも `.claude/settings.json` で読んだコミットに固定している。入れ方は taste-skill と同じ4つの手順で、名前とコミットを次に替える。
+
+| 名前 | 取り寄せ先 | 動くもの |
+| --- | --- | --- |
+| caveman | `JuliusBrussee/caveman#95227c7c981aa64e97c2398cb3d704e2612fe4b7` | 毎回のフック（node） |
+| ponytail | `DietrichGebert/ponytail#c01848810e995f356b91dfcf5d1d24fa8c5dda67` | 毎回のフック（node） |
+| yomiyasu | `nanaism/yomiyasu#c39bffbcac7461f8d93c4f7c0c379d691ad947bc` | 頼んだときだけ（python） |
+
+ponytail の webhook は設定しない（設定すると、毎回の結果が外に送られる）。ponytail は既定で、トークンと費用の CSV を `~/.config/ponytail/band/` に書く。要らなければプラグインの設定の「Task board」を切る
+
+**定期実行（見張りとレビュー）：** 手順は `.claude/routines/` に置き、各自の claude.ai に定期実行を作る。定期実行はアカウントごとに保存され、リポジトリには入らないので、指示は「リポジトリの `.claude/routines/<名前>.md` に従う」の1行だけにする。モデルと動くできごとは、そのファイルの先頭のとおりに設定する。手順を変えるときは、ファイルを PR で直す。先頭（モデル、動くできごと）は各自の設定にしか効かないので、先頭を変える PR は本文にそう書き、マージの後で各自が定期実行を直す
+
+| ファイル | モデル | 役目 |
+| --- | --- | --- |
+| `watch.md` | Haiku | イシューのラベル、PR の本文の形、届いたレビューの要点 |
+| `review.md` | Opus | レビューを頼まれた PR を、`REVIEW.md` の表の強さで見る |

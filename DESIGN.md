@@ -187,7 +187,7 @@ CesiumJSのページの地球の色（`#2b3a47`）と分類色は、`viewer/cesi
 - **demo-screen:** 点群の画面と画像の地。下に `file-map` を付けられる。比較デモの帯は高さ18px（560px以下は12px）
 - **file-map:** ファイル全体を1本の帯にし、読んだ位置を、SRPは朱、比較相手は `cool` と `cool-2` で塗る
 - **表と比較の棒:** 罫線は行の上だけ。SRPの行は太字と朱で示す
-- **focus:** 3pxの朱の枠、外側に3px（`viewer/cesium/` は2px）
+- **focus:** 3pxの朱の枠、外側に3px（`viewer/cesium/` は2px）。明暗で変わる地の上では `mark-ink`、紺の地（デモと足もと）の上では `mark` にして、地との対比を3:1以上にする
 
 ## Do's and Don'ts
 
