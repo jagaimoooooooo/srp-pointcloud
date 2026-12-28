@@ -2,7 +2,20 @@
 // would for anyone. A view counts as complete when the tileset has every tile it wants, or after `limit` seconds; a view with a tile that failed counts as `limit`.
 // Time, bytes and requests count from t0, the moment before the source was opened: the index read while opening differs between the formats
 // (#103). Without t0 they count from the call. Decoding counts from the call either way (the start of a worker is not decoding). Names as in docs/metrics.md, but first_mb also holds the opening, and mem is what Cesium holds for the tileset
-// (totalMemoryUsageInBytes), not the page's memory. Not measured here: base and cover (Cesium tells no coverage), fine (Cesium shows exact positions only).
+// (totalMemoryUsageInBytes), not the page's memory. Not measured here: base and cover (Cesium tells no coverage).
+export function fineShare(tiles) { let need = 0, have = 0; for (const { points, roughPx, exact } of tiles) if (roughPx > 1) { need += points; if (exact) have += points; } return need ? have / need : null; }
+
+export function trackFine(viewer, tileset, source) {
+  const cache = new Map(), seen = new Set(), tiles = []; let sum = 0, frames = 0;
+  const visible = tile => { const url = tile.content?.url || ''; if (!url) return; let stat = cache.get(url); if (!stat) { const m = /(\d+)\/([^/]+)\/(\d+|all)\.glb/.exec(url); if (!m) return;
+    const [, p, id, i] = m, H = source.parts[+p], nd = H.known[+id]; if (!nd) return;
+    stat = { points: 0, roughPx: 0, factor: (2 ** nd.lb - 1) / 2 * Math.max(...H.scale) * 1e3, exact: source.exact || (!nd.kids.length && !nd.page && (i === 'all' || +i === nd.seg.length - 1)) }; cache.set(url, stat); }
+    stat.points = tile.content.pointsLength || 0; stat.roughPx = tile.geometricError > 0 ? stat.factor * tile.getScreenSpaceError(viewer.scene.frameState, false) / (tile.geometricError * 1e3) : 0; seen.add(url); };
+  const frame = () => { tiles.length = 0; for (const url of seen) tiles.push(cache.get(url)); const share = fineShare(tiles); if (share !== null) { sum += share; frames++; } seen.clear(); };
+  tileset.tileVisible.addEventListener(visible); viewer.scene.postRender.addEventListener(frame);
+  return () => { tileset.tileVisible.removeEventListener(visible); viewer.scene.postRender.removeEventListener(frame); return frames ? sum / frames : null; };
+}
+
 export async function measure({ viewer, source, tileset, put, jumps, t0: start = null, limit = 40 }) {
   const scene = viewer.scene, now = () => performance.now(), frames = [], r = {}, whole = start != null, b0 = whole ? 0 : source.io.bytes, q0 = whole ? 0 : source.io.reqs, m0 = source.ms ?? 0, t0 = whole ? start : now(); let mem = 0, block = 0, prev = 0, failed = 0, broken = null;
   const lt = self.PerformanceObserver && PerformanceObserver.supportedEntryTypes?.includes('longtask') ? new PerformanceObserver(l => { for (const x of l.getEntries()) block += Math.max(0, x.duration - 50); }) : null; lt?.observe({ type: 'longtask' });

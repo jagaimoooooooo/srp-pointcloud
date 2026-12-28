@@ -106,7 +106,7 @@ function table(a, b) {
   lines.push('', `判定（docs/metrics.md）：${b.file?.lossless === false ? '可逆でない。捨てる' : verdict.bad.length || verdict.worse.length ? `採用できない（${[...verdict.bad, ...verdict.worse, ...verdict.slow].join('、')}が悪くなった）` : !whole ? `一部だけの計測。採用は、変換（可逆を含む）と5 Mbpsの両方を測って決める${verdict.slow.length ? '。変換が15%以上遅くなった' : ''}` : ok && verdict.slow.length ? `人が決める：${verdict.better.join('、')}は良くなったが、変換が15%以上遅くなった。改良がそれを上回ると判断したら、PR本文に遅くなった割合と理由を書いて採用する` : ok ? `採用できる（${verdict.better.join('、')}が良くなった）` : verdict.slow.length ? '変換が15%以上遅くなり、主な指標は3%以上良くなっていない。採用できない' : '主な指標が3%以上良くなっていない'}${runs < 3 ? '。1回だけの計測なので、採用は3回で決める' : ''}`,
     `条件：${runs}回の中央値、${new Date().toISOString().slice(0, 10)}、このPC。前後とも同じPCで測った値だけを比べる。差が小さすぎるもの（1フレーム、数リクエストなど）は変化に数えない`);
   // CesiumJS does not tell how much of the screen is covered, and draws exact places only where SRP gives them: these rows of the WebGL viewer are gone (#102)
-  if (b.net5 && !b.net5.srp?.base) lines.push('CesiumJS では測れない：全体が見えるまで（base、first_base）、そろっている割合（cover）、精密座標の割合（fine）。代わりに、開いた視点が細部までそろうまで（first_full）と、精密に描いた点の割合で見る');
+  if (b.net5 && !b.net5.srp?.base) lines.push('CesiumJS では測れない：全体が見えるまで（base、first_base）、そろっている割合（cover）。`fine` は、粗い座標の誤差上限が1画素を超える表示点のうち、精密座標が届いた割合として記録する');
   if (a.cesiumWanted || b.cesiumWanted) lines.push(`注意：前後とも CesiumJS ${b.cesium} で描いた（前の package.json は ${a.cesiumWanted || a.cesium}）。CesiumJS の版上げの効果は、この表では測れない`);
   return lines.join('\n');
 }
