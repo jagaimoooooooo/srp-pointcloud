@@ -21,3 +21,4 @@ bench/.local/
 .taste-skill/
 viewer/cesium/vendor.tmp-*/
 viewer/cesium/vendor.old-*/
+viewer/cesium/vendor.lock
