@@ -42,14 +42,17 @@ try {
   viewer.camera.flyToBoundingSphere(tileset.boundingSphere, { duration: 0, offset: new Cesium.HeadingPitchRange(.4, -.65, tileset.boundingSphere.radius * 1.6) });
   info.textContent = '点をクリックすると、元の座標と属性を表示します';
 
+  // pick() takes a while: only the last click may write, so an earlier answer that comes late does not cover it
+  let asked = 0;
   viewer.screenSpaceEventHandler.setInputAction(async ({ position }) => {
-    info.textContent = '読んでいます';
+    const n = ++asked, say = t => { if (n === asked) info.textContent = t; };
+    say('読んでいます');
     try {
       const hit = await srp.pick(viewer.camera.getPickRay(position));
-      if (!hit) { info.textContent = 'ここには点がありません'; return; }
+      if (!hit) { say('ここには点がありません'); return; }
       const a = hit.attributes;
-      info.textContent = `東 ${hit.xyz[0].toFixed(3)}  北 ${hit.xyz[1].toFixed(3)}  高さ ${hit.xyz[2].toFixed(3)} m\n分類 ${a.class}  強度 ${a.intensity}  リターン ${a.returnNumber}/${a.numberOfReturns}  コース ${a.source}  GPS時刻 ${a.gps?.toFixed(6) ?? 'なし'}`;
-    } catch (x) { info.textContent = `属性を読めませんでした（${x.message}）`; }
+      say(`東 ${hit.xyz[0].toFixed(3)}  北 ${hit.xyz[1].toFixed(3)}  高さ ${hit.xyz[2].toFixed(3)} m\n分類 ${a.class}  強度 ${a.intensity}  リターン ${a.returnNumber}/${a.numberOfReturns}  コース ${a.source}  GPS時刻 ${a.gps?.toFixed(6) ?? 'なし'}`);
+    } catch (x) { say(`属性を読めませんでした（${x.message}）`); }
   }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
   Object.assign(window, { viewer, tileset, srp }); // 開発者ツールで試すため
 } catch (x) { info.textContent = `点群を開けませんでした（${x.message}）`; }
