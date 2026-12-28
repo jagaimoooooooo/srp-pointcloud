@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 from playwright.async_api import async_playwright
 from browser import WINDOWS_CHROME, PUBLIC
 
-KEYS = ['srp', 'srp-rough', 'tiles', 'copc']  # srp-rough: SRP with the rough places only (?exact=0), beside the exact one that is compared with the others
+KEYS = ['srp', 'srp-exact', 'tiles', 'copc']  # srp: as it is meant to be read (rough places, exact in the finest step); srp-exact: exact everywhere (?exact=1)
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -36,7 +36,7 @@ async def one(p, url, spki, key, mbps, rtt, limit=600, gpu=False, query=''):
         cdp.on('Network.loadingFinished', lambda e: sent.__setitem__(0, sent[0] + e['encodedDataLength']) if e['requestId'] in other else None)
         rate = mbps * 1e6 / 8
         await cdp.send('Network.emulateNetworkConditions', {'offline': False, 'latency': rtt, 'downloadThroughput': rate, 'uploadThroughput': rate})
-        await page.goto(f'{url}?measure={key.split("-")[0]}{"&exact=0" if key == "srp-rough" else ""}{query}', timeout=120000)
+        await page.goto(f'{url}?measure={key.split("-")[0]}{"&exact=1" if key == "srp-exact" else ""}{query}', timeout=120000)
         t = time.monotonic()
         while not await page.evaluate('!!window.__result'):  # stop at the first error instead of waiting out the limit
             if errors or time.monotonic() - t > limit:
