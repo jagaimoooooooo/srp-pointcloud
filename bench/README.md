@@ -24,6 +24,22 @@ npm run setup            # npm の依存、.venv、Playwright
 
 前の結果は commit ごとに `bench/.local/commits/` に残すので、分かれた時点が変わらない限り、前は1回しか測らない。結果はPCごとに違うので、同じPCで測った前後だけを比べる。
 
+## 基準の値を作り直す
+
+データ（手順1、4、5）は、変換の出力が変わったら必ず作り直す（`metrics` の表で「出力のバイト列」が変わった、または版を上げた）。前のデータのままだと、Pagesの `sha256sum --check` や、新しい読み取りでの比較デモが落ちる。基準の値（手順6）は、採用して値が変わるときだけ書き換える。ビューワーだけの変更なら、データは作り直さない。ただし表示の時間などが変わることはあるので、基準の値は `metrics` の表で確かめ、変わったら書き換える。
+
+バイト列は `srp-convert` の版（`Cargo.lock`）と Rust の版で決まる。CI は Rust 1.100.1 で作り直して照合するので、手元も同じ版で作る（`rustup default 1.100.1`）。CIの照合（`sha256sum --check`）は FAILED と出すだけで値を出さないので、CIから値を写すことはできない。合わないときは、手元の Rust の版を確かめて作り直す。
+
+1. `npm run metrics -- --build` を回す。比較デモの5ファイルを元のLAZから作り直し（`build:demo -- --source <LAZ>`）、そのデータのまま測る。`--source` なしの `build:demo` は `viewer/demo-copc.bin` から作り、木が少し変わるので使わない
+2. 出た表（`bench/.local/last.md`）を、すぐPR本文に貼る。後で `--only=file` などを回すと `last.md` が上書きされる。`build:demo` が端末に出す各ファイルのバイト数も貼る（`last.md` にも `.json` にも残らない）
+3. 同じ `viewer/` のまま、同じPCで `npm run bench` を3回回し、値ごとに中央値を取る。間でデータを作り直さない。5と100 Mbpsの値は `metrics` の `.json` にあるので、`bench` から取るのは 1 Gbps だけ
+4. `npm run build:center` で既定の表示の点群も作り直す。`npm run convert -- ../srp-data/shizuoka/08ND8704_org.laz viewer/shizuoka-08ND8704.srp` で、元のLAZをそのまま変換したもの（examples/cesium と、`scripts/figures.mjs` の図が使う）も作り直し、`npm run verify` で全点の一致を確かめる（`npm run verify -- viewer/shizuoka-08ND8704.srp`。ファイルの指定が要る）。図の数字が変わったら、`node scripts/figures.mjs` で数字のJSONを書き、`node scripts/py.mjs scripts/figures.py` で描き直す
+5. 作り直したデータを置く：
+   - Releasesに新しいタグで、比較デモの5ファイルと `shizuoka-08ND8704.srp` の6つを上げる（前のタグは消さない。上げるのは本人の承認のあと）。説明には、作ったcommit、命令、各ファイルのバイト数とB/ptを書く。前のタグのデータは、後のコードで作り直しても合わないことがある（#65）
+   - `scripts/demo-data.sha256`（5ファイルと `shizuoka-center.srp`）、`.github/workflows/pages.yml` の `DATA_TAG`、`.claude/CLAUDE.md`・`README.md`・`viewer/README.md`・`examples/README.md` のタグ名と大きさ、`viewer/tiles-*.json` をコミットする
+   - ページの読む範囲の図の数字を `node scripts/py.mjs research/v0.7/ranges.py --write` で測り直す（`.venv` の Python を使う）
+6. 基準の値を書き換える：`docs/metrics.md`（判定に使う）、`docs/benchmarks.md`、`README.md`、`viewer/webgl.html` の `self.REFERENCE`、`output.md` の「残っている制限」。全部そろえ、値には表を貼ったPRの番号を添える。PCの構成（CPU、GPU、OS、Node、Rust）をPRに書く
+
 ## 置き場所
 
 ```
