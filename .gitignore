@@ -19,4 +19,5 @@ bench/.local/
 
 # taste-skill の作業用（下書き、画面の確認の結果）
 .taste-skill/
-viewer/cesium/vendor.tmp/
+viewer/cesium/vendor.tmp*/
+viewer/cesium/vendor.old-*/
