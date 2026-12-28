@@ -34,11 +34,19 @@
         "repo": "DietrichGebert/ponytail",
         "ref": "c01848810e995f356b91dfcf5d1d24fa8c5dda67"
       }
+    },
+    "yomiyasu": {
+      "source": {
+        "source": "github",
+        "repo": "nanaism/yomiyasu",
+        "ref": "c39bffbcac7461f8d93c4f7c0c379d691ad947bc"
+      }
     }
   },
   "enabledPlugins": {
     "taste-skill@taste-skill": true,
     "caveman@caveman": true,
-    "ponytail@ponytail": true
+    "ponytail@ponytail": true,
+    "yomiyasu@yomiyasu": true
   }
 }

@@ -47,6 +47,6 @@ if (base !== null) {
 if (body !== null) {
   const r = check(body);
   if (!r.ok) {
-    console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `PRを出す前にレビューする（REVIEW.md）。/code-review xhigh を通し、PR本文に「## レビュー」を書く：${r.errors.join('／')}` } }));
+    console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `PRを出す前にレビューする（REVIEW.md）。/code-review を手順1の表の強さで通し、PR本文に「## レビュー」を書く：${r.errors.join('／')}` } }));
   }
 }
