@@ -1,0 +1,76 @@
+"""The measurement in CesiumJS (#102): each format alone in viewer/index.html?measure=<format>. Prints one JSON line per run.
+Not yet used by npm run metrics: for now it is compared with bench/viewer.py.
+
+The site is served over HTTP/2 (bench/h2.mjs), as by a real host: many requests share one connection, and bytes arrive as they come. The line is
+Chrome's emulation (a delay per request, one shared rate). The page is loaded once without it, so CesiumJS and the page come from the cache;
+the point cloud files are sent with no-store and go over the line every time.
+
+usage: python bench/cesium.py [--net 5,100 100,20] [--runs 1] [--out file.jsonl]
+"""
+import argparse, asyncio, json, os, re, subprocess, sys, time
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'test'))
+from playwright.async_api import async_playwright
+from browser import WINDOWS_CHROME, PUBLIC
+
+KEYS = ['srp', 'tiles', 'copc']
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+async def one(p, url, spki, key, mbps, rtt, limit=600):
+    path = os.environ.get('CHROME') or next((c for c in WINDOWS_CHROME if os.path.isfile(c)), None)
+    browser = await p.chromium.launch(executable_path=path, args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', f'--ignore-certificate-errors-spki-list={spki}'])
+    try:
+        page = await browser.new_page(viewport={'width': 900, 'height': 700})
+        await page.goto(url, wait_until='load', timeout=120000)  # CesiumJS and the page into the cache
+        await page.wait_for_timeout(1500)
+        errors = []
+        page.on('pageerror', lambda e: errors.append(str(e)))
+        page.on('console', lambda m: errors.append(m.text[:200]) if m.type == 'error' else None)
+        cdp = await page.context.new_cdp_session(page)
+        await cdp.send('Network.enable')
+        other, sent = {}, [0]  # bytes over the line besides the point cloud: CesiumJS and the page should come from the cache
+        cdp.on('Network.responseReceived', lambda e: None if re.search(r'/(demo|tiles)-', e['response']['url']) else other.__setitem__(e['requestId'], 1))
+        cdp.on('Network.loadingFinished', lambda e: sent.__setitem__(0, sent[0] + e['encodedDataLength']) if e['requestId'] in other else None)
+        rate = mbps * 1e6 / 8
+        await cdp.send('Network.emulateNetworkConditions', {'offline': False, 'latency': rtt, 'downloadThroughput': rate, 'uploadThroughput': rate})
+        await page.goto(f'{url}?measure={key}', timeout=120000)
+        t = time.monotonic()
+        while not await page.evaluate('!!window.__result'):  # stop at the first error instead of waiting out the limit
+            if errors or time.monotonic() - t > limit:
+                return {'key': key, 'net': f'{mbps:g},{rtt:g}', 'error': errors[0] if errors else 'no result'}
+            await asyncio.sleep(1)
+        r = await page.evaluate('window.__result')
+        if r.get('failed'):  # a tile that failed counts as the limit: the line must not pass for a normal one
+            r['error'] = f"{r['failed']} tiles failed"
+        return {'key': key, 'net': f'{mbps:g},{rtt:g}', **r, 'other_mb': sent[0] / 1e6}
+    finally:
+        await browser.close()
+
+
+async def main(a):
+    if not os.path.isfile(os.path.join(PUBLIC, 'cesium', 'vendor', 'cesium', 'Cesium.js')):
+        sys.exit('viewer/cesium/vendor/ is missing: run npm run build:cesium first')
+    server = subprocess.Popen(['node', os.path.join(HERE, 'h2.mjs')], stdout=subprocess.PIPE, text=True)
+    try:
+        url = f'https://127.0.0.1:{server.stdout.readline().strip()}/index.html'
+        spki = server.stdout.readline().strip()
+        out = open(a.out, 'a', encoding='utf-8') if a.out else None
+        async with async_playwright() as p:
+            for net in a.net:
+                mbps, rtt = map(float, net.split(','))
+                for _ in range(a.runs):
+                    for key in a.keys:
+                        line = json.dumps(await one(p, url, spki, key, mbps, rtt), ensure_ascii=False)
+                        print(line, flush=True)
+                        if out:
+                            out.write(line + '\n')
+    finally:
+        server.terminate()
+
+
+q = argparse.ArgumentParser()
+q.add_argument('--net', nargs='+', default=['5,100'], help='Mbps,round trip ms')
+q.add_argument('--runs', type=int, default=1)
+q.add_argument('--keys', nargs='+', default=KEYS, choices=KEYS)
+q.add_argument('--out')
+asyncio.run(main(q.parse_args()))

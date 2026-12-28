@@ -9,7 +9,7 @@ export class TilesSource {
   // base: URL of the folder with tiles-<mode>.json. project, geoid: as for SrpSource
   static async open(base, { Cesium, project, geoid = 0, mode = 'meshopt' }) {
     const s = new TilesSource(), b = new URL(base, location.href); Object.assign(s, { Cesium, project, geoid: typeof geoid === 'function' ? geoid : () => geoid, io: { bytes: 0, reqs: 0 }, stop: new AbortController(), busy: 0, segs: new Map(), held: 0 });
-    s.map = await (await fetch(new URL(`tiles-${mode}.json`, b))).json(); s.files = s.map.files.map(f => new URL(f, b).href); s.where = new Map(s.map.keys.map((k, i) => [k, s.map.tiles[i]]));
+    s.map = JSON.parse(await s.text(new URL(`tiles-${mode}.json`, b).href)); s.files = s.map.files.map(f => new URL(f, b).href); s.where = new Map(s.map.keys.map((k, i) => [k, s.map.tiles[i]]));
     s.json = await s.text(new URL(`tiles-${mode}.tileset.json`, b).href); const T = JSON.parse(s.json), h = T.root.boundingVolume.box, o = s.map.origin, c = AX.map(a => o[a] + h[a]), C = Cesium;
     s.toWorld = C.Transforms.eastNorthUpToFixedFrame(s.place(...c)); s.toLocal = C.Matrix4.inverseTransformation(s.toWorld, new C.Matrix4());
     const P = AX.map(a => s.local(...c.map((v, k) => v + (a === k ? 1 : 0)))), M = AX.map(a => s.local(...c.map((v, k) => v - (a === k ? 1 : 0)))), J = AX.map(a => P[a].map((v, i) => (v - M[a][i]) / 2)), mid = s.local(...c);
