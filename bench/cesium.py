@@ -1,5 +1,5 @@
 """The measurement in CesiumJS (#102): each format alone in viewer/index.html?measure=<format>. Prints one JSON line per run.
-Not yet used by npm run metrics: for now it is compared with bench/viewer.py.
+npm run metrics (bench/run.mjs) measures the viewer with this since 2026-12-28; bench/viewer.py measured the WebGL viewer before.
 
 The site is served over HTTP/2 (bench/h2.mjs), as by a real host: many requests share one connection, and bytes arrive as they come. The line is
 Chrome's emulation (a delay per request, one shared rate). The page is loaded once without it, so CesiumJS and the page come from the cache;
@@ -26,6 +26,9 @@ async def one(p, url, spki, key, mbps, rtt, limit=600, gpu=False, query='', cpu=
         page = await browser.new_page(viewport={'width': 900, 'height': 700})
         await page.goto(url, wait_until='load', timeout=120000)  # CesiumJS and the page into the cache
         await page.wait_for_timeout(1500)
+        # a page from before #103 has no ?measure=: it would never give a result, and each format would wait out the limit
+        if not await page.evaluate("document.documentElement.innerHTML.includes('measure.mjs')"):
+            return {'key': key, 'net': f'{mbps:g},{rtt:g}', 'error': 'this index.html has no ?measure= (before #103): it cannot be measured in CesiumJS'}
         # what draws: asked for the GPU, Chrome may still fall back to SwiftShader (no GPU, a VM), and the times would then be those of the CPU
         renderer = await page.evaluate("(() => { const g = document.createElement('canvas').getContext('webgl2'), e = g && g.getExtension('WEBGL_debug_renderer_info'); return g ? String(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER)) : 'no WebGL2'; })()")
         if gpu and re.search(r'swiftshader|llvmpipe|software|no WebGL2', renderer, re.I):
