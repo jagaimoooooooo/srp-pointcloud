@@ -1,6 +1,6 @@
 """The file maps of the site ("近づくほど、後ろまで読む" and the hero): which bytes of viewer/demo-srp.bin the viewer reads for each view.
 Opens ?srp=demo-srp.bin (SRP alone) at 1440 x 900 with the cameras of research/v0.6/shots.py, waits until the view is complete, and
-collects the segments and exact low bits of the drawn nodes. With --write it puts the numbers into viewer/index.html (const F, S, R, edge),
+collects the segments and exact low bits of the drawn nodes. With --write it puts the numbers into viewer/webgl.html (const F, S, R, edge),
 with --shots it also takes the pictures again (viewer/img/hero.webp at 1440 x 900, d1 to d4 at 1152 x 720, encoded by the browser).
 usage: python research/v0.7/ranges.py [--write] [--shots]
 """
@@ -59,7 +59,7 @@ def main():
     R['click'] = J['click']
     print(json.dumps({'F': J['len'], 'S': S, 'edge': J['edge']}))
     if '--write' in sys.argv:
-        path = os.path.join(PUBLIC, 'index.html')
+        path = os.path.join(PUBLIC, 'webgl.html')
         s = open(path, encoding='utf8').read()
         s, n = re.subn(r"const F = \d+, S = .*?, R = \{.*?\}, \$ = i", lambda m: f"const F = {J['len']}, S = {js(S)}, R = {js(R)}, $ = i", s)
         assert n == 1

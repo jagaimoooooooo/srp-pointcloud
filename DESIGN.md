@@ -138,7 +138,7 @@ components:
 - **紙（paper、sheet）と墨（ink、mute、rule）:** 文章の地と文字。端末の設定に合わせて明暗を切り替える（`light-dark()`。`data-theme` で固定もできる）
 - **青灰（cool、cool-2）:** 比較相手（3D Tiles、COPC）の棒と帯。SRPより目立たせない
 
-点群の画面の地の色は、`deep` のほかに `viewer/index.html` の `data-ground`（描画の地）と `scripts/figures.py`（図の地）にも値があります。`deep` を変えるときは一緒に直します。
+点群の画面の地の色は、`deep` のほかに `viewer/webgl.html` の `data-ground`（描画の地）と `scripts/figures.py`（図の地）にも値があります。`deep` を変えるときは一緒に直します。
 
 CesiumJSのページの地球の色（`#2b3a47`）と分類色は、`viewer/cesium/index.html` の値を正とします。地図とデータの色なので、画面の色には使いません。
 

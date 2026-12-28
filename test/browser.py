@@ -34,7 +34,8 @@ def serve(directory=PUBLIC, ranged=True):
     kind = type('H', (Handler,), {'ranged': ranged})
     s = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(kind, directory=directory))
     threading.Thread(target=s.serve_forever, daemon=True).start()
-    return f'http://127.0.0.1:{s.server_address[1]}/index.html'
+    page = 'webgl.html' if os.path.isfile(os.path.join(directory, 'webgl.html')) else 'index.html'  # the WebGL page; index.html until #93 (older sites in bench/run.mjs)
+    return f'http://127.0.0.1:{s.server_address[1]}/{page}'
 
 
 async def open_demo(p, url, width, height, errors):
