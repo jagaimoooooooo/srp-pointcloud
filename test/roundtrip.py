@@ -305,6 +305,20 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         r = run('append', p('short.srp'), p('e5.las'))
         check(f'a part whose length leaves out {name} is refused', r.returncode != 0 and load(p('short.srp')) == b, r.stderr[-300:])
 
+    if WASM:  # the module writes the output directly, so it checks what is there first (#74)
+        os.mkdir(p('keepw'))
+        k = lambda name: p('keepw/' + name)
+        make(k('in.las'), 7, 0, 60, 3000)
+        las = load(k('in.las'))
+        for name, link in (('another input file', None), ('a hard link to the input', os.link), ('a symbolic link to the input', os.symlink)):
+            try:
+                link(k('in.las'), k('out.las')) if link else pathlib.Path(k('out.las')).write_bytes(las)
+            except OSError:  # Windows lets only some users make symbolic links
+                continue
+            r = run('convert', k('in.las'), k('out.las'))
+            check(f'convert onto {name} is refused', r.returncode != 0 and 'error: ' in r.stderr and load(k('in.las')) == las == load(k('out.las')) and sorted(os.listdir(p('keepw'))) == ['in.las', 'out.las'], r.stderr[-300:])
+            os.remove(k('out.las'))
+
     if not WASM:  # what is there already is not lost by a wrong name or a failure (#74, #83)
         os.mkdir(p('keep'))
         k = lambda name: p('keep/' + name)
