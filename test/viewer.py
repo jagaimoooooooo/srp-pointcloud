@@ -116,8 +116,10 @@ async def main():
             r = await entry(p, errors)
             print('entry (CesiumJS)', r, sep='\n  ')
             bad += ['entry ' + k for k, v in r.items() if not (v['points'] > 0 and v['loaded'])]
-        else:
+        else:  # in CI (test.yml builds it) a missing CesiumJS is a failure, not a skip
             print('entry (CesiumJS): skipped, viewer/cesium/vendor/ is missing (npm run build:cesium)')
+            if os.environ.get('CI'):
+                bad.append('entry: no CesiumJS')
     print('errors:', errors or 'none', '| not complete:', bad or 'none')
     return 1 if errors or bad else 0
 
