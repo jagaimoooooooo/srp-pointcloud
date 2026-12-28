@@ -10,7 +10,8 @@ const tidy = url => { try { fs.rmSync(url, { recursive: true, force: true, maxRe
 const left = (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter(name => /^vendor\.(tmp|old)(-[\w-]+)?$/.test(name)).map(name => { const t = +(/-(\d{13})-/.exec(name)?.[1] ?? NaN); try { return { url: new URL(`${name}/`, dir), old: name.startsWith('vendor.old-'), t: t || fs.statSync(new URL(name, dir)).mtimeMs }; } catch { return null; } }).filter(f => f && Date.now() - f.t > 3600000);
 const back = left.filter(f => f.old).sort((a, b) => b.t - a.t)[0];
 if (back && !fs.existsSync(out)) try { fs.renameSync(back.url, out); console.warn(`止まった回の ${back.url.pathname} を viewer/cesium/vendor/ に戻した`); } catch (error) { console.error(`viewer/cesium/vendor/ が無い。前のものは ${back.url.pathname} にある: ${error.code ?? error}`); }
-for (const f of left) if (fs.existsSync(f.url)) tidy(f.url);
+// while vendor/ is missing, the copy that could not go back stays for the next run
+for (const f of left) if (fs.existsSync(f.url) && !(f === back && !fs.existsSync(out))) tidy(f.url);
 if (!fs.existsSync(from)) stop('node_modules/cesium がない（npm ci で入る）。viewer/cesium/vendor/ は作り直さない');
 let moved = false;
 try {
