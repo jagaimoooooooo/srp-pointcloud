@@ -2,7 +2,7 @@
 and a file whose index is split into pages shows as many points as the same file in one page. usage: python3 test/viewer.py"""
 import asyncio, os, shutil, subprocess, sys, tempfile
 from playwright.async_api import async_playwright
-from browser import PUBLIC, open_demo, serve
+from browser import PUBLIC, WINDOWS_CHROME, open_demo, serve
 from las import NATIVE as PROG
 
 HOME = 'shizuoka-center.srp'
@@ -42,6 +42,22 @@ async def exact(p, errors):
         except Exception:
             pass
         r.append(await page.evaluate("({need:eng.srp.exNeed,have:eng.srp.exHave,complete:eng.srp.shown>=eng.srp.want})"))
+    await browser.close()
+    return r
+
+
+async def entry(p, errors):
+    """the entry (viewer/index.html, CesiumJS since #93): all three formats open and draw points at the start of the route"""
+    path = os.environ.get('CHROME') or shutil.which('google-chrome') or shutil.which('chromium') or next((c for c in WINDOWS_CHROME if os.path.isfile(c)), None)
+    browser = await p.chromium.launch(executable_path=path, args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
+    page = await browser.new_page(viewport={'width': 1280, 'height': 800})
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    await page.goto(serve().rsplit('/', 1)[0] + '/index.html')
+    try:
+        await page.wait_for_function("window.__cmp&&['copc','tiles','srp'].every(k=>{const t=__cmp.sets[k];return t&&t.tilesLoaded&&t.statistics.numberOfPointsSelected>0})", timeout=120000, polling=500)
+    except Exception:
+        pass
+    r = await page.evaluate("Object.fromEntries(['copc','tiles','srp'].map(k=>{const t=window.__cmp?.sets[k];return[k,{points:t?.statistics.numberOfPointsSelected??0,loaded:!!t?.tilesLoaded,note:document.getElementById('c-'+k).textContent}]}))")
     await browser.close()
     return r
 
@@ -96,6 +112,12 @@ async def main():
         print('index in one page', one, 'in many', many, sep='\n  ')
         if not (one['pages'] == 0 < many['pages'] and one['shown'] == one['want'] == many['shown'] == many['want'] > 0):
             bad.append('split index')
+        if os.path.isfile(os.path.join(PUBLIC, 'cesium', 'vendor', 'cesium', 'Cesium.js')):
+            r = await entry(p, errors)
+            print('entry (CesiumJS)', r, sep='\n  ')
+            bad += ['entry ' + k for k, v in r.items() if not (v['points'] > 0 and v['loaded'])]
+        else:
+            print('entry (CesiumJS): skipped, viewer/cesium/vendor/ is missing (npm run build:cesium)')
     print('errors:', errors or 'none', '| not complete:', bad or 'none')
     return 1 if errors or bad else 0
 
