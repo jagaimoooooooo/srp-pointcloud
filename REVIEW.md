@@ -9,8 +9,7 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 | 強さ | 変えた場所 |
 | --- | --- |
 | `high` | 形式（`format/`、`lib/core/`）、変換ツール（`lib/rust/`）、検査と復元（`lib/node/`）、版上げ、決まりの文書（`CONTRIBUTING.md`、`REVIEW.md`、`.claude/CLAUDE.md`、`.claude/routines/`。この表も含む）、ほかのファイルでも、マージ・push・承認・レビューの決まりに触れるもの（`.github/CODEOWNERS`、`.github/pull_request_template.md`、`.claude/settings.json`、`docs/dev-process.md` など） |
-| `medium` | 上に入らないコード（`lib/`、`viewer/`、`bench/`、`scripts/`、`test/`、`examples/`）、自動化（`.github/`、`.claude/` の `hooks/` と `settings.json`、`package.json`）、リポジトリ直下の設定（`package-lock.json`、`requirements-dev.txt`、`.gitignore`、`.gitattributes` など）、`docs/metrics.md` |
-| `medium` | 上に入らない文書だけ |
+| `medium` | 上に入らないコード（`lib/`、`viewer/`、`bench/`、`scripts/`、`test/`、`examples/`）、自動化（`.github/`、`.claude/` の `hooks/` と `settings.json`、`package.json`）、リポジトリ直下の設定（`package-lock.json`、`requirements-dev.txt`、`.gitignore`、`.gitattributes` など）、`docs/metrics.md`、上に入らない文書 |
 
 2. 下の観点を、変えた場所に関係するものだけ見る。見た観点の番号をPR本文に書く
 3. 指摘を「重要」「既存」「小さい」に分ける（下の定義）。**重要が残っていたら出さない。** 直したら試験で確かめる。「承認が要る」PRなら、そのまま出して、直した分の見直しは相手に任せる。「すぐマージしてよい」PRは相手がいないので、直した分だけもう一度レビューする
