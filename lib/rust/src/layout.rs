@@ -182,16 +182,27 @@ impl Survey<'_> {
                 }
             }
         }
+        let selected = |p: usize, k: usize, phase: usize| match phase {
+            0 => p < self.trees.len() && !self.trees[p].overlap && k < PER,
+            1 => p < self.trees.len() && self.trees[p].overlap && k < PER,
+            _ => p >= self.trees.len() || k >= PER,
+        };
         let mut first = 0;
-        for (k, r) in runs.iter().enumerate() {
-            for &(p, g) in r {
-                let list = &mut pages[p].runs;
-                if list.last().map_or(true, |l| l.0 != k) {
-                    list.push((k, size[0]));
+        for phase in 0..3 {
+            let end = if phase < 2 { PER } else { runs.len() };
+            for (k, r) in runs.iter().take(end).enumerate() {
+                for &(p, g) in r {
+                    if !selected(p, k, phase) {
+                        continue;
+                    }
+                    let list = &mut pages[p].runs;
+                    if list.last().map_or(true, |l| l.0 != k) {
+                        list.push((k, size[0]));
+                    }
+                    size[0] += g.len as u64;
                 }
-                size[0] += g.len as u64;
             }
-            if k == PER - 1 {
+            if phase == 0 {
                 first = size[0];
             }
         }
@@ -280,8 +291,15 @@ impl Survey<'_> {
             let copy = |out: &mut dyn Write, (at, len): (u64, usize)| -> Res<()> { Ok(out.write_all(&codes.read(at, len)?)?) };
             out.write_all(&h)?;
             out.write_all(&directory)?;
-            for (_, g) in runs.iter().flatten() {
-                copy(out, (g.at, g.len))?;
+            for phase in 0..3 {
+                let end = if phase < 2 { PER } else { runs.len() };
+                for (k, r) in runs.iter().take(end).enumerate() {
+                    for &(p, g) in r {
+                        if selected(p, k, phase) {
+                            copy(out, (g.at, g.len))?;
+                        }
+                    }
+                }
             }
             for &q in &order {
                 copy(out, self.coded[q].fine)?;

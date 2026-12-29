@@ -3,7 +3,7 @@
 Covers extra bytes, waveform packets, exact duplicates, dense spots, tiny files, layers, split index pages,
 appended surveys, a flipped byte and a file that is cut off. usage: python3 test/roundtrip.py
 """
-import json, os, pathlib, struct, subprocess, sys, tempfile
+import json, os, pathlib, struct, subprocess, sys, tempfile, zlib
 import lazrs
 import numpy as np
 from las import LEN, NATIVE, PROG, body, load, make, pack
@@ -47,6 +47,43 @@ def run(tool, *args):
 def intact(path):
     r = run('verify', path)
     return r.returncode == 0 and 'all records identical' in r.stdout, (r.stdout + r.stderr[-300:]).strip()
+
+
+def primary_first_read(path):
+    with open(path, 'rb') as f:
+        header = f.read(256)
+        directory_at, directory_len = struct.unpack_from('<QI', header, 88)
+        core_at, = struct.unpack_from('<Q', header, 112)
+        first_read, = struct.unpack_from('<Q', header, 104)
+        f.seek(directory_at)
+        directory = zlib.decompress(f.read(directory_len), -15)
+    json_len, = struct.unpack_from('<I', directory)
+    info = json.loads(directory[4:4 + json_len])
+    at = 4 + json_len + 426 * 64 * 2
+    per = header[6]
+    roots = []
+    for tree in info['trees']:
+        length, = struct.unpack_from('<I', directory, at)
+        page = directory[at + 4:at + 4 + length]
+        at += 4 + length
+        count, = struct.unpack_from('<I', page, 12)
+        runs = {struct.unpack_from('<I', page, 40 + 12 * i)[0]: struct.unpack_from('<Q', page, 44 + 12 * i)[0] for i in range(count)}
+        segments, node = [], 40 + 12 * count
+        for _ in range(struct.unpack_from('<I', page, 4)[0]):
+            for i in range(page[node + 1]):
+                segment = node + 16 + 8 * i
+                step, = struct.unpack_from('<I', page, segment)
+                step &= 255
+                length, = struct.unpack_from('<I', page, segment + 4)
+                segments.append((step, length))
+            node += 16 + 8 * page[node + 1]
+        roots.append((tree['kind'], runs, segments))
+    primary = [root for root in roots if root[0] == 'primary']
+    overlap = [root for root in roots if root[0] == 'overlap']
+    expected = core_at + sum(length for _, _, segments in primary for step, length in segments if step < per)
+    overlap_starts = [runs[step] for _, runs, segments in overlap for step, _ in segments if step < per]
+    ok = bool(primary and overlap_starts) and first_read == expected and min(overlap_starts) == first_read
+    return ok, f'firstRead={first_read}, expected={expected}, overlap starts={overlap_starts}'
 
 
 with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
@@ -226,6 +263,9 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     check('half a LAZ file is refused', c.returncode != 0 and not os.path.exists(p('half.srp')), c.stderr[-300:])
 
     A, B, C = make(p('e1.las'), 7, 0, 1), make(p('e2.las'), 7, 0, 2, 50000, 3000), make(p('e3.las'), 7, 0, 3, 900, 9000)
+    run('convert', p('e1.las'), p('overlap.srp'), '--page=1')
+    check('first read ends after primary root steps, overlap root starts next', *primary_first_read(p('overlap.srp')))
+    check('overlap root reordering remains lossless', *intact(p('overlap.srp')))
     run('convert', '2019=' + p('e1.las'), '2024=' + p('e2.las') + ',' + p('e3.las'), p('l.srp'), '--page=1')
     check('layers verify', *intact(p('l.srp')))
     for i, R in enumerate((A, B, C)):

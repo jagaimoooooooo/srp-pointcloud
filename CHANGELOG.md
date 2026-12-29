@@ -4,6 +4,7 @@
 
 ## 版0.8の草案（2026年12月25日）
 
+- 最初に読む範囲を短くした。core は主レイヤーすべての根の段0・1、重なり分すべての根の段0・1、残りの順に置く。ヘッダーの `firstRead` は主レイヤーの根までにする。索引ページは段ごとの位置を持つため、形式の版は変わらない。重なり分も表示する CesiumJS は、後から重なり分の根を読む
 - WebAssembly 版の変換（`lib/rust/wasm/convert-node.mjs`）は、出力が入力のハードリンクのときと、出力の名前に LAS や LAZ のファイルがあるときに止める。WebAssembly 版は出力を直接書くので、入力を上書きしていた。`srp-convert` は前から止めている（#74）
 - サイトの入口（`viewer/index.html`）を、CesiumJSで3形式を並べる比較にした（#93）。前の入口（説明、図、計測結果、`?compare`）は `viewer/webgl.html` に移した。入口と重なるので、`webgl.html` のデモは `?compare` と `?srp=` のときだけ出す（中心部は `?srp=shizuoka-center.srp` か `cesium/`）。`npm run test:viewer` と `npm run bench` は `webgl.html` を開く（前の版のサイトでは `index.html`）
 - CesiumJSで3形式を並べる比較ページ `viewer/cesium/compare.html` を足した（#93）。COPC用の部品 `lib/cesium/copc-cesium.mjs`（階層を tileset にし、LAZ の塊を laz-perf で点の glb にする）と、比較デモの3D Tilesを読む `viewer/cesium/demo-tiles.mjs` も。比較デモの作り方は、本物の tileset.json（`tiles-*.tileset.json`）と、glb の名前と原点も出す。`.bin` は前と同じ。08ND8704で、同じ道のりを飛んだ後の通信量は、幅1280でCOPC 6.2 MB、3D Tiles 2.5 MB、SRP 1.5 MB（ヘッドレスのChrome、SwiftShader、Pagesと同じくJSONをgzipで送るサーバー、3回の中央値。通信量は転送した大きさ）。比較デモの3D Tilesの外接箱は、八分木の立方体をやめ、タイルとその子の点の範囲にした（Cesium が見えるタイルをきつく選べる。tileset.json は 157,663 から 167,573 バイトに少し増えた。.bin は同じ）
