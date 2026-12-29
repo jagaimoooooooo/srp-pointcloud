@@ -15,7 +15,7 @@ const USAGE: &str = "usage: srp-convert a.laz[,b.laz] [name=c.laz ...] out.srp
        srp-convert append city.srp survey.laz [more] [options]    adds a later survey; what is in the file stays as it is
        srp-convert verify city.srp    srp-convert restore city.srp out.las [source number]
   files joined by \",\" form one survey; every further argument is a separate layer, e.g. 2019=old.laz 2024=new.laz
-  --page=N  nodes per index page (default 4096)
+  --page=N  nodes per index page (default: 256 in a file of more than 4096 nodes, else 4096)
   --no-overlap    keep overlapping strips in one tree    --box=minx,miny,maxx,maxy
   --dump=dir  also write the records node by node: rec.bin and nodes.json
   --threads=N  CPU cores to use (default: all, at most 8). Fewer cores also need less memory";
@@ -25,7 +25,7 @@ const TILE: f64 = 60000.0;
 struct Options {
     surveys: Vec<(String, Vec<String>)>,
     out: PathBuf,
-    page: usize,
+    page: Option<usize>,
     overlap: bool,
     clip: Option<[f64; 4]>,
     cores: usize,
@@ -38,7 +38,7 @@ fn options(mut args: Vec<String>) -> Res<Option<Options>> {
         args.remove(0);
     }
     let mut dump = None;
-    let (mut list, mut page, mut overlap, mut clip) = (vec![], 4096, true, None);
+    let (mut list, mut page, mut overlap, mut clip) = (vec![], None, true, None);
     let mut cores = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
     for a in args {
         let Some(o) = a.strip_prefix("--") else {
@@ -48,7 +48,7 @@ fn options(mut args: Vec<String>) -> Res<Option<Options>> {
         let (k, v) = o.split_once('=').unwrap_or((o, ""));
         let bad = || format!("--{k}: \"{v}\" is not a usable value");
         match k {
-            "page" => page = v.parse().ok().filter(|&v| v > 0).ok_or_else(bad)?,
+            "page" => page = Some(v.parse().ok().filter(|&v| v > 0).ok_or_else(bad)?),
             "threads" => cores = v.parse().ok().filter(|&v| v > 0).ok_or_else(bad)?,
             "no-overlap" => overlap = false,
             "dump" if !v.is_empty() => dump = Some(PathBuf::from(v)),
