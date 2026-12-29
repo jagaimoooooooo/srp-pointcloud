@@ -220,7 +220,7 @@ async fn convert(o: Options) -> Res<()> {
     // what is in a record: XYZ and colour go to core, the rest becomes columns
     let mut fields = vec![];
     let mut add = |region, name: &str, offset, width| fields.push(Field { name: name.into(), offset, width, region });
-    use Region::{Cold, Style};
+    use Region::{Class, Cold, Style};
     add(Cold, "source", Some(if old { 18 } else { 20 }), 2);
     if inputs.len() > 1 {
         add(Cold, "file", None, 1);
@@ -239,7 +239,7 @@ async fn convert(o: Options) -> Res<()> {
         }
         Color::Intensity { shift, exact }
     };
-    add(Style, "class", Some(if old { 15 } else { 16 }), 1);
+    add(Class, "class", Some(if old { 15 } else { 16 }), 1);
     add(Cold, "returns", Some(14), 1);
     if old {
         add(Cold, "angle", Some(16), 1);

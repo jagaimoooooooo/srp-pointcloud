@@ -32,7 +32,7 @@ figure{margin:0}.shot{background:var(--deep);border-radius:4px;overflow:clip}.sh
 .map{position:relative;height:26px;background:var(--deep-2);display:block}.map i{position:absolute;inset-block:0;background:var(--mark)}.map u{position:absolute;inset-block:0;width:2px;background:var(--deep)}
 @media(max-width:820px){.hero{grid-template-columns:minmax(0,1fr);padding-block:var(--s4) var(--s7)}.nav span{display:none}.nav strong{margin-right:auto}.nav a:nth-of-type(n+4){display:none}}
 </style>
-<header class="w nav"><strong>SRP</strong><span>点群形式、版0.9の草案</span><a href="./">3形式を比べる</a><a href="#how">仕組み</a><a href="#results">計測</a><a href="#spec">仕様</a><a href="#use">使い方</a></header>
+<header class="w nav"><strong>SRP</strong><span>点群形式、版0.10の草案</span><a href="./">3形式を比べる</a><a href="#how">仕組み</a><a href="#results">計測</a><a href="#spec">仕様</a><a href="#use">使い方</a></header>
 <main>
 <section class="w hero"><div><h1><span>点群を、</span><span>必要な分</span><span>だけ読む</span></h1><p>SRPは、1つのファイルを段階的に読める可逆の点群形式です。</p><div class="acts"><a class="btn go" href="./">3形式を比べる</a><a class="btn" href="#spec">仕様を読む</a></div></div>
 <figure><div class="shot"><img src="img/hero.webp" alt="航空レーザー点群で描いた静岡駅と周辺のビル" width="1440" height="900" fetchpriority="high"><span class="map" id="hero-map" role="img" aria-label="この画像のために読んだ、ファイル内の位置"></span></div><figcaption>静岡駅周辺の349万点。下の帯は、この1枚のためにファイルのどこを読んだかを表します。</figcaption></figure></section>
@@ -103,7 +103,8 @@ figure{margin:0}.shot{background:var(--deep);border-radius:4px;overflow:clip}.sh
 <tr><td>ヘッダーと索引</td><td>座標の刻み、塊と段の一覧、高さの範囲、点の間隔、圧縮の確率表</td><td>最初に1回</td></tr>
 <tr><td>表示用の点</td><td>位置の上位10ビットと色。粗い段から順に並び、段の中では近い場所が続く</td><td>距離に応じて</td></tr>
 <tr><td>精密座標</td><td>位置の残りのビット</td><td>至近、測定</td></tr>
-<tr><td>強度と分類</td><td>点ごとの反射の強さと分類番号</td><td>色分け、選択</td></tr>
+<tr><td>分類</td><td>点ごとの分類番号</td><td>分類での色分け、選択</td></tr>
+<tr><td>強度</td><td>点ごとの反射の強さ</td><td>強度での色分け、選択</td></tr>
 <tr><td>GPS時刻など</td><td>コース番号や拡張属性など、残りすべて。取得した順に並ぶ</td><td>選択した塊だけ</td></tr>
 <tr><td>索引の続き</td><td>大きなデータの深い階層。部分木ごとに分割</td><td>近づいたとき</td></tr>
 <tr><td>検査と復元</td><td>塊ごとのCRC32、元のヘッダーとVLR</td><td>検査、LASへの復元</td></tr>

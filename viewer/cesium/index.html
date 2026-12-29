@@ -34,7 +34,7 @@ const PAINT = { varyings: { v_class: Cesium.VaryingType.FLOAT }, vertexShaderTex
 let srp = null, tileset = null, turn = 0; $('sse').value = phone ? '4' : '2.5';
 async function show(first) { // 分類は別のタイルになるので、色を変えたら開き直す
   const mine = ++turn, byClass = $('color').value === 'class'; $('color').disabled = $('sse').disabled = true; let next;
-  try { next = await SrpSource.open(DATA, { Cesium, project: japanPlane(8), geoid: -GROUND, attributes: byClass }); const t = await next.tileset({ maximumScreenSpaceError: +$('sse').value, cacheBytes: phone ? 128e6 : 512e6, maximumCacheOverflowBytes: phone ? 64e6 : 256e6 }); if (mine !== turn) { t.destroy(); return next.destroy(); }
+  try { next = await SrpSource.open(DATA, { Cesium, project: japanPlane(8), geoid: -GROUND, attributes: byClass && 'class' }); const t = await next.tileset({ maximumScreenSpaceError: +$('sse').value, cacheBytes: phone ? 128e6 : 512e6, maximumCacheOverflowBytes: phone ? 64e6 : 256e6 }); if (mine !== turn) { t.destroy(); return next.destroy(); }
     if (byClass) t.customShader = new Cesium.CustomShader(PAINT); t.tileFailed.addEventListener(e => { $('info').textContent = `読み込めない部分がありました（${e.message}）`; }); if (tileset) { scene.primitives.remove(tileset); srp.destroy(); } srp = next; tileset = t; scene.primitives.add(t); Object.assign(window, { viewer, srp, tileset }); // 開発者ツールで試すため
     if (first) viewer.camera.flyToBoundingSphere(t.boundingSphere, { duration: 0, offset: new Cesium.HeadingPitchRange(.35, -.6, phone ? 1900 : 1000) });
   } catch (x) { next?.destroy(); $('net').textContent = `点群を開けませんでした（${x.message}）`; } finally { $('color').disabled = $('sse').disabled = false; } }

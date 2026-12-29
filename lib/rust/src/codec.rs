@@ -129,15 +129,15 @@ impl Codec {
         room(&mut self.tok, 8 * n + 64);
         room(&mut self.raw, 40 * n + 64);
     }
-    /// Intensity and class, from the same neighbours as the colours
-    pub fn style(&mut self, cubic: bool, counts: &[u32], pt: &[Pt], intensity: Option<&[u16]>, class: &[u8]) -> Tokens<'_> {
-        let n = class.len();
-        assert!(pt.len() >= n + PAD && intensity.map_or(true, |i| i.len() == n));
+    /// Intensity or class, from the same neighbours as the colours
+    pub fn style(&mut self, cubic: bool, counts: &[u32], pt: &[Pt], intensity: Option<&[u16]>, class: Option<&[u8]>) -> Tokens<'_> {
+        let n = counts.iter().sum::<u32>() as usize;
+        assert!(pt.len() >= n + PAD && intensity.map_or(true, |i| i.len() == n) && class.map_or(true, |c| c.len() == n));
         self.scratch(n);
         let cnt: Vec<c_int> = counts.iter().map(|&m| m as c_int).collect();
         assert_eq!(cnt.iter().sum::<c_int>() as usize, n);
         let mut count: c_int = 0;
-        let r = unsafe { srp_tokStyle(cubic as c_int, cnt.len() as c_int, cnt.as_ptr(), pt.as_ptr(), intensity.map_or(std::ptr::null(), |i| i.as_ptr()), class.as_ptr(), self.cells.as_mut_ptr(), self.near.as_mut_ptr(), self.index.as_mut_ptr(), self.tok.as_mut_ptr(), self.raw.as_mut_ptr(), &mut count) };
+        let r = unsafe { srp_tokStyle(cubic as c_int, cnt.len() as c_int, cnt.as_ptr(), pt.as_ptr(), intensity.map_or(std::ptr::null(), |i| i.as_ptr()), class.map_or(std::ptr::null(), |c| c.as_ptr()), self.cells.as_mut_ptr(), self.near.as_mut_ptr(), self.index.as_mut_ptr(), self.tok.as_mut_ptr(), self.raw.as_mut_ptr(), &mut count) };
         (&self.tok[..count as usize], &self.raw[..r as usize])
     }
     /// The points in time order, and their times. known: only `line` differs from the call before, so the ranks of the points are still there

@@ -243,12 +243,12 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     check('a node with keys outside of it is stopped, the others still decode', r.returncode == 0, (r.stdout + r.stderr[-300:]).strip())
 
     # files with steps of 1 mm, 1 cm and 2.5 cm in one: the low bits that the coarser ones leave out are not written (#70)
-    fine = lambda b: struct.unpack_from('<Q', b, 128)[0] - struct.unpack_from('<Q', b, 120)[0]
+    fine = lambda b: struct.unpack_from('<Q', b, 224)[0] - struct.unpack_from('<Q', b, 120)[0]
     R = [make(p('g0.las'), 7, 0, 41, 30000), make(p('g1.las'), 7, 0, 42, 60000, 1000000, step=10, offset=-.003), make(p('g2.las'), 7, 0, 43, 40000, -3000000, step=25, offset=.007)]
     run('convert', ','.join(p(f'g{i}.las') for i in range(3)), p('g.srp'), '--page=1')
     check('coarse steps verify', *intact(p('g.srp')))
     b = load(p('g.srp'))
-    check('coarse steps make a file of version 0.9', b[4:6] == b'\0\x09')
+    check('the file is of version 0.10', b[4:6] == b'\0\x0a')
     for i, rec in enumerate(R):
         run('restore', p('g.srp'), p('b.las'), str(i))
         check(f'coarse steps restore source {i}', same(rec, body(load(p('b.las')))))
@@ -256,12 +256,12 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     run('convert', p('g0.las') + ',' + p('g3.las'), p('h.srp'))
     run('convert', p('g0.las') + ',' + p('g1.las'), p('g.srp'))
     b, c = load(p('g.srp')), load(p('h.srp'))
-    check('coarse steps make the exact low bits smaller, one step keeps version 0.8', fine(b) < .8 * fine(c) and c[4:6] == b'\0\x08', f'{fine(b)} {fine(c)}')
+    check('coarse steps make the exact low bits smaller, one step does not', fine(b) < .8 * fine(c), f'{fine(b)} {fine(c)}')
     r = subprocess.run(['node', os.path.join(os.path.dirname(SRC), '..', 'test', 'point.mjs'), p('g.srp')], capture_output=True, text=True)
     check('coarse steps single points', r.returncode == 0, (r.stdout + r.stderr[-300:]).strip())
     r = run('append', p('h.srp'), p('g0.las') + ',' + p('g1.las'))
     ok, note = intact(p('h.srp'))
-    check('a part of version 0.9 behind one of version 0.8', r.returncode == 0 and ok and ' 2 parts' in note, r.stderr[-300:] + note)
+    check('a part with coarse steps behind one without', r.returncode == 0 and ok and ' 2 parts' in note, r.stderr[-300:] + note)
 
     make(p('s.las'), 3, 0, 9, 3)
     run('convert', p('s.las'), p('s.srp'))

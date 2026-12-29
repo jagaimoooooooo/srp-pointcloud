@@ -25,7 +25,7 @@ try {
     Cesium,
     project: japanPlane(+(query.get('zone') || 8)),
     geoid: +(query.get('geoid') || 42), // 静岡駅付近のおよその値
-    attributes: byClass,
+    attributes: byClass && 'class',
   });
   const tileset = await srp.tileset();
   if (byClass) tileset.customShader = new Cesium.CustomShader({

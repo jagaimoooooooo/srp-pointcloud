@@ -12,6 +12,7 @@ const MINSEG: u32 = 1000;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Region {
+    Class,
     Style,
     Cold,
 }
@@ -81,6 +82,7 @@ pub struct Coded {
     pub grid: u16,
     pub crc: u32,
     pub fine: (u64, usize),
+    pub class: (u64, usize),
     pub style: (u64, usize),
     pub cold: (u64, usize),
     head: Head,
@@ -94,7 +96,7 @@ struct Head {
     timed: bool,
     period: u8,
     line: f64,
-    flag: u8,
+    intensity: bool,
     factor: u16,
 }
 
@@ -319,7 +321,7 @@ impl Coder {
         }
         let side = (1u64 << s) as f64;
         let area = cells as f64 * 4f64.powi(s.saturating_sub(6) as i32) / n as f64;
-        // style: intensity, divided by what all values share, and class
+        // style: intensity, divided by what all values share. The class has a region of its own, so that it can be read alone (#4)
         let class_at = c.fields.iter().find(|f| f.name == "class").and_then(|f| f.offset).unwrap();
         let mut int: Vec<u16> = seq.iter().map(|&i| u16_at(row(i as usize), 12)).collect();
         let class: Vec<u8> = seq.iter().map(|&i| row(i as usize)[class_at]).collect();
@@ -334,10 +336,17 @@ impl Coder {
             int.iter_mut().for_each(|v| *v /= factor);
         }
         let has = c.fields.iter().any(|f| f.name == "intensity");
-        let (t, r) = self.codec.style(cubic, &counts, &pt, has.then_some(&int[..]), &class);
-        t.iter().for_each(|&t| self.hist_a[t as usize] += 1);
-        let mut parts = vec![fine, vec![], token_bytes(t), r.to_vec()];
-        let mut head = Head { flag: has as u8 | 2, factor: factor.max(1), ..Head::default() };
+        let mut parts = vec![fine, vec![]];
+        for (i, k) in [(None, Some(&class[..])), (has.then_some(&int[..]), None)] {
+            if i.is_none() && k.is_none() {
+                parts.extend([vec![], vec![]]);
+                continue;
+            }
+            let (t, r) = self.codec.style(cubic, &counts, &pt, i, k);
+            t.iter().for_each(|&t| self.hist_a[t as usize] += 1);
+            parts.extend([token_bytes(t), r.to_vec()]);
+        }
+        let mut head = Head { intensity: has, factor: factor.max(1), ..Head::default() };
         let order = self.time(c, &row, &seq, &pt, &mut head, &mut parts);
         parts[1] = self.columns(c, &row, &seq, order.as_deref());
         parts.append(&mut shown);
@@ -355,6 +364,7 @@ impl Coder {
             grid: (0..3).map(|a| step[a].map_or(0, |i| i as u16 + 1) << (5 * a)).sum(),
             crc: crc.finalize(),
             fine: (0, 0),
+            class: (0, 0),
             style: (0, 0),
             cold: (0, 0),
             head,
@@ -460,14 +470,19 @@ impl Coder {
 
     /// Entropy coding with the model of the whole file
     pub fn code(&mut self, q: &mut Coded, model: &Model, attrs: &Model, spill: &Store, to: &Store) -> Res<()> {
-        let Head { at, sizes, path, timed, period, line, flag, factor } = std::mem::take(&mut q.head);
+        let Head { at, sizes, path, timed, period, line, intensity, factor } = std::mem::take(&mut q.head);
         let b = spill.read(at, sizes.iter().sum())?;
         let mut o = 0;
         let p: Vec<&[u8]> = sizes.iter().map(|z| { o += z; &b[o - z..o] }).collect();
-        let mut style = vec![flag, 0];
-        style.extend_from_slice(&factor.to_le_bytes());
-        style.append(&mut self.codec.block((&tokens(p[2]), p[3]), attrs)?);
-        let way = if path { self.codec.block((&tokens(p[4]), p[5]), attrs)? } else { vec![] };
+        let mut class = vec![2, 0, 0, 0];
+        class.append(&mut self.codec.block((&tokens(p[2]), p[3]), attrs)?);
+        let mut style = vec![];
+        if intensity {
+            style.extend_from_slice(&[1, 0]);
+            style.extend_from_slice(&factor.to_le_bytes());
+            style.append(&mut self.codec.block((&tokens(p[4]), p[5]), attrs)?);
+        }
+        let way = if path { self.codec.block((&tokens(p[6]), p[7]), attrs)? } else { vec![] };
         let mut cold = vec![path as u8 | (timed as u8) << 1, period, 0, 0];
         cold.extend_from_slice(&(way.len() as u32).to_le_bytes());
         if timed {
@@ -476,7 +491,7 @@ impl Coder {
         cold.extend_from_slice(&way);
         cold.extend_from_slice(p[1]);
         let mut all = vec![];
-        for (g, p) in q.segs.iter_mut().zip(p[if path { 6 } else { 4 }..].chunks(4)) {
+        for (g, p) in q.segs.iter_mut().zip(p[if path { 8 } else { 6 }..].chunks(4)) {
             let mut x = self.codec.block((&tokens(p[0]), p[1]), model)?;
             x.resize(x.len().next_multiple_of(4), 0);
             let y = self.codec.block((&tokens(p[2]), p[3]), model)?;
@@ -486,13 +501,13 @@ impl Coder {
             all.append(&mut x);
             all.extend_from_slice(&y);
         }
-        for (part, place) in [(p[0], &mut q.fine), (&style, &mut q.style), (&cold, &mut q.cold)] {
+        for (part, place) in [(p[0], &mut q.fine), (&class, &mut q.class), (&style, &mut q.style), (&cold, &mut q.cold)] {
             *place = (all.len() as u64, part.len());
             all.extend_from_slice(part);
         }
         let at = to.add(&all)?;
         q.segs.iter_mut().for_each(|g| g.at += at);
-        for place in [&mut q.fine, &mut q.style, &mut q.cold] {
+        for place in [&mut q.fine, &mut q.class, &mut q.style, &mut q.cold] {
             place.0 += at;
         }
         Ok(())
@@ -599,5 +614,5 @@ fn encode_ctx(col: &[u8], w: usize) -> Option<Vec<u8>> {
 }
 
 crate::wire!(Segment { step, points, at, len });
-crate::wire!(Head { at, sizes, path, timed, period, line, flag, factor });
-crate::wire!(Coded { segs, cubic, axis, zlo, zhi, spacing, grid, crc, fine, style, cold, head });
+crate::wire!(Head { at, sizes, path, timed, period, line, intensity, factor });
+crate::wire!(Coded { segs, cubic, axis, zlo, zhi, spacing, grid, crc, fine, class, style, cold, head });
