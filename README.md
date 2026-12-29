@@ -32,17 +32,19 @@ npm run site                                                 # 公式サイト�
 
 ## 結果
 
-静岡駅周辺の763万点（VIRTUAL SHIZUOKA）を、同じ八分木、同じ描画処理で比べました。GPUのないWindowsのPCと模擬回線で、3回の中央値です。
+静岡駅周辺の763万点（VIRTUAL SHIZUOKA）を同じ八分木で分け、CesiumJSで1形式ずつ、同じ道のりで読みました。模擬5 Mbps・往復100 ms、GPU（RTX 3060 Ti）のあるPCで、3回の中央値です。
 
-| 細部までそろうまで | SRP | 3D Tiles（meshopt） | COPC |
+| | SRP | 3D Tiles（meshopt） | COPC |
 | --- | --- | --- | --- |
-| 5 Mbps、往復100 ms | **0.78秒**（6.5 MB） | 1.91秒（10.8 MB） | 2.82秒（13.9 MB） |
-| 100 Mbps、往復20 ms | **0.13秒**（8.4 MB） | 0.21秒（19.3 MB） | 0.27秒（30.4 MB） |
-| 1 Gbps、往復5 ms | **0.09秒**（8.5 MB） | 0.11秒（19.5 MB） | 0.19秒（32.9 MB） |
+| 開いた視点が細部までそろうまで | **2.32秒** | 4.62秒 | 7.23秒 |
+| 視点を移してから、そろうまで | **1.23秒** | 2.13秒 | 3.35秒 |
+| 通信量 | **3.84 MB** | 8.03 MB | 13.69 MB |
+
+SRPは途中の段を粗い座標で描くので、位置の精度は同じではありません（最後の視点のずれは平均0.65画素）。全部を精密な座標で描くと、上から2.95秒、2.24秒、5.08 MBです。
 
 ファイルの大きさはCOPCとほぼ同じです。4つのデータで、5%小さい場合から10%大きい場合までありました。
 
-**劣る点：** 対応ソフトがない、展開は3D Tilesの方が速い、リクエスト数が多い。詳しくは [docs/benchmarks.md](docs/benchmarks.md) へ。
+**劣る点：** 対応ソフトがない、展開は3D Tilesの方が速い、端末の処理が遅いと開いた視点がそろうまでが3D Tilesより遅い（100 Mbps、画面の処理1/4で1.31秒と0.79秒）。詳しくは [docs/benchmarks.md](docs/benchmarks.md) へ。
 
 ## 構成
 
@@ -69,8 +71,8 @@ gh release download shizuoka-data-v0.8.1 --dir viewer --pattern '*.bin'   # 比�
 npm run build:center                   # 既定の表示の点群（491 MB）を、公開されているLAZ 8ファイルから作る（数分）
 npm test                               # 全LAS形式の往復試験とデモデータの照合（Windowsでも動く）
 npm run test:viewer                    # ブラウザで3形式を表示（Chromeが必要）
-npm run bench                          # 模擬回線での計測
-npm run build:codec && npm run build:site   # lib/core/ を変えた後
+npm run metrics                        # 変換と、模擬回線での表示の計測
+npm run build:codec                    # lib/core/codec.c を変えた後
 ```
 
 `build:center` の結果は、`srp-convert`（`Cargo.lock`）と Rust の版で決まる。`scripts/demo-data.sha256` と Pages のワークフローは Rust 1.100.1 の値。版が違ってハッシュが合わないときは、sha256 を書き換えず、`npm run verify` で点の一致を確かめる。

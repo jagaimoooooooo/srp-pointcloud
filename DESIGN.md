@@ -138,7 +138,7 @@ components:
 - **紙（paper、sheet）と墨（ink、mute、rule）:** 文章の地と文字。端末の設定に合わせて明暗を切り替える（`light-dark()`。`data-theme` で固定もできる）
 - **青灰（cool、cool-2）:** 比較相手（3D Tiles、COPC）の棒と帯。SRPより目立たせない
 
-点群の画面の地の色は、`deep` のほかに `viewer/webgl.html` の `data-ground`（描画の地）と `scripts/figures.py`（図の地）にも値があります。`deep` を変えるときは一緒に直します。
+点群の図の地の色は、`deep` のほかに `scripts/shots.py` と `scripts/figures.py` にも値があります。`deep` を変えるときは一緒に直します。
 
 CesiumJSのページの地球の色（`#2b3a47`）と分類色は、`viewer/cesium/index.html` の値を正とします。地図とデータの色なので、画面の色には使いません。
 
@@ -147,7 +147,7 @@ CesiumJSのページの地球の色（`#2b3a47`）と分類色は、`viewer/cesi
 書体は Zen Kaku Gothic New（400、500、700、900）で、代わりはヒラギノ角ゴ、游ゴシックです。`viewer/cesium/` はWebフォントを読まず、端末の書体で14px / 1.6にします。
 
 - 見出しは900（`viewer/cesium/` の `h1` は太さを指定せず700）。`headline-display` は `clamp(38px, 5.4vw, 66px)`、`headline-lg` は `clamp(30px, 4vw, 46px)`
-- 本文は `p` の幅を34emまでにする（注記の `.terms` は46em、デモの `#info` は制限なし）
+- 本文は `p` の幅を34emまでにする（注記の `.terms` は46em）
 - 数字は `tabular-nums`。並べて比べる値の桁がそろう
 - コードは `ui-monospace`、代わりは SFMono-Regular、Consolas
 - 日本語の見出しは、語の途中で折れないように `span` で区切る
@@ -156,7 +156,7 @@ CesiumJSのページの地球の色（`#2b3a47`）と分類色は、`viewer/cesi
 
 - 中央寄せで最大 `page-max`。左右の余白は `max(16px, 3.2vw)`
 - 余白は `s1`〜`s9`。560px以下では `s8` を48px、`s9` を72pxに詰める
-- 文章と図の2列（`.hero`、`.two`、`.end`、`#bars`）は820px以下、フッターは700px以下で1列にする。比較デモは560px以下で形式を縦に並べる
+- 文章と図の2列（`.hero`、`.two`、`.end`、`#bars`）は820px以下、フッターは700px以下で1列にする
 - 横スクロールを出さない。幅1280と390で確かめる
 
 ## Elevation & Depth
@@ -184,10 +184,10 @@ CesiumJSのページの地球の色（`#2b3a47`）と分類色は、`viewer/cesi
 
 - **button:** 地は透明、文字色は周りから継ぐ。1pxの枠（紙の地では `ink`、紺の地では `mute-deep`）、高さ48px（コピーのボタンは44px）。ホバーは下線、無効は不透明度0.6。`button-primary` は1つの画面で主な操作にだけ使う
 - **select と range:** 高さ48px（`viewer/cesium/` の select は44px）。range の色は朱
-- **demo-screen:** 点群の画面と画像の地。下に `file-map` を付けられる。比較デモの帯は高さ18px（560px以下は12px）
+- **demo-screen:** 点群の画面と画像の地。下に `file-map` を付けられる
 - **file-map:** ファイル全体を1本の帯にし、読んだ位置を、SRPは朱、比較相手は `cool` と `cool-2` で塗る
 - **表と比較の棒:** 罫線は行の上だけ。SRPの行は太字と朱で示す
-- **focus:** 3pxの朱の枠、外側に3px（`viewer/cesium/` は2px）。明暗で変わる地の上では `mark-ink`、紺の地（デモと足もと）の上では `mark` にして、地との対比を3:1以上にする
+- **focus:** 3pxの朱の枠、外側に3px（`viewer/cesium/` は2px）。明暗で変わる地の上では `mark-ink`、紺の地（足もと）の上では `mark` にして、地との対比を3:1以上にする
 
 ## Do's and Don'ts
 

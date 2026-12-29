@@ -45,7 +45,7 @@ Claudeのプロジェクトが自動で付ける `claude/...` もそのまま使
 - 1コミットに1つの変更。整形だけの変更は混ぜない
 - `git add -A` や `git add .` は使わず、ファイルを指定する
 - コミットの前に `git fetch` して、切った元（ふつうは `develop`、急ぎの修正なら `main`）の新しい分を取り込む（並行して作業しているため）。急ぎの修正に `develop` を取り込むと、公開前の変更まで `main` に入る
-- 生成されるファイル（`viewer/format.js`、`viewer/srp-codec.bin`）は手で直さない
+- 生成されるファイル（`lib/core/codec.wasm`）は手で直さない
 
 ## PR
 
@@ -54,7 +54,7 @@ Claudeのプロジェクトが自動で付ける `claude/...` もそのまま使
 - タイトルはコミットの1行目と同じ書き方
 - 本文の型は `.github/pull_request_template.md`（何を・なぜ／確かめたこと／劣る点と決めてほしいこと）
 - 形式や速さに関わる数字は `docs/metrics.md` の決まりで測る（3回の中央値、同じ条件で比べる）。採用の基準もそこにある
-- `lib/core/codec.c` を変えたら、`npm run build:codec && npm run build:site` と `npm test` を通す
+- `lib/core/codec.c` を変えたら、`npm run build:codec` と `npm test` を通す
 - 形式が変わるPR（版が上がる）は、マージの前に2人で決める
 - マージは「Create a merge commit」。他の人のPRは、本人の了解なしにマージしない・閉じない。直したいときは、そのブランチにコミットを足してよい（本文かコメントに何を直したか書く）
 
