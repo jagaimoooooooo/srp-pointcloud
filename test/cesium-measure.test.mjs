@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { metricChange } from '../bench/metric-change.mjs';
 import { fineShare, trackFine } from '../viewer/cesium/measure.mjs';
 
 const event = () => { const listeners = new Set(); return { addEventListener: f => listeners.add(f), removeEventListener: f => listeners.delete(f), raise: value => listeners.forEach(f => f(value)) }; };
@@ -7,6 +8,14 @@ const event = () => { const listeners = new Set(); return { addEventListener: f 
 test('fineShare counts only points whose rough error exceeds one pixel', () => {
   assert.equal(fineShare([{ points: 100, roughPx: 1, exact: true }, { points: 3, roughPx: 2, exact: true }, { points: 1, roughPx: 2, exact: false }]), .75);
   assert.equal(fineShare([{ points: 2, roughPx: 1, exact: false }]), null);
+});
+
+test('ratio changes from zero use percentage points for benchmark decisions', () => {
+  assert.deepEqual(metricChange(0, .02, true), { value: 2, unit: 'ポイント' });
+  assert.deepEqual(metricChange(0, .04, true), { value: 4, unit: 'ポイント' });
+  const change = metricChange(.5, .515, true);
+  assert.equal(change.unit, '%');
+  assert.equal(change.value.toFixed(1), '3.0');
 });
 
 test('trackFine averages visible exact points over eligible points', () => {
