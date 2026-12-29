@@ -33,7 +33,7 @@ footer p{margin:.4rem 0;overflow-wrap:anywhere}
 <main class="ts-track" style="--space:clamp(1.25rem,3.8vw,4rem)">
   <nav class="menu" data-ts-menu><a href="./" rel="home">SRP</a><a href="webgl.html">仕組み</a><a href="webgl.html#spec">仕様</a><a href="cesium/">中心部を見る</a><a href="https://github.com/jagaimoooooooo/srp-pointcloud" data-ts-keep>GitHub</a></nav>
   <h1 class="title"><span>同じ点群を、</span><span>3つの形式で読む</span></h1>
-  <p class="context">静岡駅の北、400×300 mの航空レーザー点群763万点を、COPC、3D Tiles、SRPの3つのファイルにしました。点も八分木も同じで、3つともCesiumJSが同じ細かさの指定で描きます。違うのはファイルの形式と、その読み方だけです。</p>
+  <p class="context">静岡駅の北、400×300 mの航空レーザー点群763万点を、COPC、3D Tiles、SRPの3つのファイルにしました。点も八分木も同じで、3つともCesiumJSが同じ細かさの指定で描きます。COPCと3D Tilesは精密座標を使いますが、SRPは途中の段で粗い座標を使うため、点の位置精度は同じではありません。</p>
   <div class="work">
     <div class="views">
       <figure><div class="view"><div id="v-copc"></div></div><figcaption><b>COPC</b><span class="mb" id="c-copc">読み込み中</span><small id="d-copc"></small></figcaption></figure>
@@ -43,7 +43,7 @@ footer p{margin:.4rem 0;overflow-wrap:anywhere}
   </div>
   <div class="other">
     <div class="seek"><button id="play" type="button">飛ぶ</button><input id="t" type="range" min="0" max="1000" value="0" aria-label="道のり"><output id="tv" for="t">0 %</output><button id="again" type="button" title="ブラウザーのキャッシュを空にしてから押す">測り直す</button></div>
-    <p class="note">カメラは3つとも同じ道のりを動き、どれかの画面を動かすと残りもついてきます。数字は、ページを開いてから読んだバイトと要求の回数です（測り直すときは、ブラウザーのキャッシュを空にしてから）。SRPは節の点を細かさの順に分けて持つので、同じ細かさの指定でも描く点が少なくて済みます。</p>
+    <p class="note">カメラは3つとも同じ道のりを動き、どれかの画面を動かすと残りもついてきます。数字は、ページを開いてから読んだバイトと要求の回数です（測り直すときは、ブラウザーのキャッシュを空にしてから）。SRPは節の点を細かさの順に分けて持ち、途中の段では粗い座標を使います。基準計測の最後の視点では、そのずれは平均0.65画素、最大6.6画素でした（視点や画面で変わります）。通信量の比較はSRPの既定表示です。</p>
     <p class="note">もっと大きな範囲は、<a href="cesium/">静岡市中心部の6,218万点（559 MB、SRP）</a>で見られます。</p>
   </div>
 </main>

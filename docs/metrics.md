@@ -19,7 +19,7 @@
 
 **表示の指標は、CesiumJS の入口（`viewer/index.html?measure=<形式>`）で1形式ずつ測る**（本人の決定、ビューワーを CesiumJS に統一した #102 の段取り2）。読む順番も描画も第三者のもので、使う人と同じ条件になる。この節の下の、WebGL のビューワー（`webgl.html?compare`）で測った値と比べてはいけない。
 
-- 描くのは、このPCの GPU（RTX 3060 Ti）。CPU で描く SwiftShader では Cesium は約12 fps で頭打ちになり、回線ではなく描く速さが時間を決めていた。使った装置を記録し、GPU を頼んで CPU で描いていたら止める
+- 既定は、このPCの GPU（RTX 3060 Ti）で描く。CPU で描く SwiftShader では Cesium は約12 fps で頭打ちになり、回線ではなく描く速さが時間を決めていた。GPUを使えない環境では `npm run metrics -- --cpu-draw` でCPU描画を選べる。表の条件には描画方法を記録し、GPUとCPUの結果は混ぜずに比べる
 - SRP は既定の描き方（途中の段は粗い座標、最後の段は精密、#104）の `srp` で判定する。高速で軽いことも目的なので、この描き方で比べる。公平さのため、全部精密に描く `srp-exact` も同じ表に測り、最後の視点で精密に描いた点の割合（`exact_share`）と、粗い座標のずれ（`rough_mean_px`、`rough_max_px`。Cesium がそのフレームでタイルに出した画面の誤差から画素に直す）も記録する
 - CesiumJS では測れない指標：`base`、`first_base`（画面を覆った割合を Cesium は出さない）、`cover`、`fine`（精密に描くかどうかは SRP の描き方で決まる）。代わりに **`first_full`（開いた視点が細部までそろうまで、秒）を主な指標** にする。主な指標は `first`、`first_full`、`full`、`mb` とファイルの大きさ
 - 時間切れ：視点が40秒でそろわなかったら、その回は40秒と数える。時間切れの視点（`timeouts`）が増えた変更は、悪くなったとみなす

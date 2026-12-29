@@ -3,12 +3,13 @@
 //   npm run metrics -- --quick       1 run instead of 3 (a first look; adopt only on 3)
 //   npm run metrics -- --base=ref    compare against another commit or branch
 //   npm run metrics -- --only=file   or --only=viewer;  --line=net5,cpu4 for some of the lines
+//   npm run metrics -- --cpu-draw    draw with SwiftShader on the CPU instead of this PC's GPU
 //   npm run metrics -- --build       rebuild the demo data of this checkout from the LAZ first (after a change to the format)
 //   npm run metrics -- --laz=file    the Shizuoka tile, if not at ../srp-data/shizuoka/08ND8704_org.laz
 import { spawnSync } from 'node:child_process'; import { createHash } from 'node:crypto'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), win = process.platform === 'win32';
 const opt = Object.fromEntries(process.argv.slice(2).filter(a => a.startsWith('--')).map(a => { const [k, ...v] = a.slice(2).split('='); return [k, v.length ? v.join('=') : true]; }));
-const runs = opt.quick ? 1 : 3, only = opt.only || 'all', local = path.join(root, 'bench', '.local'), py = path.join(root, '.venv', win ? 'Scripts/python.exe' : 'bin/python');
+const runs = opt.quick ? 1 : 3, only = opt.only || 'all', cpuDraw = !!opt['cpu-draw'], local = path.join(root, 'bench', '.local'), py = path.join(root, '.venv', win ? 'Scripts/python.exe' : 'bin/python');
 const LAZ = path.resolve(opt.laz || path.join(root, '..', 'srp-data', 'shizuoka', '08ND8704_org.laz'));
 const gh = [process.env.GH, win && path.join(process.env.LOCALAPPDATA || '', 'Programs', 'gh-cli', 'bin', 'gh.exe')].find(x => x && fs.existsSync(x)) || 'gh';
 fs.mkdirSync(path.join(local, 'commits'), { recursive: true });
@@ -30,15 +31,15 @@ function measure(dir, label) {
     // viewer/cesium/vendor/ holds a copy of lib/ as well: made again every time, or a change to lib/cesium/ would be measured with the old copy
     log(`[${label}] CesiumJS と lib/ を置く`); sh(process.execPath, [path.join(dir, 'scripts', 'build_cesium.mjs')], { cwd: dir });
     // both sides draw with the CesiumJS of this checkout's node_modules (the worktree of the side before borrows it): a change of its version is not measured
-    const ver = d => JSON.parse(fs.readFileSync(path.join(d, 'package.json'), 'utf8')).dependencies?.cesium; out.cesium = ver(root); if (ver(dir) !== out.cesium) { out.cesiumWanted = ver(dir); log(`注意：${label} の package.json は CesiumJS ${ver(dir)} だが、${out.cesium} で描く。CesiumJS の版上げの効果は、この表では測れない`); }
+    const ver = d => { const p = JSON.parse(fs.readFileSync(path.join(d, 'package.json'), 'utf8')); return p.dependencies?.cesium || p.devDependencies?.cesium; }; out.cesium = ver(root); if (ver(dir) !== out.cesium) { out.cesiumWanted = ver(dir); log(`注意：${label} の package.json は CesiumJS ${ver(dir)} だが、${out.cesium} で描く。CesiumJS の版上げの効果は、この表では測れない`); }
     for (const [key, net, cpu] of LINES) {
       const all = [];
       for (let i = 0; i < runs; i++) {
         // CesiumJS (#102): each format alone in viewer/index.html?measure=, one JSON line each (bench/cesium.py)
-        log(`[${label}] 表示 ${key} ${i + 1}/${runs}`); const got = sh(py, [path.join(root, 'bench', 'cesium.py'), '--net', net, '--cpu', cpu, '--site', path.join(dir, 'viewer')], { cwd: root }).trim().split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(l)), bad = got.filter(x => x.error);
+        log(`[${label}] 表示 ${key} ${i + 1}/${runs}`); const got = sh(py, [path.join(root, 'bench', 'cesium.py'), '--net', net, '--cpu', cpu, ...(cpuDraw ? ['--cpu-draw'] : []), '--site', path.join(dir, 'viewer')], { cwd: root }).trim().split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(l)), bad = got.filter(x => x.error);
         if (!got.length || bad.length) throw new Error(`[${label}] ページでエラーが出た。この計測は使えない：${bad.map(x => `${x.key} ${x.error}`).slice(0, 3).join(' / ') || '結果が無い'}`); all.push({ results: Object.fromEntries(got.map(x => [x.key, x])) });
       }
-      out[key] = {}; for (const f of Object.keys(all[0].results)) { out[key][f] = {}; for (const k of new Set(all.flatMap(r => Object.keys(r.results[f])))) { const v = all.map(r => r.results[f][k] ?? 0).sort((a, b) => a - b); out[key][f][k] = typeof v[0] === 'number' ? +v[v.length >> 1].toFixed(3) : v[v.length >> 1]; } }
+      out[key] = {}; for (const f of Object.keys(all[0].results)) { out[key][f] = {}; for (const k of new Set(all.flatMap(r => Object.keys(r.results[f])))) { const v = all.map(r => r.results[f][k]); out[key][f][k] = v.some(x => x == null) ? null : typeof v[0] === 'number' ? +v.sort((a, b) => a - b)[v.length >> 1].toFixed(3) : v.sort()[v.length >> 1]; } }
     }
   }
   return out;
@@ -60,7 +61,7 @@ function data(dir) {
 // "before": a clean worktree of that commit, with its own demo data from Releases. Kept per commit: main is measured once on this PC
 // The key holds everything that shapes the numbers: the commit, what is measured, the LAZ, the lines and the measuring tools themselves.
 // The worktrees live beside the repository, not in it (searches would find them twice), and only the newest two are kept
-const TOOLS = createHash('sha256').update(['bench/file.mjs', 'bench/cesium.py', 'bench/h2.mjs', 'test/browser.py'].map(f => fs.readFileSync(path.join(root, f))).join('') + JSON.stringify([LINES, LAZ, only, runs, process.version])).digest('hex').slice(0, 10);
+const TOOLS = createHash('sha256').update(['bench/file.mjs', 'bench/cesium.py', 'bench/h2.mjs', 'test/browser.py'].map(f => fs.readFileSync(path.join(root, f))).join('') + JSON.stringify([LINES, LAZ, only, runs, process.version, cpuDraw])).digest('hex').slice(0, 10);
 const BASES = path.join(root, '..', `${path.basename(root)}-bench-base`);
 function before(ref) {
   const sha = git('rev-parse', ref), file = path.join(local, 'commits', `${sha.slice(0, 12)}-${TOOLS}.json`);
@@ -81,7 +82,7 @@ const ROWS = [['file', 'bpp', 'ファイルの大きさ B/点', 1], ['file', 'se
     [g, 'base', '動いた後、全体が見えるまで 秒', 1], [g, 'full', '動いた後、細部まで 秒', 1], [g, 'full_max', '一番遅い移動の細部まで 秒', 0], [g, 'timeouts', '時間切れになった視点', 0], [g, 'cover', '飛んでいる間にそろっている割合', 0, 1], [g, 'fine', '精密座標の割合', 1, 1],
     [g, 'mb', '通信 MB', 1], [g, 'req', 'リクエスト', 0], [g, 'ms', '展開 秒', 0], [g, 'mem', 'メモリ MB', 0], [g, 'fps', '描画 fps', 0, 1], [g, 'exact_share', '最後の視点で精密に描いた点の割合', 0, 1], [g, 'rough_mean_px', '粗い座標のずれ（平均）画素', 0], [g, 'p95', '遅いフレーム（95%点）ms', 0], [g, 'jank', '50 msを超えたフレームの割合', 0], [g, 'block', '画面が固まった時間 秒', 0]])];
 const NOISE = { bpp: .005, sec: .2, first: .05, first_base: .05, first_full: .05, timeouts: 1, first_mb: .05, first_req: 3, base: .03, full: .05, full_max: .1, cover: .02, fine: .01, mb: .05, req: 5, ms: .03, mem: .3, fps: 2, exact_share: .01, rough_mean_px: .02, p95: 5, jank: .02, block: .05 };
-const GROUP = Object.fromEntries([['file', '変換'], ...LINES.map(l => [l[0], l[3]])]);
+const GROUP = Object.fromEntries([['file', '変換'], ...LINES.map(l => [l[0], `${cpuDraw ? 'CPU（SwiftShader）' : 'GPU'}・${l[3]}`])]);
 function table(a, b) {
   const lines = [`| 指標 | 前 ${a.commit.slice(0, 7)} | 後 ${b.commit.slice(0, 7)}${b.dirty ? '+未コミット' : ''} | 差 | |`, '| --- | --- | --- | --- | --- |'], verdict = { better: [], worse: [], bad: [], slow: [] };
   for (const [g, k, name, main, up] of ROWS) {

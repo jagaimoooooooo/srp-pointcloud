@@ -19,6 +19,7 @@ npm run setup            # npm の依存、.venv、Playwright
 | `npm run metrics -- --quick` | 1回ずつ。当たりを付けるとき |
 | `npm run metrics -- --only=file` | 変換だけ（大きさ、時間、メモリ、可逆、出力のバイト列） |
 | `npm run metrics -- --only=viewer --line=net5` | 表示だけ、5 Mbpsだけ |
+| `npm run metrics -- --cpu-draw` | GPUが無い環境などで、SwiftShader（CPU描画）で測る。表の条件にもCPU描画と表示 |
 | `npm run metrics -- --base=ブランチかcommit` | develop から分かれた時点以外と比べる |
 | `npm run metrics -- --build` | 形式を変えたとき。先にデモデータを作り直してから測る |
 
@@ -58,4 +59,4 @@ bench/
 
 ## 測るもの
 
-表示は、CesiumJS の入口（`viewer/index.html?measure=<形式>`）で1形式ずつ、経路の始めを開いてから5か所へ移動する（2026-12-28、#102。前は WebGL の `webgl.html?compare`）。描くのはこのPCの GPU で、使った装置を記録に残す。GPU を頼んだのに CPU で描いていたら止める。SRP は既定の描き方（途中の段は粗い座標、最後の段は精密、#104）の `srp` と、全部精密の `srp-exact` の両方を測り、最後の視点で精密に描いた点の割合と、粗い座標のずれ（画素）も出す。表の判定は `srp` で決める。条件は3つ：5 Mbps・往復100 ms、100 Mbps・往復20 ms、100 Mbpsで画面の処理を4分の1に落としたもの（展開のWorkerは遅くならない。スマホの再現はまだ）。指標の一覧と採用の基準は `docs/metrics.md`。
+表示は、CesiumJS の入口（`viewer/index.html?measure=<形式>`）で1形式ずつ、経路の始めを開いてから5か所へ移動する（2026-12-28、#102。前は WebGL の `webgl.html?compare`）。既定はこのPCの GPU で描き、GPUを使えない環境では `--cpu-draw` でSwiftShader（CPU描画）を選べる。結果の条件にはGPUかCPU描画かも出るため、別の描き方の結果を混ぜない。SRP は既定の描き方（途中の段は粗い座標、最後の段は精密、#104）の `srp` と、全部精密の `srp-exact` の両方を測り、最後の視点で精密に描いた点の割合と、粗い座標のずれ（画素）も出す。表の判定は `srp` で決める。条件は3つ：5 Mbps・往復100 ms、100 Mbps・往復20 ms、100 Mbpsで画面の処理を4分の1に落としたもの（展開のWorkerは遅くならない。スマホの再現はまだ）。指標の一覧と採用の基準は `docs/metrics.md`。
