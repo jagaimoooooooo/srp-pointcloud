@@ -259,8 +259,9 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     check('coarse steps make the exact low bits smaller, one step keeps version 0.8', fine(b) < .8 * fine(c) and c[4:6] == b'\0\x08', f'{fine(b)} {fine(c)}')
     r = subprocess.run(['node', os.path.join(os.path.dirname(SRC), '..', 'test', 'point.mjs'), p('g.srp')], capture_output=True, text=True)
     check('coarse steps single points', r.returncode == 0, (r.stdout + r.stderr[-300:]).strip())
-    run('append', p('h.srp'), p('g0.las') + ',' + p('g1.las'))
-    check('a part of version 0.9 behind one of version 0.8', *intact(p('h.srp')))
+    r = run('append', p('h.srp'), p('g0.las') + ',' + p('g1.las'))
+    ok, note = intact(p('h.srp'))
+    check('a part of version 0.9 behind one of version 0.8', r.returncode == 0 and ok and ' 2 parts' in note, r.stderr[-300:] + note)
 
     make(p('s.las'), 3, 0, 9, 3)
     run('convert', p('s.las'), p('s.srp'))
