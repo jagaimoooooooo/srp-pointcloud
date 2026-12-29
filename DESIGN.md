@@ -115,10 +115,6 @@ components:
     backgroundColor: "{colors.deep-2}"
     textColor: "{colors.primary}"
     height: 26px
-  file-map-demo:
-    backgroundColor: "{colors.deep-2}"
-    textColor: "{colors.primary}"
-    height: 18px
 ---
 
 # SRPのデザイン

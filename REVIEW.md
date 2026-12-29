@@ -100,7 +100,7 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 | | 変換ツール（`lib/rust/`。`README.md` を除く） |
 | ビューワーの文言や見た目の小さな修正 | 自動化（`.github/`）、依存（`package.json`、`Cargo.toml`）、デモデータ（`scripts/demo-data.sha256`、Releases） |
 | 試しの実装（`exp/` ブランチ、`lib/` に入らないもの） | 決まりの文書（`CONTRIBUTING.md`、`REVIEW.md`、`.claude/`）。マージ、push、承認の決まりと `.claude/` の `hooks/`、`settings.json` は人の承認（下の節） |
-| | 判定のしかた（`docs/metrics.md`、`bench/` のコード、`lib/node/verify.mjs`、試験 `test/`。試験を足すだけでも、相手のAIの承認は要る）。`viewer/cesium/measure.mjs` の `measure()` も同じだが、`CODEOWNERS` では見張れない。触ったら自分で「承認が要る」にする |
+| | 判定のしかた（`docs/metrics.md`、`bench/` のコード、`lib/node/verify.mjs`、試験 `test/`。試験を足すだけでも、相手のAIの承認は要る）。`viewer/cesium/measure.mjs` の `measure()` も同じだが、`CODEOWNERS` には載せていない。触ったら自分で「承認が要る」にする |
 | | 主な指標のどれかが3%以上悪くなる変更 |
 
 ### 承認は相手のAIに任せてよい

@@ -54,7 +54,7 @@ Claudeのプロジェクトが自動で付ける `claude/...` もそのまま使
 - タイトルはコミットの1行目と同じ書き方
 - 本文の型は `.github/pull_request_template.md`（何を・なぜ／確かめたこと／劣る点と決めてほしいこと）
 - 形式や速さに関わる数字は `docs/metrics.md` の決まりで測る（3回の中央値、同じ条件で比べる）。採用の基準もそこにある
-- `lib/core/codec.c` を変えたら、`npm run build:codec` と `npm test` を通す
+- `lib/core/codec.c` を変えたら、`npm run build:codec && npm run build:cesium` と `npm test`、`npm run test:cesium` を通す
 - 形式が変わるPR（版が上がる）は、マージの前に2人で決める
 - マージは「Create a merge commit」。他の人のPRは、本人の了解なしにマージしない・閉じない。直したいときは、そのブランチにコミットを足してよい（本文かコメントに何を直したか書く）
 

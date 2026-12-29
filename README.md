@@ -40,7 +40,7 @@ npm run site                                                 # 公式サイト�
 | 視点を移してから、そろうまで | **1.23秒** | 2.13秒 | 3.35秒 |
 | 通信量 | **3.84 MB** | 8.03 MB | 13.69 MB |
 
-SRPは途中の段を粗い座標で描くので、位置の精度は同じではありません（最後の視点のずれは平均0.65画素）。全部を精密な座標で描くと、上から2.95秒、2.24秒、5.08 MBです。
+SRPは途中の段を粗い座標で描くので、位置の精度は同じではありません（最後の視点での1軸あたりのずれの上限は、平均0.65画素、最大6.6画素。3軸を合わせた距離は最大で約1.73倍）。全部を精密な座標で描くと、上から2.95秒、2.24秒、5.08 MBです。
 
 ファイルの大きさはCOPCとほぼ同じです。4つのデータで、5%小さい場合から10%大きい場合までありました。
 
@@ -68,15 +68,15 @@ SRPは途中の段を粗い座標で描くので、位置の精度は同じで�
 ```sh
 npm run setup                          # npm ci、.venv に requirements-dev.txt（試験、計測、WebAssemblyのビルドに使う）、変換ツール srp-convert（Rust の cargo が要る）
 gh release download shizuoka-data-v0.8.1 --dir viewer --pattern '*.bin'   # 比較デモの点群（約280 MB）
-npm run build:center                   # 既定の表示の点群（491 MB）を、公開されているLAZ 8ファイルから作る（数分）
+npm run build:center                   # 中心部の点群（491 MB）を、公開されているLAZ 8ファイルから作る（数分）
 npm test                               # 全LAS形式の往復試験とデモデータの照合（Windowsでも動く）
 npm run test:viewer                    # ブラウザで3形式を表示（Chromeが必要）
 npm run metrics                        # 変換と、模擬回線での表示の計測
-npm run build:codec                    # lib/core/codec.c を変えた後
+npm run build:codec && npm run build:cesium   # lib/core/codec.c を変えた後
 ```
 
 `build:center` の結果は、`srp-convert`（`Cargo.lock`）と Rust の版で決まる。`scripts/demo-data.sha256` と Pages のワークフローは Rust 1.100.1 の値。版が違ってハッシュが合わないときは、sha256 を書き換えず、`npm run verify` で点の一致を確かめる。
 
 ## ライセンス
 
-このリポジトリのコードのライセンスは未定です。同梱しているlaz-perf（Apache License 2.0）とmeshoptimizer（MIT License）の条文は `viewer/licenses/` にあります。デモの点群は、VIRTUAL SHIZUOKA 静岡県 3次元点群データ（静岡県、CC BY 4.0）を変換したものです。出典は `viewer/shizuoka-center.json` と `viewer/shizuoka-08ND8704.json` にあります。
+このリポジトリのコードのライセンスは未定です。同梱しているlaz-perf（Apache License 2.0）の条文は `viewer/licenses/` に、CesiumJSの条文は `npm run build:cesium` で作る `viewer/cesium/vendor/cesium/LICENSE.md` にあります。デモの点群は、VIRTUAL SHIZUOKA 静岡県 3次元点群データ（静岡県、CC BY 4.0）を変換したものです。出典は `viewer/shizuoka-center.json` と `viewer/shizuoka-08ND8704.json` にあります。

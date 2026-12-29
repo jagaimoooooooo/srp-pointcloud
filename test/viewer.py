@@ -56,6 +56,7 @@ async def explain(page, base):
 
 async def centre(page, base):
     """viewer/cesium/: 6,218万点 in one file, and a click that gives a record"""
+    await page.add_init_script("window.failed = 0; { let t; Object.defineProperty(window, 'tileset', { configurable: true, get: () => t, set: v => { t = v; v.tileFailed.addEventListener(() => { window.failed++; }); } }); }")
     await page.goto(base + 'cesium/')
     r = {}
     try:
@@ -65,8 +66,8 @@ async def centre(page, base):
         await page.wait_for_function("document.getElementById('info').textContent.includes('GPS')", timeout=30000, polling=250)
     except Exception as e:
         r['error'] = str(e)[:200]
-    r['info'] = await page.inner_text('#info')
-    return r, ['points and a click'] if 'error' in r else []
+    r['info'], r['failed'] = await page.inner_text('#info'), await page.evaluate('window.failed')
+    return r, [w for w, wrong in {'points and a click': 'error' in r, 'tiles failed': r['failed'] != 0}.items() if wrong]
 
 
 async def main():

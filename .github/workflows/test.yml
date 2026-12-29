@@ -35,7 +35,9 @@ jobs:
           gh release download "$tag" --dir viewer --pattern '*.bin'
       - name: npm test（往復、読み取りコード、デモデータの一致）
         run: npm test
-      - name: npm run test:viewer（3形式の表示、幅1280と390。入口の比較に CesiumJS を置く）
+      - name: npm run test:viewer（入口の3形式と説明のページ、幅1280と390。CesiumJS を置く）
         run: |
           npm run build:cesium
           npm run test:viewer
+      - name: npm run test:cesium（索引の分割、追記、精密座標、点の選択）
+        run: npm run test:cesium

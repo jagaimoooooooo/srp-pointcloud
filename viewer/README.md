@@ -23,7 +23,7 @@
 | ファイル | 内容 |
 | --- | --- |
 | `index.html` | 3形式の比較（CesiumJS）。部品は `lib/cesium/` と `cesium/demo-tiles.mjs`。見た目は taste-skill の track の型（`opening.css`、`menu.css`、`menu.js`、文字は Figtree、`font.css` と `OFL.txt`） |
-| `webgl.html` | 説明、図、計測結果。文字の書体のほかは、`img/` だけを読む |
+| `webgl.html` | 説明、図、計測結果。`img/` と、あれば `updated.json`（最終更新）と `srp-tools.zip`（試作ツール）を読む |
 | `laz-perf.js`、`laz-perf.bin` | COPCの展開（`index.html` が使う） |
 | `demo-*.bin`、`tiles-*` | 比較デモの点群。`npm run build:demo -- --source 08ND8704_org.laz` で、静岡の元のLAZから作り直せる |
 

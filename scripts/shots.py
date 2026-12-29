@@ -19,7 +19,7 @@ window.shot = async (d, heading, pitch, x, y, z, sse) => {
   const srp = await SrpSource.open('demo-srp.bin', { Cesium, project, geoid: -19 }), at = C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromDegrees(...project([-10200, -114150]), 0));
   camera.lookAt(C.Matrix4.multiplyByPoint(at, new C.Cartesian3(x, y, z), new C.Cartesian3()), new C.HeadingPitchRange(C.Math.toRadians(heading), C.Math.toRadians(pitch), d));
   const tiles = scene.primitives.add(await srp.tileset({ maximumScreenSpaceError: sse })); let failed = 0; tiles.tileFailed.addEventListener(() => { failed++; });
-  await new Promise(ok => { let n = 0; scene.postRender.addEventListener(() => { if (tiles.statistics.numberOfPointsSelected && tiles.tilesLoaded) { if (++n === 5) ok(); } else n = 0; }); });
+  await new Promise((ok, no) => { let n = 0; setTimeout(() => no(new Error('the view is not complete after 100 s')), 1e5); scene.renderError.addEventListener((_, e) => no(e)); scene.postRender.addEventListener(() => { if (tiles.statistics.numberOfPointsSelected && tiles.tilesLoaded) { if (++n === 5) ok(); } else n = 0; }); });
   window.click = () => srp.pick(camera.getPickRay(new C.Cartesian2(innerWidth / 2, innerHeight / 2)));
   return { points: tiles.statistics.numberOfPointsSelected, failed, edge: ['fine', 'style', 'cold'].map(k => srp.parts[0].regions[k]) }; };
 </script>"""
@@ -39,8 +39,7 @@ def join(asked):
 
 
 async def main():
-    to = os.path.join(PUBLIC, 'img') if '--write' in sys.argv else tempfile.mkdtemp(prefix='srp-shots-')
-    size, S, R, edge = os.path.getsize(os.path.join(PUBLIC, 'demo-srp.bin')), [], {}, None
+    size, S, R, edge, shots = os.path.getsize(os.path.join(PUBLIC, 'demo-srp.bin')), [], {}, None, {}
     async with async_playwright() as p:
         browser, base = await launch(p), serve()
         for name, *view in VIEWS:
@@ -54,18 +53,24 @@ async def main():
             if errors or r['failed']:
                 sys.exit(f'{name}: {errors} {r}')
             read, edge, R[name] = sum(b - a for a, b in asked), r['edge'], join(asked)
-            if name != 'hero':
+            if name == 'hero':
+                hero = r['points']
+            else:
                 S.append([view[0], read, r['points'], name])
             print(name, f"{len(asked)} requests, {read} bytes, {r['points']} points")
             if name == 'd4':
                 n = len(asked)
                 hit = await page.evaluate('click().then(h => h && h.xyz)')
                 R['click'] = join(asked[n:])
-                print('click', hit, sum(b - a for a, b in asked[n:]), 'bytes')
-            with open(os.path.join(to, name + '.webp'), 'wb') as f:
-                f.write(base64.b64decode(await page.evaluate(WEBP, [png, *((1440, 900) if name == 'hero' else (1152, 720))])))
+                S.append(sum(b - a for a, b in asked[n:]))  # S[4]: the bytes of the click
+                print('click', hit, S[4], 'bytes')
+            shots[name] = base64.b64decode(await page.evaluate(WEBP, [png, *((1440, 900) if name == 'hero' else (1152, 720))]))
             await page.close()
         await browser.close()
+    to = os.path.join(PUBLIC, 'img') if '--write' in sys.argv else tempfile.mkdtemp(prefix='srp-shots-')
+    for name, data in shots.items():  # after all views: a run that fails changes nothing
+        with open(os.path.join(to, name + '.webp'), 'wb') as f:
+            f.write(data)
     print('pictures in', to)
     if '--write' in sys.argv:
         path, js = os.path.join(PUBLIC, 'webgl.html'), lambda v: json.dumps(v, separators=(',', ':'))
@@ -73,7 +78,8 @@ async def main():
             s = f.read()
         s, n = re.subn(r'const F = \d+, S = .*?, R = \{.*?\}, \$ = i', lambda m: f'const F = {size}, S = {js(S)}, R = {js(R)}, $ = i', s)
         s, k = re.subn(r'edge = \[[^\]]*\]', f'edge = {js(edge)}', s)
-        assert n == k == 1
+        s, c = re.subn(r'静岡駅周辺の\d+万点。', f'静岡駅周辺の{round(hero / 1e4)}万点。', s)
+        assert n == k == c == 1
         with open(path, 'w', encoding='utf8', newline='\n') as f:
             f.write(s)
         print('wrote', path)
