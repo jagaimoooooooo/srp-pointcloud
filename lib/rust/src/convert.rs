@@ -1,4 +1,4 @@
-//! LAS / LAZ / COPC -> SRP 0.8 draft, with codec.c. It never holds all points: they go through files next to the output, sorted by place.
+//! LAS / LAZ / COPC -> SRP 0.8 or 0.9 draft, with codec.c. It never holds all points: they go through files next to the output, sorted by place.
 //! Until #65 a Node.js converter made the same tree and the same codes (only the deflate library differed); this is the one converter now.
 use crate::codec::{self, Codec, Model};
 use crate::crew::{each, me, sum};
@@ -311,7 +311,20 @@ async fn convert(o: Options) -> Res<()> {
     steps.delete();
 
     // ---------- 6. encode the nodes: first collect statistics, then code everything with one model per file
-    let coding = Coding { rl, min: mn, root, color, fields, clock: found };
+    // Inputs with a coarser step than the first one leave values out: 1 cm on a grid of 1 mm. The first one may keep to such a step in places too,
+    // with another remainder. A node names them in 5 bits
+    let mut coarse: Vec<(i64, i64)> = inputs.iter().flat_map(|q| (0..3).map(|a| (q.k[a].abs(), q.d[a]))).filter(|s| (2..1 << 30).contains(&s.0)).map(|(k, d)| (k, d.rem_euclid(k))).collect();
+    coarse.sort_unstable_by_key(|s| (std::cmp::Reverse(s.0), s.1));
+    coarse.dedup();
+    let more: Vec<(i64, i64)> = coarse.iter().filter(|s| s.0 < 32).flat_map(|&(k, _)| (0..k).map(move |r| (k, r))).collect();
+    for s in more {
+        if !coarse.contains(&s) {
+            coarse.push(s);
+        }
+    }
+    coarse.truncate(31);
+    coarse.sort_unstable_by_key(|s| (std::cmp::Reverse(s.0), s.1));
+    let coding = Coding { rl, min: mn, root, color, fields, clock: found, steps: coarse };
     let mut coders: Vec<Coder> = (0..threads).map(|_| Coder::new()).collect();
     let (spill, codes) = (temp.heap("tokens", o.cores)?, temp.heap("codes", o.cores)?);
     let mut order: Vec<usize> = (0..nodes.len()).collect();
@@ -350,7 +363,7 @@ async fn convert(o: Options) -> Res<()> {
         return Ok(());
     }
     let names: Vec<String> = o.surveys.iter().map(|s| s.0.clone()).collect();
-    let line = layout::Survey { inputs: &inputs, names: &names, trees: &trees, nodes: &nodes, coded: &coded, color: &coding.color, fields: &coding.fields, clock: &coding.clock, model: &model, attrs: &attrs, points, min: mn, max: mx, root, step0, page: o.page }.write(&place.as_ref().map_or(o.out.clone(), |p| p.draft(&temp)), o.append, &codes)?;
+    let line = layout::Survey { inputs: &inputs, names: &names, trees: &trees, nodes: &nodes, coded: &coded, color: &coding.color, fields: &coding.fields, clock: &coding.clock, steps: &coding.steps, model: &model, attrs: &attrs, points, min: mn, max: mx, root, step0, page: o.page }.write(&place.as_ref().map_or(o.out.clone(), |p| p.draft(&temp)), o.append, &codes)?;
     if let Some(p) = &place {
         p.finish(&temp)?;
     }
