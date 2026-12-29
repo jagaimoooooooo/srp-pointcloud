@@ -4,7 +4,7 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 
 ## 手順
 
-1. `/code-review 強さ origin/develop...HEAD` を通す（Claude Code）。強さは下の表で、変えた場所のうち一番強いものにする。生成物を除いて400行を超えるPRは1段上げる（highまで）。強さを決めるためにエージェントは立てない。モデルは Opus で回す（Haiku や Sonnet ではレビューしない）。ほかのAIなら、下の観点を全部渡して見てもらう
+1. Claude Code 2.1.339以上で `/code-review 強さ --include-nits --include-pre-existing origin/develop...HEAD` を通す。Opus 5.5以降は「既存」と「小さい」が既定で隠れるため、2つの指定を省かない（指摘とトークンが増えることがある）。強さは下の表で、変えた場所のうち一番強いものにする。生成物を除いて400行を超えるPRは1段上げる（highまで）。強さを決めるためにエージェントは立てない。モデルは Opus で回す（Haiku や Sonnet ではレビューしない）。ほかのAIなら、下の観点を全部渡して見てもらう
 
 | 強さ | 変えた場所 |
 | --- | --- |
@@ -125,7 +125,7 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 ## レビュー
 
 - commit: 422344b
-- 方法: /code-review medium（Claude Code、文書だけ）
+- 方法: /code-review medium --include-nits --include-pre-existing（Claude Code 2.1.339以上、文書だけ）
 - 観点: A1–A7, B1–B6, C2
 - 指摘: 重要 0、既存 1（#23 にした）、小さい 2（1つ直した）
 - マージ: すぐマージしてよい（文書だけ）
