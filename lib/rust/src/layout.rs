@@ -21,6 +21,7 @@ pub struct Survey<'a> {
     pub color: &'a Color,
     pub fields: &'a [Field],
     pub clock: &'a Clock,
+    pub steps: &'a [(i64, i64)],
     pub model: &'a Model,
     pub attrs: &'a Model,
     pub points: usize,
@@ -103,7 +104,7 @@ impl Survey<'_> {
         }
         for &q in p.levels.iter().flatten() {
             let c = &self.coded[q];
-            b.extend_from_slice(&[self.nodes[q].mask, c.segs.len() as u8, c.zlo, c.zhi, c.spacing, c.cubic as u8 | c.axis << 1, 0, 0]);
+            b.extend_from_slice(&[self.nodes[q].mask, c.segs.len() as u8, c.zlo, c.zhi, c.spacing, c.cubic as u8 | c.axis << 1, c.grid as u8, (c.grid >> 8) as u8]);
             b.extend_from_slice(&(c.style.1 as u32).to_le_bytes());
             b.extend_from_slice(&(c.cold.1 as u32).to_le_bytes());
             for g in &c.segs {
@@ -123,6 +124,14 @@ impl Survey<'_> {
         b
     }
 
+    /// Does any node have a coarse axis? If not, the file is one of version 0.8
+    fn coarse(&self) -> bool {
+        self.coded.iter().any(|c| c.grid > 0)
+    }
+    fn version(&self) -> u8 {
+        8 + self.coarse() as u8
+    }
+
     fn info(&self) -> String {
         let q = &self.inputs[0];
         let color = match self.color {
@@ -140,9 +149,10 @@ impl Survey<'_> {
             format!(r#"{{"layer":{},"kind":"{}","points":{},"nodes":{}}}"#, t.survey, if t.overlap { "overlap" } else { "primary" }, t.points, t.count)
         }).collect());
         let wkt = self.inputs.iter().find_map(|q| q.wkt.as_ref().filter(|w| !w.is_empty())).map_or("null".into(), |w| quote(w));
+        let steps = if self.coarse() { format!(r#","steps":[{}]"#, join(self.steps.iter().map(|(k, r)| format!("[{k},{r}]")).collect())) } else { String::new() };
         format!(
-            r#"{{"format":"SRP","version":"0.8","pointFormat":{},"recordLength":{},"color":{color},"fields":[{fields}],"time":{{"unit":{},"periods":[{periods}]}},"layers":[{layers}],"trees":[{trees}],"wkt":{wkt}}}"#,
-            q.pf, q.rl, js(self.clock.unit)
+            r#"{{"format":"SRP","version":"0.{}","pointFormat":{},"recordLength":{},"color":{color},"fields":[{fields}],"time":{{"unit":{},"periods":[{periods}]}},"layers":[{layers}],"trees":[{trees}]{steps},"wkt":{wkt}}}"#,
+            self.version(), q.pf, q.rl, js(self.clock.unit)
         )
     }
 
@@ -249,7 +259,7 @@ impl Survey<'_> {
         let mut h = [0u8; HEADER as usize];
         let mut put = |o: usize, b: &[u8]| h[o..o + b.len()].copy_from_slice(b);
         put(0, b"SRP\x1a");
-        put(4, &VERSION);
+        put(4, &[0, self.version()]);
         put(6, &[PER as u8]);
         put(8, &(self.points as u64).to_le_bytes());
         put(16, &(self.nodes.len() as u64).to_le_bytes());
@@ -332,9 +342,6 @@ impl Survey<'_> {
     }
 }
 
-/// of the format
-const VERSION: [u8; 2] = [0, 8];
-
 /// Where the last part of a file has its pointer to the next one, and where it ends. What follows is left from an append that was interrupted
 pub fn last_part(path: &std::path::Path) -> Res<(u64, u64)> {
     let bad = |e: &str| format!("{}: {e}, nothing was added", path.display());
@@ -346,7 +353,7 @@ pub fn last_part(path: &std::path::Path) -> Res<(u64, u64)> {
             return Err(bad("the file is incomplete").into());
         }
         let h = slice(&f, at, at + HEADER)?;
-        if &h[..4] != b"SRP\x1a" || h[4..6] != VERSION {
+        if &h[..4] != b"SRP\x1a" || h[4] != 0 || !(8..=9).contains(&h[5]) {
             return Err(bad("not an SRP file of the version that this converter writes").into());
         }
         let (length, next) = (u64_at(&h, 152), u64_at(&h, 216));

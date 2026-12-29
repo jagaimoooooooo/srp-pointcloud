@@ -25,9 +25,26 @@ test('精密座標は 3*lb ビットずつ、下位ビットから詰めて並�
     const v = Array.from({ length: 30 }, (_, i) => (i * 2654435761 >>> 0) % 2 ** lb);
     let bits = 0n;
     v.forEach((x, i) => { bits |= BigInt(x) << BigInt(i * lb); });
-    const b = Uint8Array.from({ length: SRP.fineLen(10, lb) }, (_, i) => Number(bits >> BigInt(8 * i) & 255n));
+    const b = Uint8Array.from({ length: SRP.fineLen(10, 3 * lb) }, (_, i) => Number(bits >> BigInt(8 * i) & 255n));
     assert.deepEqual([...SRP.decodeFine(b, 10, lb)], v, `lb=${lb}`);
   }
+});
+
+test('刻みの粗い軸は、セルの中の何番目かだけを書き、下位ビットに戻る', () => {
+  for (const lb of [1, 4, 5, 9]) for (const k of [2, 10, 25, 1000]) for (const r of [0, 1, k - 1]) for (const o of [-70003, 0, 12345]) {
+    const side = 2 ** lb, g = SRP.coarse(o, lb, k, r);
+    for (const cell of [0, 1, 517, 1023]) { // セルの中で k の倍数 + r になる値を、総当たりで並べる
+      const all = Array.from({ length: side }, (_, l) => l).filter(l => (o + cell * side + l - r) % k === 0);
+      assert.ok(all.length <= 2 ** g.bits, `ビットが足りない lb=${lb} k=${k}`);
+      all.forEach((l, i) => assert.equal(SRP.unfold(i, cell, g), l, `lb=${lb} k=${k} r=${r} o=${o}`));
+    }
+  }
+  const grid = [SRP.coarse(-7, 5, 10, 3), SRP.coarse(0, 5, 1, 0), SRP.coarse(99, 5, 25, 23)]; // 2、5、1ビットの軸を続けて詰める
+  assert.deepEqual(grid.map(g => g.bits), [2, 5, 1]);
+  const stored = [2, 31, 0, 1, 17, 0, 0, 8, 0], cells = [1, 2, 3], pos = Uint32Array.from(cells, c => c | c << 10 | c << 20); let bits = 0, at = 0;
+  stored.forEach((x, i) => { bits += x * 2 ** at; at += grid[i % 3].bits; });
+  const b = Uint8Array.from({ length: SRP.fineLen(3, 8) }, (_, i) => bits / 2 ** (8 * i) & 255);
+  assert.deepEqual([...SRP.decodeFine(b, 3, 5, grid, pos)], stored.map((x, i) => SRP.unfold(x, cells[i / 3 | 0], grid[i % 3])));
 });
 
 test('ヘッダーの位置は仕様書どおり', () => {
@@ -46,6 +63,8 @@ test('SRPでないファイルと、対応していない版は読まない', ()
   b[5] = 6; // 版0.6は同じ段の点からも予測していたので、版0.7以降の復号器では正しく戻らない
   assert.throws(() => SRP.readHeader(b), /not supported/);
   b[5] = 7; // 版0.7は取得順の時刻の文脈が少ない
+  assert.throws(() => SRP.readHeader(b), /not supported/);
+  b[5] = 10;
   assert.throws(() => SRP.readHeader(b), /not supported/);
 });
 
