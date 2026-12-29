@@ -163,7 +163,7 @@ impl Survey<'_> {
         let le = |v: &[u16]| v.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
         let attrs = squeeze(&mut z, &le(&self.attrs.freq));
         // which node is in which page, breadth first
-        let size = self.page.unwrap_or(if self.nodes.len() > 4096 { 256 } else { 4096 });
+        let size = self.page.unwrap_or(if self.nodes.len() > 4096 { 1024 } else { 4096 });
         let mut pages = vec![];
         let mut now: Vec<usize> = self.trees.iter().map(|t| self.plan(size, vec![t.first], &mut pages)).collect();
         while !now.is_empty() {

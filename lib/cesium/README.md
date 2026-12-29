@@ -33,7 +33,7 @@ const hit = await srp.pick(viewer.camera.getPickRay(position)); // hit.xyz、hit
 
 - Cesiumの `Resource` を継承し、`clone`、`fetchJson`、`fetchArrayBuffer` を差し替える。何をどの順に読むかは、Cesiumが決める
 - 1つの段（塊の中の一区切り）を1タイルにする。塊の途中の段で止められる
-- 分割された索引は、Cesiumが必要としたときに外部タイルセットとして読む
+- 分割された索引は、Cesiumが必要としたときに外部タイルセットとして展開する。圧縮されたままのデータは、近い塊を表示したときに先に読んでおく
 - 座標は、元の整数のままGPUへ渡し、塊ごとの1次式で地球上に置く。曲がりが0.5 mmを超える大きな塊だけは、2次式で計算したメートルの値（float32）を渡す。試験データでの、厳密な換算とのずれは最大0.02 mm
 - 色は、LASのsRGBからglTFの線形の値に直す
 

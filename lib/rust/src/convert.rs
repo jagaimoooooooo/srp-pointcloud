@@ -15,7 +15,7 @@ const USAGE: &str = "usage: srp-convert a.laz[,b.laz] [name=c.laz ...] out.srp
        srp-convert append city.srp survey.laz [more] [options]    adds a later survey; what is in the file stays as it is
        srp-convert verify city.srp    srp-convert restore city.srp out.las [source number]
   files joined by \",\" form one survey; every further argument is a separate layer, e.g. 2019=old.laz 2024=new.laz
-  --page=N  nodes per index page (default: 256 in a file of more than 4096 nodes, else 4096)
+  --page=N  nodes per index page (default: 1024 when this conversion makes more than 4096 nodes, else 4096)
   --no-overlap    keep overlapping strips in one tree    --box=minx,miny,maxx,maxy
   --dump=dir  also write the records node by node: rec.bin and nodes.json
   --threads=N  CPU cores to use (default: all, at most 8). Fewer cores also need less memory";
