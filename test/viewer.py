@@ -2,7 +2,7 @@
 and a file whose index is split into pages shows as many points as the same file in one page. usage: python3 test/viewer.py"""
 import asyncio, os, shutil, subprocess, sys, tempfile
 from playwright.async_api import async_playwright
-from browser import PUBLIC, open_demo, serve
+from browser import PUBLIC, WINDOWS_CHROME, open_demo, serve
 from las import NATIVE as PROG
 
 HOME = 'shizuoka-center.srp'
@@ -42,6 +42,36 @@ async def exact(p, errors):
         except Exception:
             pass
         r.append(await page.evaluate("({need:eng.srp.exNeed,have:eng.srp.exHave,complete:eng.srp.shown>=eng.srp.want})"))
+    await browser.close()
+    return r
+
+
+async def entry(p, errors, width, height):
+    """the entry (viewer/index.html, CesiumJS since #93): all three formats open and draw points at the start of the route"""
+    path = os.environ.get('CHROME') or shutil.which('google-chrome') or shutil.which('chromium') or next((c for c in WINDOWS_CHROME if os.path.isfile(c)), None)
+    browser = await p.chromium.launch(executable_path=path, args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
+    page = await browser.new_page(viewport={'width': width, 'height': height})
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    # Track each tileset before it is added to the scene and starts requesting tiles.
+    await page.add_init_script("""(() => {
+      const failures = [];
+      window.__entryTileFailures = failures;
+      Object.defineProperty(window, '__cmp', { configurable: true, set(cmp) {
+        Object.defineProperty(window, '__cmp', { configurable: true, enumerable: true, writable: true, value: cmp });
+        for (const k of ['copc', 'tiles', 'srp']) {
+          let tileset = cmp.sets[k];
+          const track = t => t?.tileFailed.addEventListener(e => failures.push({format: k, message: e.message}));
+          track(tileset);
+          Object.defineProperty(cmp.sets, k, { configurable: true, enumerable: true, get: () => tileset, set: t => { tileset = t; track(t); } });
+        }
+      } });
+    })();""")
+    await page.goto(serve().rsplit('/', 1)[0] + '/index.html')
+    try:
+        await page.wait_for_function("window.__cmp&&['copc','tiles','srp'].every(k=>{const t=__cmp.sets[k];return t&&t.tilesLoaded&&t.statistics.numberOfPointsSelected>0})", timeout=120000, polling=500)
+    except Exception:
+        pass
+    r = await page.evaluate("(()=>{const failures=window.__entryTileFailures??[], probe='__entry_failure_probe__';window.__cmp?.sets.srp?.tileFailed.raiseEvent({message:probe});const failureMonitor=failures.some(e=>e.format==='srp'&&e.message===probe);if(failureMonitor)failures.splice(failures.findIndex(e=>e.format==='srp'&&e.message===probe),1);return{formats:Object.fromEntries(['copc','tiles','srp'].map(k=>{const t=window.__cmp?.sets[k];return[k,{points:t?.statistics.numberOfPointsSelected??0,loaded:!!t?.tilesLoaded,note:document.getElementById('c-'+k).textContent}]})),tileFailures:[...failures],failureMonitor}})()")
     await browser.close()
     return r
 
@@ -96,6 +126,19 @@ async def main():
         print('index in one page', one, 'in many', many, sep='\n  ')
         if not (one['pages'] == 0 < many['pages'] and one['shown'] == one['want'] == many['shown'] == many['want'] > 0):
             bad.append('split index')
+        if os.path.isfile(os.path.join(PUBLIC, 'cesium', 'vendor', 'cesium', 'Cesium.js')):
+            for width, height in ((1280, 800), (390, 844)):
+                r = await entry(p, errors, width, height)
+                print(f'entry (CesiumJS, {width}px)', r, sep='\n  ')
+                bad += [f'entry {width}px ' + k for k, v in r['formats'].items() if not (v['points'] > 0 and v['loaded'])]
+                if not r['failureMonitor']:
+                    bad.append(f'entry {width}px tile failure monitor')
+                if r['tileFailures']:
+                    bad.append(f'entry {width}px tile failures: {r["tileFailures"]}')
+        else:  # in CI (test.yml builds it) a missing CesiumJS is a failure, not a skip
+            print('entry (CesiumJS): skipped, viewer/cesium/vendor/ is missing (npm run build:cesium)')
+            if os.environ.get('CI'):
+                bad.append('entry: no CesiumJS')
     print('errors:', errors or 'none', '| not complete:', bad or 'none')
     return 1 if errors or bad else 0
 
