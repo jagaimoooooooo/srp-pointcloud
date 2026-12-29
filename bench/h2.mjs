@@ -2,7 +2,8 @@
 // started with --ignore-certificate-errors). As on a real host, many requests share one connection; the test server of test/browser.py speaks
 // HTTP/1.0, where Chrome keeps 6 connections. Point cloud files are sent with no-store, so that every run reads them again. Prints the port.
 import http2 from 'node:http2'; import crypto from 'node:crypto'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
-const root = path.resolve(fileURLToPath(new URL('../viewer/', import.meta.url))), TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.txt': 'text/plain; charset=utf-8' };
+const root = path.resolve(process.argv[2] || fileURLToPath(new URL('../viewer/', import.meta.url))), // argv[2]: another site, e.g. the viewer/ of the commit before (bench/run.mjs)
+      TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.txt': 'text/plain; charset=utf-8' };
 
 // a self-signed certificate for localhost, in DER by hand (no openssl here)
 const tlv = (tag, ...p) => { const b = Buffer.concat(p.map(x => Buffer.from(x))), n = b.length; return Buffer.concat([Buffer.from([tag, ...(n < 128 ? [n] : n < 256 ? [0x81, n] : [0x82, n >> 8, n & 255])]), b]); }, seq = (...p) => tlv(0x30, ...p);
