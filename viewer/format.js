@@ -1,6 +1,6 @@
 // SRP v0.8 to v0.10 draft reader (same code as the converter uses)
 self.SRP = (() => {
-// SRP v0.8 and v0.9 draft - shared by the converter, the tools and the browser viewer (no dependencies)
+// SRP v0.8 to v0.10 draft - shared by the converter, the tools and the browser viewer (no dependencies)
 const MAGIC = 0x1a505253, HEADER = 256, NCTX = 426, MODEL = NCTX * 64 * 2, ACTX = 102, AMODEL = ACTX * 64 * 2, REGIONS = ['core', 'fine', 'class', 'style', 'cold'];
 // Points are chosen in steps. Step k holds the points that keep a distance of spacing(h, k) to all points chosen before,
 // so every step covers the whole scene evenly and has about twice the points of the step before. A segment is one step of one node

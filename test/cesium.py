@@ -1,6 +1,6 @@
 """lib/cesium in a real browser with the CesiumJS of node_modules: a file with a split index and an appended survey is shown
 completely, every point is in its place, and a click gives the record of the source file. usage: python3 test/cesium.py"""
-import asyncio, os, shutil, struct, subprocess, sys, tempfile
+import asyncio, base64, json, os, shutil, struct, subprocess, sys, tempfile
 import numpy as np
 from playwright.async_api import async_playwright
 from browser import WINDOWS_CHROME, serve
@@ -34,6 +34,17 @@ CLASS = """async () => { const o = { Cesium, project: M.japanPlane(8) }, open = 
 
 PICK = """async () => { const out = []; for (const [p, H] of s.parts.entries()) for (const nd of H.known.filter(q => q.used).slice(0, 3)) { const wasm = await (await fetch('lib/core/codec.wasm')).arrayBuffer(), K = await SRP.createCodec(wasm); K.setModel(H.model); const file = new Uint8Array(await (await fetch('a.srp')).arrayBuffer()), r = K.decode(nd.seg.map((o, q) => file.subarray(o, o + nd.segLen[q])), nd.count, nd), low = SRP.decodeFine(file.subarray(nd.fine, nd.fine + nd.fineLen), nd.n, nd.lb, nd.grid, r.pos), j = nd.count[0] >> 1, raw = [0, 1, 2].map(c => SRP.nodeOrigin(H, nd, c) + (r.pos[j] >>> 10 * c & 1023) * 2 ** nd.lb + low[3 * j + c]), to = s.place(H, ...raw), up = Cesium.Cartesian3.normalize(to, new Cesium.Cartesian3()), from = Cesium.Cartesian3.add(to, Cesium.Cartesian3.multiplyByScalar(up, 100, new Cesium.Cartesian3()), new Cesium.Cartesian3()), ray = new Cesium.Ray(from, Cesium.Cartesian3.negate(up, up)), h = await s.pick(ray, { angle: 1e-6 }); out.push({ want: raw, part: p, got: h && { raw: h.raw, part: h.part, a: { intensity: h.attributes.intensity, class: h.attributes.class, source: h.attributes.source, user: h.attributes.user }, off: Cesium.Cartesian3.distance(h.position, to) } }); }
  const away = await s.pick(new Cesium.Ray(s.place(s.parts[0], 0, 0, 1e6), Cesium.Cartesian3.normalize(s.place(s.parts[0], 0, 0, 1e6), new Cesium.Cartesian3()))); return { out, away }; }"""
+
+
+async def old(page, p):  # in these files the class is in one block with the intensity: it is read and left out
+    out = {}
+    with open(os.path.join(ROOT, 'test', 'old.json')) as f:
+        files = json.load(f)
+    for name, data in files.items():
+        with open(p('old.srp'), 'wb') as f:
+            f.write(base64.b64decode(data))
+        out[name] = await page.evaluate(CLASS.replace("'a.srp'", f"'old.srp?{name}'"))
+    return all(not r['wrong'] and not r['lit'] and r['points'] > 0 for r in out.values()), {k: r['points'] for k, r in out.items()}
 
 
 async def main():
@@ -76,6 +87,7 @@ async def main():
             r = await page.evaluate(CLASS)
             want = {f'{i}/{c}': int(k) for i, (rec, at, low) in enumerate(((recs[0], 15, 31), (recs[1], 16, 255))) for c, k in zip(*np.unique(rec[:, at] & low, return_counts=True))}
             check('the class alone, step by step', r['points'] == 100000 and not r['wrong'] and not r['lit'] and not r['read'] and r['hist'] == want, {k: r[k] for k in r if k != 'hist'})
+            check('the class alone, from files of versions 0.8 and 0.9', *(await old(page, p)))
             r = await page.evaluate(SHOW, [{'layers': ['new']}, .0001])
             check('one layer alone', r['done'] and not r['bad'] and r['shown'] == 30000, r)
             r = await page.evaluate(SHOW, [{}, 20])

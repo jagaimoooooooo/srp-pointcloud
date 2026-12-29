@@ -1,4 +1,4 @@
-//! LAS / LAZ / COPC -> SRP 0.8 or 0.9 draft, with codec.c. It never holds all points: they go through files next to the output, sorted by place.
+//! LAS / LAZ / COPC -> SRP 0.10 draft, with codec.c. It never holds all points: they go through files next to the output, sorted by place.
 //! Until #65 a Node.js converter made the same tree and the same codes (only the deflate library differed); this is the one converter now.
 use crate::codec::{self, Codec, Model};
 use crate::crew::{each, me, sum};

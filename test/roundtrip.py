@@ -3,7 +3,7 @@
 Covers extra bytes, waveform packets, exact duplicates, dense spots, tiny files, layers, split index pages,
 appended surveys, a flipped byte and a file that is cut off. usage: python3 test/roundtrip.py
 """
-import json, os, pathlib, struct, subprocess, sys, tempfile
+import base64, json, os, pathlib, struct, subprocess, sys, tempfile
 import lazrs
 import numpy as np
 from las import LEN, NATIVE, PROG, body, load, make, pack
@@ -262,6 +262,29 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     r = run('append', p('h.srp'), p('g0.las') + ',' + p('g1.las'))
     ok, note = intact(p('h.srp'))
     check('a part with coarse steps behind one without', r.returncode == 0 and ok and ' 2 parts' in note, r.stderr[-300:] + note)
+
+    # small files that the converters of versions 0.8 and 0.9 wrote from synthetic points: they still open, and a new part can follow
+    for name, data in json.loads(load(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'old.json'))).items():
+        with open(p('old.srp'), 'wb') as f:
+            f.write(base64.b64decode(data))
+        check(f'version {name} verify', *intact(p('old.srp')))
+        c, d = run('restore', p('old.srp'), p('b.las')), run('append', p('old.srp'), p('g0.las'))
+        ok, note = intact(p('old.srp'))
+        check(f'version {name} restore, and a part of version 0.10 behind it', c.returncode == 0 and d.returncode == 0 and ok and ' 2 parts' in note, c.stderr[-300:] + d.stderr[-300:] + note)
+
+    # no RGB and intensities below 256: the display colour holds them, and the intensity region is empty
+    make(p('i.las'), 6, 0, 51, 30000)
+    raw = bytearray(load(p('i.las')))
+    at = struct.unpack_from('<I', raw, 96)[0]
+    raw[at + 13::30] = bytes(len(raw[at + 13::30]))
+    with open(p('i.las'), 'wb') as f:
+        f.write(raw)
+    run('convert', p('i.las'), p('i.srp'))
+    check('no intensity region verify', *intact(p('i.srp')))
+    b = load(p('i.srp'))
+    check('no intensity region is empty', b[128:136] == b[136:144])
+    run('restore', p('i.srp'), p('b.las'))
+    check('no intensity region restore', same(body(load(p('i.las'))), body(load(p('b.las')))))
 
     make(p('s.las'), 3, 0, 9, 3)
     run('convert', p('s.las'), p('s.srp'))
