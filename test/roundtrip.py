@@ -307,12 +307,20 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     r = run('append', p('cut.srp'), p('e4.las'))
     check('nothing is appended to a cut file', r.returncode != 0 and load(p('cut.srp')) == after[:-9], r.stderr[-300:])
 
-    with open(p('two.srp'), 'wb') as f:  # two appends at the same time: one of them was lost, or cut into the other
-        f.write(before)
-    both = [subprocess.Popen([NATIVE, 'append', p('two.srp'), p(n)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True) for n in ('e4.las', 'e5.las')]
-    errors = [q.communicate(timeout=120)[1] for q in both]
-    ok, note = intact(p('two.srp'))
-    check('two appends at once are both in the file', all(q.returncode == 0 for q in both) and ok and f'{sum(map(len, (A, B, C, D, E)))} points' in note, note + ''.join(errors)[-300:])
+    if os.name != 'nt':  # an append waits while another one writes. Without that, one of two at once was lost
+        import fcntl
+        with open(p('two.srp'), 'wb') as f:
+            f.write(before)
+        with open(p('two.srp'), 'rb') as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            q = subprocess.Popen([NATIVE, 'append', p('two.srp'), p('e4.las')], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+            try:
+                q.wait(5)
+            except subprocess.TimeoutExpired:
+                pass
+            waited = q.poll() is None and load(p('two.srp')) == before
+        error = q.communicate(timeout=120)[1]
+        check('an append waits for the one that is writing, then adds', waited and q.returncode == 0 and 'waiting' in error and len(load(p('two.srp'))) > len(before), error[-300:])
 
     with open(p('rest.srp'), 'wb') as f:  # an append that was killed leaves something behind the last part
         f.write(before + b'x' * 100001)

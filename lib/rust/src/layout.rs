@@ -325,7 +325,7 @@ impl Survey<'_> {
         // a complete part behind the old end. The pointer to it is written last: until then readers see the old file
         // one append at a time: a second one would cut off what the first is writing. It waits, then adds behind the first
         let mut f = open_alone(path).map_err(named)?;
-        let (pointer, old) = last_part(path)?;
+        let (pointer, old) = last_part_of(&f, path)?;
         let at = old.next_multiple_of(16);
         f.set_len(old).map_err(named)?;
         f.seek(SeekFrom::Start(at))?;
@@ -361,31 +361,44 @@ fn open_alone(path: &std::path::Path) -> std::io::Result<File> {
             }
         }
     }
-    #[cfg(not(windows))]
-    {
+    #[cfg(unix)]
+    loop {
+        use std::os::unix::fs::MetadataExt;
         let f = how.open(path)?;
         // some drives have no locks: append as before there
-        #[cfg(unix)]
-        if let Err(e) = f.lock() {
-            if e.kind() != std::io::ErrorKind::Unsupported {
-                return Err(e);
-            }
+        if let Err(std::fs::TryLockError::WouldBlock) = f.try_lock() {
+            eprintln!("{}: another srp-convert is adding to this file, waiting", path.display());
+            f.lock()?;
         }
-        Ok(f)
+        // a conversion may have put a new file under this name while we waited: add to that one
+        let (ours, now) = (f.metadata()?, std::fs::metadata(path)?);
+        if (ours.dev(), ours.ino()) == (now.dev(), now.ino()) {
+            return Ok(f);
+        }
     }
+    #[cfg(not(any(unix, windows)))]
+    how.open(path)
 }
 
 /// Where the last part of a file has its pointer to the next one, and where it ends. What follows is left from an append that was interrupted
 pub fn last_part(path: &std::path::Path) -> Res<(u64, u64)> {
     let bad = |e: &str| format!("{}: {e}, nothing was added", path.display());
-    let f = File::open(path).map_err(|e| bad(&e.to_string()))?;
+    // fails here, before the conversion, if the file cannot be written
+    if std::fs::metadata(path).is_ok_and(|m| m.permissions().readonly()) {
+        return Err(bad("the file is read-only").into());
+    }
+    last_part_of(&File::open(path).map_err(|e| bad(&e.to_string()))?, path)
+}
+/// the same for a file that is open already; path: for messages
+fn last_part_of(f: &File, path: &std::path::Path) -> Res<(u64, u64)> {
+    let bad = |e: &str| format!("{}: {e}, nothing was added", path.display());
     let size = f.metadata()?.len();
     let mut at = 0;
     loop {
         if size.saturating_sub(at) < HEADER {
             return Err(bad("the file is incomplete").into());
         }
-        let h = slice(&f, at, at + HEADER)?;
+        let h = slice(f, at, at + HEADER)?;
         if &h[..4] != b"SRP\x1a" || h[4] != 0 || !(8..=9).contains(&h[5]) {
             return Err(bad("not an SRP file of the version that this converter writes").into());
         }
@@ -396,7 +409,7 @@ pub fn last_part(path: &std::path::Path) -> Res<(u64, u64)> {
         if size - at < length {
             return Err(bad("the file is incomplete").into());
         }
-        if needs(&f, at, length, &h)?.is_none_or(|n| n > length) {
+        if needs(f, at, length, &h)?.is_none_or(|n| n > length) {
             return Err(bad("the length of a part does not fit what is in it").into());
         }
         if next == 0 {

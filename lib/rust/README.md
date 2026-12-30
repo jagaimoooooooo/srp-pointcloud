@@ -48,6 +48,8 @@ target/release/srp-convert restore output.srp back.las [番号]   # 1つの元�
 | Rust版 | 21.9秒 | 21.6秒 |
 | Node版（`verify.mjs`、`restore.mjs`） | 17.6秒 | 17.8秒 |
 
+復元の時間は、復元が検査値を確かめるようになる前（#161より前）の値。
+
 復元したLASは、Node版とバイト単位で同じ（259,398,543バイト）。Rust版が遅いのは、WindowsのGCC（MinGW）が、スレッドごとの変数を関数呼び出しで扱うため（emutls）。試しにスレッドごとにしない版を作ると、検査は14.7秒だった。変換も同じ影響を受けているはずで、別に直す。
 
 ## 劣る点と、まだのこと
