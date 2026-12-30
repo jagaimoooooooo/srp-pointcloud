@@ -16,7 +16,7 @@ window.open_ = (o = {}) => M.SrpSource.open('a.srp', { Cesium, project: M.japanP
 PLACES = """async opt => { const s = await open_(opt), wasm = await (await fetch('lib/core/codec.wasm')).arrayBuffer(), file = new Uint8Array(await (await fetch('a.srp')).arrayBuffer()), out = { points: 0, wrong: 0, worst: 0, pages: 0, curved: 0, coarse: 0 };
  for (const [p, H] of s.parts.entries()) { const K = await SRP.createCodec(wasm); K.setModel(H.model); for (let i = 0; i < H.known.length; i++) { const nd = H.known[i]; if (nd.page) { await s.page(p, nd); out.pages++; }
   const r = K.decode(nd.seg.map((o, q) => file.subarray(o, o + nd.segLen[q])), nd.count, nd), low = SRP.decodeFine(file.subarray(nd.fine, nd.fine + nd.fineLen), nd.n, nd.lb, nd.grid, r.pos), k = 2 ** nd.lb; let j = 0;
-  for (const part of opt.attributes ? ['all'] : nd.seg.keys()) { const g = await s.tile(p, nd, String(part)), dv = new DataView(g), l = dv.getUint32(12, true), J = JSON.parse(new TextDecoder().decode(new Uint8Array(g, 20, l))), a = J.accessors[0], f = a.componentType === 5126, w = f ? 3 : 4, P = f ? new Float32Array(g, 28 + l, 3 * a.count) : new Uint16Array(g, 28 + l, 4 * a.count), M = J.nodes[0].matrix; if (nd.A.Q) out.curved++; if (nd.grid) out.coarse++;
+  for (const part of opt.attributes === true ? ['all'] : nd.seg.keys()) { const g = await s.tile(p, nd, String(part)), dv = new DataView(g), l = dv.getUint32(12, true), J = JSON.parse(new TextDecoder().decode(new Uint8Array(g, 20, l))), a = J.accessors[0], f = a.componentType === 5126, w = f ? 3 : 4, P = f ? new Float32Array(g, 28 + l, 3 * a.count) : new Uint16Array(g, 28 + l, 4 * a.count), M = J.nodes[0].matrix; if (nd.A.Q) out.curved++; if (nd.grid) out.coarse++;
    for (let q = 0; q < a.count; q++, j++) { out.points++; const v = [0, 1, 2].map(c => (r.pos[j] >>> 10 * c & 1023) * k + low[3 * j + c]), x = [P[w * q], P[w * q + 1], P[w * q + 2]]; if (!nd.A.Q && x.some((y, c) => y !== v[c])) out.wrong++; if (q % 37 === 0) { const G = [0, 1, 2].map(e => M[e] * x[0] + M[4 + e] * x[1] + M[8 + e] * x[2] + M[12 + e]), T = s.local(H, ...nd.A.o.map((y, c) => y + v[c])); out.worst = Math.max(out.worst, Math.hypot(G[0] - T[0], -G[2] - T[1], G[1] - T[2])); } } } if (j !== nd.n) out.wrong++; } } s.destroy(); return out; }"""
 
 # lets Cesium choose and load the tiles. sse close to 0: everything
@@ -31,7 +31,7 @@ SHARPEN = """async ([pixels, at, sleepy, turned]) => { const gl = viewer.scene.c
  const own = s[at]; if (at) s[at] = () => Promise.reject(new Error('lost')); const given = [], make = s.tile; s.tile = async (...a) => { const g = await make.apply(s, a); if (a[4]) given.push([a, g.slice(0)]); return g; }; let tried = 0; const T = s.tile; s.tile = (...a) => { tried++; return T(...a); };
  const stop = s.sharpen(t, S, { pixels }), seen = new Set(), off = t.tileVisible.addEventListener(q => seen.add(q)), end = performance.now() + 30000; let least = Infinity, calm = 0, asked = true; S.requestRender = () => { asked = true; };
  while (calm < 8 && performance.now() < end) { if (!sleepy || asked) { asked = false; least = Math.min(least, lit()); frames++; } await new Promise(r => setTimeout(r, 5)); calm = t.tilesLoaded && !s.sharpening && !(sleepy && asked) ? calm + 1 : 0; } delete S.requestRender; const last = lit(); stop(); off(); s.tile = make; if (at) s[at] = own;
- const e = await open_(), same = (a, b) => { const x = new Uint8Array(a), y = new Uint8Array(b); return x.length === y.length && x.every((v, i) => v === y[i]); }; let equal = 0; for (const [[p, nd, part], g] of given) if (same(g, await e.tile(p, nd, part))) equal++; e.destroy();
+ const e = await open_({ attributes: s.attributes }), same = (a, b) => { const x = new Uint8Array(a), y = new Uint8Array(b); return x.length === y.length && x.every((v, i) => v === y[i]); }; let equal = 0; for (const [[p, nd, part], g] of given) if (same(g, await e.tile(p, nd, part))) equal++; e.destroy();
  return { done: calm >= 8, bad, empty, total, least, last, tried, made: given.length, equal, swapped: [...seen].filter(q => s.sharp.has(q) && !q.expireDate).length, left: s.fresh.size, frames, visible: seen.size }; }"""
 
 # a tile that waits for its swap leaves the memory of Cesium before Cesium asks for it (the camera moves too fast), and comes back: drawing must go on. Then: stop, unload, start again
@@ -39,6 +39,15 @@ AWAY = """async () => { const S = viewer.scene, C = viewer.camera, errors = [], 
  const count = () => { const q = new Set(), f = t.tileVisible.addEventListener(x => q.add(x)); viewer.render(); f(); return [q.size, [...q].filter(x => s.sharp.has(x) && !x.expireDate).length]; }, leave = async () => { C.lookRight(Math.PI); for (let i = 0; i < 3; i++) { viewer.render(); await nap(); } t.trimLoadedTiles(); for (let i = 0; i < 3; i++) { viewer.render(); await nap(); } const left = t.statistics.numberOfTilesWithContentReady; C.setView(home); return left; };
  let stop = s.sharpen(t, S, { pixels: 0 }); const end = performance.now() + 30000; while (!s.fresh.size && performance.now() < end) { viewer.render(); await nap(); } const waiting = s.fresh.size; t.cullRequestsWhileMovingMultiplier = 1e12; for (let i = 0; i < 3; i++) { C.moveRight(.01); viewer.render(); await nap(); } const held = s.fresh.size, left = await leave(), fresh = s.fresh.size; t.cullRequestsWhileMovingMultiplier = 60; await calm(); const back = count();
  stop(); await leave(); await calm(); const rough = count(); stop = s.sharpen(t, S, { pixels: 0 }); await calm(); const again = count(); s.destroy(); off(); return { errors, waiting, held, left, fresh, back, rough, again, stopped: s.stops.size === 0 }; }"""
+
+# the class alone (#4): the tiles are steps without intensity, their classes are those of the whole-node tiles, which have the intensity as well
+CLASS = """async () => { const o = { Cesium, project: M.japanPlane(8) }, open = attributes => M.SrpSource.open('a.srp', { ...o, attributes }), whole = await open(true), alone = await open('class'), hist = {}, light = {}; let points = 0, wrong = 0, lit = 0;
+  const values = g => { const l = new DataView(g).getUint32(12, true), J = JSON.parse(new TextDecoder().decode(new Uint8Array(g, 20, l))), v = J.bufferViews[2], n = J.accessors[2].count; return new Uint16Array(g, 28 + l + v.byteOffset, 2 * n); };
+  const all = async (s, p, nd, part) => values(await s.tile(p, nd, part)), load = async (p, a, b) => { if (a.page) { await whole.page(p, a); await alone.page(p, b); }
+    if (a.seg.length) { const w = await all(whole, p, a, 'all'); let i = 0; for (const k of b.seg.keys()) { const c = await all(alone, p, b, String(k)); for (let j = 0; j < c.length; j += 2, i += 2) { wrong += c[j] !== w[i]; lit += c[j + 1]; const h = p + '/' + c[j]; hist[h] = (hist[h] || 0) + 1; const q = p + '/' + w[i + 1]; light[q] = (light[q] || 0) + 1; } } wrong += i !== w.length; points += i / 2; }
+    for (const [i, q] of a.kids.entries()) await load(p, q, b.kids[i]); };
+  for (const [p, H] of whole.parts.entries()) for (const [i, t] of H.trees.entries()) await load(p, t[0], alone.parts[p].trees[i][0]);
+  whole.destroy(); alone.destroy(); return { points, wrong, lit, hist, light }; }"""
 
 PICK = """async () => { const out = []; for (const [p, H] of s.parts.entries()) for (const nd of H.known.filter(q => q.used).slice(0, 3)) { const wasm = await (await fetch('lib/core/codec.wasm')).arrayBuffer(), K = await SRP.createCodec(wasm); K.setModel(H.model); const file = new Uint8Array(await (await fetch('a.srp')).arrayBuffer()), r = K.decode(nd.seg.map((o, q) => file.subarray(o, o + nd.segLen[q])), nd.count, nd), low = SRP.decodeFine(file.subarray(nd.fine, nd.fine + nd.fineLen), nd.n, nd.lb, nd.grid, r.pos), j = nd.count[0] >> 1, raw = [0, 1, 2].map(c => SRP.nodeOrigin(H, nd, c) + (r.pos[j] >>> 10 * c & 1023) * 2 ** nd.lb + low[3 * j + c]), to = s.place(H, ...raw), up = Cesium.Cartesian3.normalize(to, new Cesium.Cartesian3()), from = Cesium.Cartesian3.add(to, Cesium.Cartesian3.multiplyByScalar(up, 100, new Cesium.Cartesian3()), new Cesium.Cartesian3()), ray = new Cesium.Ray(from, Cesium.Cartesian3.negate(up, up)), h = await s.pick(ray, { angle: 1e-6 }); out.push({ want: raw, part: p, got: h && { raw: h.raw, part: h.part, a: { intensity: h.attributes.intensity, class: h.attributes.class, source: h.attributes.source, user: h.attributes.user }, off: Cesium.Cartesian3.distance(h.position, to) } }); }
  const away = await s.pick(new Cesium.Ray(s.place(s.parts[0], 0, 0, 1e6), Cesium.Cartesian3.normalize(s.place(s.parts[0], 0, 0, 1e6), new Cesium.Cartesian3()))); return { out, away }; }"""
@@ -78,16 +87,23 @@ async def main():
                 return page
 
             page = await view()
-            for name, opt in (('steps', {}), ('whole nodes with attributes', {'attributes': True})):
+            for name, opt in (('steps', {}), ('whole nodes with attributes', {'attributes': True}), ('steps with the class', {'attributes': 'class'})):
                 r = await page.evaluate(PLACES, opt)
                 check(f'{name}: every point in its place', r['points'] == 100000 and not r['wrong'] and r['worst'] < .001 and r['pages'] > 0 and r['coarse'] > 0, r)
+            r = await page.evaluate(CLASS)
+            want = {f'{i}/{c}': int(k) for i, (rec, at, low) in enumerate(((recs[0], 15, 31), (recs[1], 16, 255))) for c, k in zip(*np.unique(rec[:, at] & low, return_counts=True))}
+            check('the class alone, step by step', r['points'] == 100000 and not r['wrong'] and not r['lit'] and r['hist'] == want, {k: r[k] for k in ('points', 'wrong', 'lit')})
+            want = {f'{i}/{c}': int(k) for i, rec in enumerate(recs) for c, k in zip(*np.unique(rec[:, 12:14].copy().view('<u2'), return_counts=True))}
+            check('whole nodes carry the intensity', r['light'] == want, len(want))
             r = await page.evaluate(SHOW, [{'layers': ['new']}, .0001])
             check('one layer alone', r['done'] and not r['bad'] and r['shown'] == 30000, r)
+            r = await page.evaluate(SHOW, [{'attributes': 'class'}, .0001])
+            check('with the class: Cesium shows all points', r['done'] and not r['bad'] and r['shown'] == r['total'] == 100000, r)
             r = await page.evaluate(SHOW, [{}, 20])
             check('far away: only a part is loaded', r['done'] and not r['bad'] and 0 < r['shown'] < r['total'], r)
             r = await page.evaluate(SHOW, [{}, .0001])
             check('close: Cesium shows all points of both surveys', r['done'] and not r['bad'] and r['shown'] == r['total'] == 100000, r)
-            for name, opt in (('sharpen', {'exact': False}), ('sharpen, whole nodes', {'exact': False, 'attributes': True})):
+            for name, opt in (('sharpen', {'exact': False}), ('sharpen, whole nodes', {'exact': False, 'attributes': True}), ('sharpen, the class', {'exact': False, 'attributes': 'class'})):
                 still = lambda r: r['done'] and not r['bad'] and r['empty'] < 100 and r['least'] > .9 * r['total'] > 1000 and not r['left']
                 await page.evaluate(SHOW, [opt, .0001])
                 r = await page.evaluate(SHARPEN, [1e9, None, False, 0])
