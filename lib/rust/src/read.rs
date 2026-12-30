@@ -799,9 +799,13 @@ fn restore(inp: &str, outp: &str, which: &str) -> Res<()> {
     // what the header says about the points
     let (mut rets, mut lo, mut hi, mut n) = ([0u64; 16], [i64::MAX; 3], [i64::MIN; 3], 0u64);
     let few = if head[104] & 63 < 6 { 7 } else { 15 };
-    for &q in &s.order {
+    for (at, &q) in s.order.iter().enumerate() {
         let nd = &s.nodes[q];
         let (mut rec, which) = s.records(&f, nd)?;
+        // damaged data decodes to wrong points without an error, so every node is compared before it is written
+        if Some(&crc32fast::hash(&rec)) != s.crcs.get(at) {
+            return Err(format!("the file is damaged: level {} node {},{},{} does not match its checksum, nothing was restored", nd.d, nd.x, nd.y, nd.z).into());
+        }
         for i in 0..nd.n {
             if which.as_ref().is_some_and(|c| c.get(i) != Some(&(w as u8))) {
                 continue;
