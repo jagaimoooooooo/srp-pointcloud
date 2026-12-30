@@ -58,4 +58,4 @@ bench/
 
 ## 測るもの
 
-表示は、CesiumJS の入口（`viewer/index.html?measure=<形式>`）で1形式ずつ、経路の始めを開いてから5か所へ移動する。既定はこのPCの GPU で描き、GPUを使えない環境では `--cpu-draw` でSwiftShader（CPU描画）を選べる。結果の条件にはGPUかCPU描画かも出るため、別の描き方の結果を混ぜない。SRP は既定の描き方（途中の段は粗い座標、最後の段は精密、#104）の `srp` と、全部精密の `srp-exact` の両方を測り、最後の視点で精密に描いた点の割合と、粗い座標のずれ（画素）も出す。表の判定は `srp` で決める。条件は3つ：5 Mbps・往復100 ms、100 Mbps・往復20 ms、100 Mbpsで画面の処理を4分の1に落としたもの（展開のWorkerは遅くならない。スマホの再現はまだ）。指標の一覧と採用の基準は `docs/metrics.md`。
+表示は、CesiumJS の入口（`viewer/index.html?measure=<形式>`）で1形式ずつ、経路の始めを開いてから5か所へ移動する。既定はこのPCの GPU で描き、GPUを使えない環境では `--cpu-draw` でSwiftShader（CPU描画）を選べる。結果の条件にはGPUかCPU描画かも出るため、別の描き方の結果を混ぜない。SRP は既定の描き方（途中の段は粗い座標、最後の段は精密、#104）の `srp` と、全部精密の `srp-exact` の両方を測り、最後の視点で精密に描いた点の割合と、粗い座標のずれ（画素）も出す。表の判定は `srp` で決める。`sharpen()`（#114）を使った値は、`bench/cesium.py --keys srp --query "&exact=near"` で測る。条件は3つ：5 Mbps・往復100 ms、100 Mbps・往復20 ms、100 Mbpsで画面の処理を4分の1に落としたもの（展開のWorkerは遅くならない。スマホの再現はまだ）。指標の一覧と採用の基準は `docs/metrics.md`。

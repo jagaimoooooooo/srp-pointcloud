@@ -5,11 +5,15 @@
 // (totalMemoryUsageInBytes), not the page's memory. Not measured here: base and cover (Cesium tells no coverage).
 export function fineShare(tiles) { let need = 0, have = 0; for (const { points, roughPx, exact } of tiles) if (roughPx > 1) { need += points; if (exact) have += points; } return need ? have / need : null; }
 
+// a tile that sharpen() asked for again, once its exact places are on the screen (Cesium clears expireDate then)
+export const sharpened = (source, tile) => { const m = /\d+\/\d+\/\w+(?=\.glb)/.exec(tile.content?.url || ''); return !!m && source.sharp?.get(m[0]) === true && !tile.expireDate; };
+
 export function trackFine(viewer, tileset, source) {
   const cache = new Map(), seen = new Set(), tiles = []; let sum = 0, frames = 0;
   const visible = tile => { const url = tile.content?.url || ''; if (!url) return; let stat = cache.get(url); if (!stat) { const m = /(\d+)\/([^/]+)\/(\d+|all)\.glb/.exec(url); if (!m) return;
     const [, p, id, i] = m, H = source.parts[+p], nd = H.known[+id]; if (!nd) return;
-    stat = { points: 0, roughPx: 0, factor: (2 ** nd.lb - 1) / 2 * Math.max(...H.scale) * 1e3, get exact() { return source.exact || source.sharp?.has(url.match(/\d+\/\d+\/\w+(?=\.glb)/)[0]) || (!nd.kids.length && !nd.page && (i === 'all' || +i === nd.seg.length - 1)); } }; cache.set(url, stat); }
+    stat = { points: 0, roughPx: 0, factor: (2 ** nd.lb - 1) / 2 * Math.max(...H.scale) * 1e3, exact: false, always: source.exact || (!nd.kids.length && !nd.page && (i === 'all' || +i === nd.seg.length - 1)) }; cache.set(url, stat); }
+    stat.exact = stat.always || sharpened(source, tile);
     stat.points = tile.content.pointsLength || 0; stat.roughPx = tile.geometricError > 0 ? stat.factor * tile.getScreenSpaceError(viewer.scene.frameState, false) / (tile.geometricError * 1e3) : 0; seen.add(url); };
   const frame = () => { tiles.length = 0; for (const url of seen) tiles.push(cache.get(url)); const share = fineShare(tiles); if (share !== null) { sum += share; frames++; } seen.clear(); };
   tileset.tileVisible.addEventListener(visible); viewer.scene.postRender.addEventListener(frame);
