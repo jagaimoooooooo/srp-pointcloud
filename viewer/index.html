@@ -33,7 +33,7 @@ footer p{margin:.4rem 0;overflow-wrap:anywhere}
 <main class="ts-track" style="--space:clamp(1.25rem,3.8vw,4rem)">
   <nav class="menu" data-ts-menu><a href="./" rel="home">SRP</a><a href="webgl.html">仕組み</a><a href="webgl.html#spec">仕様</a><a href="cesium/">中心部を見る</a><a href="https://github.com/jagaimoooooooo/srp-pointcloud" data-ts-keep>GitHub</a></nav>
   <h1 class="title"><span>点群を、</span><span>少ない通信で</span><span>表示する</span></h1>
-  <p class="context">SRPは、大きな点群を全部ダウンロードせずにWebで見るためのファイル形式です。同じ763万点を下の画面とは別に1形式ずつ同じ道のりで表示して測ると、通信量はSRPが3.84 MB、3D Tilesが8.03 MB、COPCが13.69 MBでした。<small>模擬5 Mbps、往復100 msの回線で、GPUのあるPCで3回測った中央値です。3D Tilesはmeshopt圧縮です。SRPは途中の段を粗い座標で描くので、位置の精度は同じではありません（全部を精密な座標で描くと5.08 MB）。100 Mbpsで画面の処理を4分の1にした条件では、開いた視点がそろうまでがSRPは1.31秒、3D Tilesは0.79秒で、SRPの方が遅い結果でした。</small></p>
+  <p class="context">SRPは、大きな点群をWebで見るためのファイル形式です。画面に映る部分だけを読むので、通信が少なく済みます。同じ点群を表示して測ると、SRPは3.84 MB、3D Tilesは8.03 MB、COPCは13.69 MBでした。<small>下の画面とは別に、模擬5 Mbps、往復100 msの回線とGPUのあるPCで3回測った中央値です。SRPは表示の途中で位置を少し粗くします（全部正確な位置なら5.08 MB）。端末の処理が遅い条件では、開いた視点がそろうまでSRPは1.31秒、3D Tilesは0.79秒で、SRPの方が遅い結果でした。</small></p>
   <div class="work">
     <div class="views">
       <figure><div class="view"><div id="v-copc"></div></div><figcaption><b>COPC</b><span class="mb" id="c-copc">読み込み中</span><small id="d-copc"></small></figcaption></figure>
@@ -43,8 +43,9 @@ footer p{margin:.4rem 0;overflow-wrap:anywhere}
   </div>
   <div class="other">
     <div class="seek"><button id="play" type="button">飛ぶ</button><input id="t" type="range" min="0" max="1000" value="0" aria-label="道のり"><output id="tv" for="t">0 %</output><button id="again" type="button" title="ブラウザーのキャッシュを空にしてから押す">測り直す</button></div>
-    <p class="note">画面の3つは、静岡駅の北、400×300 mの航空レーザー点群763万点です。点も八分木も同じで、3つともCesiumJSが同じ細かさの指定で描きます。3D Tilesはmeshopt圧縮です。</p>
-    <p class="note">カメラは3つとも同じ道のりを動き、どれかの画面を動かすと残りもついてきます。数字はページを開いてから読んだバイト数と要求の回数です。測り直すときは、先にブラウザーのキャッシュを空にしてください。SRPは節の点を細かさの順に分けて持ち、途中の段では粗い座標を使います。基準計測の最後の視点では、粗い座標の1軸あたりのずれの上限は、点数で平均すると0.65画素、最大で6.6画素でした。3軸を合わせた距離は、最大でその約1.73倍になります（視点や画面で変わります）。通信量は、SRPを既定の表示にして比べています。</p>
+    <p class="note">3つの画面は、静岡駅の北、400×300 mの航空レーザー点群763万点を、同じ区切り方で3つの形式にしたものです。どれもCesiumJSが、同じ細かさの指定で描きます（3D Tilesはmeshopt圧縮）。</p>
+    <p class="note">「飛ぶ」を押すと、3つのカメラが同じ道のりを動きます。画面の下の数字は、ページを開いてから読んだ量と要求の回数です。測り直すときは、先にブラウザーのキャッシュを空にしてください。</p>
+    <p class="note">SRPは表示の途中で、粗い位置を使います。基準の計測の最後の視点では、1軸あたりのずれの上限は、点数で平均すると0.65画素、最大で6.6画素でした。3軸を合わせた距離は、最大でその約1.73倍です（視点や画面で変わります）。</p>
     <p class="note">もっと大きな範囲は<a href="cesium/">静岡市中心部の6,218万点（491 MB、SRP）</a>で見られます。この6,218万点の変換は57.5秒でした（GPUのない4コアのクラウド環境、3回の中央値）。</p>
   </div>
 </main>
