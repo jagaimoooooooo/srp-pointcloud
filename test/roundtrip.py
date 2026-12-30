@@ -4,10 +4,14 @@ Covers extra bytes, waveform packets, exact duplicates, dense spots, tiny files,
 appended surveys, a flipped byte and a file that is cut off. usage: python3 test/roundtrip.py
 """
 import json, os, pathlib, struct, subprocess, sys, tempfile
+import lazrs
 import numpy as np
-from las import LEN, body, load, make, pack
+from las import LEN, NATIVE, PROG, body, load, make, pack
 
-SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'lib', 'node')
+SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'lib', 'node')  # verify.mjs and restore.mjs: the second reader
+WASM = PROG.endswith('.mjs')  # SRP_CONVERT=lib/rust/wasm/convert-node.mjs: the WebAssembly module, without append and --dump
+if not os.path.exists(PROG) or not os.path.exists(NATIVE):
+    sys.exit(f'{PROG if not os.path.exists(PROG) else NATIVE} が無い。先に npm run build:convert で作る')
 EXTRA = [0, 5, 0, 3, 0, 2, 4, 0, 0, 1, 0]  # extra bytes added in the test
 failed = []
 
@@ -23,11 +27,21 @@ def same(a, b):
 
 
 def run(tool, *args):
-    if tool == 'convert' and os.environ.get('SRP_CONVERT'):  # another converter, e.g. lib/rust/target/release/srp-convert
-        return subprocess.run([os.path.abspath(os.environ['SRP_CONVERT']), *args], capture_output=True, text=True, timeout=60)
-    if tool == 'append' and (os.environ.get('SRP_CONVERT') or '.mjs')[-4:] != '.mjs':  # a program can append as well, the WebAssembly module cannot
-        return run('convert', 'append', *args)
-    return subprocess.run(['node', os.path.join(SRC, tool + '.mjs'), *args], capture_output=True, text=True)
+    if tool == 'convert':
+        return subprocess.run([*(['node'] if WASM else []), PROG, *args], capture_output=True, text=True, timeout=60)
+    if tool == 'append':  # the WebAssembly module cannot append: the program does
+        return subprocess.run([NATIVE, 'append', *args], capture_output=True, text=True, timeout=60)
+    r = subprocess.run(['node', os.path.join(SRC, tool + '.mjs'), *args], capture_output=True, text=True)  # lib/core/format.mjs reads the file as well
+    out = [*args]  # the program verifies and restores: it must agree with the Node.js tools
+    if tool == 'restore':
+        out[1] += '.rs.las'
+    q = subprocess.run([NATIVE, tool, *out], capture_output=True, text=True, timeout=120)
+    if tool == 'verify':
+        ok = q.returncode == r.returncode and q.stdout == r.stdout
+    else:
+        ok = q.returncode == r.returncode and (r.returncode != 0 or pathlib.Path(args[1]).read_bytes() == pathlib.Path(out[1]).read_bytes())
+    check(f'{tool} by the program agrees ({os.path.basename(args[0])})', ok, (q.stdout + q.stderr)[-300:] if not ok else '')
+    return r
 
 
 def intact(path):
@@ -52,6 +66,21 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         head = 375 if pf > 5 else 235 if pf in (4, 5) else 227
         check(f'format {pf} header and waveforms', a[:head] == b[:head] and a[head + rec.size:] == b[head + rec.size:])
 
+    for pf in (3, 7):  # a VLR runs past the start of the points, its length or the count is off: both tools keep the bytes as they are (#73)
+        rec = make(p('a.las'), pf, 0, 100 + pf, 5000)
+        a = load(p('a.las'))
+        hs, = struct.unpack_from('<H', a, 94)
+        one = lambda size, data: struct.pack('<H16sHH32s', 0, b'test', 1, size, b'') + data
+        for name, vl, count in (('a VLR says 100 bytes, 10 are there', one(100, b'x' * 10), 1), ('a VLR too many, 30 bytes left', one(6, b'abcdef') + b'y' * 30, 2), ('a VLR too many, 10 bytes left', one(6, b'abcdef') + b'y' * 10, 2), ('a VLR too many, nothing left', one(6, b'abcdef'), 2), ('a VLR named, none there', b'', 1)):
+            b = bytearray(a[:hs]) + vl + a[hs:]
+            struct.pack_into('<II', b, 96, hs + len(vl), count)
+            with open(p('vlr.las'), 'wb') as f:
+                f.write(b)
+            c = run('convert', p('vlr.las'), p('vlr.srp'))
+            r = run('restore', p('vlr.srp'), p('b.las')) if c.returncode == 0 else c
+            out = load(p('b.las')) if r.returncode == 0 else b''
+            check(f'format {pf}, {name}: restored', r.returncode == 0 and out[:hs + len(vl)] == bytes(b[:hs + len(vl)]) and same(rec, body(out)), (c.stderr + r.stderr)[-300:])
+
     for pf in (0, 3, 6, 7):  # LAZ, chunks of fixed and of varying size: the chunk table must be read right
         for sizes in (None, [1, 299, 5000, 40000, 700, 24000]):
             rec = make(p('a.las'), pf, 0, 40 + pf)
@@ -59,13 +88,9 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
             c = run('convert', p('a.laz'), p('a.srp'))
             run('restore', p('a.srp'), p('b.las'))
             check(f'LAZ format {pf}, {"varying" if sizes else "fixed"} chunks', c.returncode == 0 and same(rec, body(load(p('b.las')))), c.stderr[-300:])
-            with open(p('b.las'), 'wb'):
-                pass
-            r = subprocess.run(['node', '--input-type=module', '-e', f"import fs from 'fs'; import {{ Las }} from 'copc'; import {{ lazChunks }} from {json.dumps(pathlib.Path(SRC, 'laz.mjs').resolve().as_uri())}; const p = {json.dumps(p('a.laz'))}, b = fs.readFileSync(p), H = Las.Header.parse(b); console.log(JSON.stringify((await lazChunks(b.subarray(0, H.pointDataOffset), H, b.length, (at, n) => b.subarray(at, at + n)))?.map(c => c[0]) || null))"], capture_output=True, text=True, cwd=os.path.join(SRC, '..', '..'))
-            check(f'LAZ format {pf} chunk table', r.returncode == 0 and json.loads(r.stdout) == (sizes or [50000, 20000]), (r.stdout + r.stderr)[-300:])
 
-    # files of old writers: they can only be unpacked from front to back. The Node.js converter stops at them with an error inside laz-perf
-    for pf, old in ((1, 'no table'), (3, 'one piece'), (7, 'no table')) if os.environ.get('SRP_CONVERT') else ():
+    # files of old writers: they can only be unpacked from front to back
+    for pf, old in ((1, 'no table'), (3, 'one piece'), (7, 'no table')):
         rec = make(p('a.las'), pf, 0, 60 + pf, 120000)
         pack(p('a.las'), p('a.laz'), pf, 0, [120000] if old == 'one piece' else None, old)
         c = run('convert', p('a.laz'), p('a.srp'))
@@ -73,7 +98,7 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         check(f'LAZ format {pf}, {old}', c.returncode == 0 and same(rec, body(load(p('b.las')))), c.stderr[-300:])
         with open(p('b.las'), 'wb'):
             pass
-    for pf, old in ((3, None), (7, None), (1, 'no table'), (3, 'one piece'), (7, 'no table')) if os.environ.get('SRP_CONVERT') else ():
+    for pf, old in ((3, None), (7, None), (1, 'no table'), (3, 'one piece'), (7, 'no table')):
         make(p('a.las'), pf, 0, 60 + pf, 120000)
         pack(p('a.las'), p('few.laz'), pf, 0, [120000] if old == 'one piece' else None, old)
         b = bytearray(load(p('few.laz')))
@@ -82,6 +107,118 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
             f.write(b)
         c = run('convert', p('few.laz'), p('few.srp'))
         check(f'LAZ format {pf}, {old or "with a table"}: a point too few in the header is noticed', c.returncode != 0 and not os.path.exists(p('few.srp')), c.stderr[-300:])
+    for pf, sizes, says in ((3, None, 100000), (7, None, 100000), (7, [50000, 20000, 50000], 100000), (7, None, 0)):
+        make(p('a.las'), pf, 0, 70 + pf, 120000)  # the header lacks whole chunks
+        pack(p('a.las'), p('few.laz'), pf, 0, sizes)
+        b = bytearray(load(p('few.laz')))
+        struct.pack_into('<Q' if pf > 5 else '<I', b, 247 if pf > 5 else 107, says)
+        if not says:
+            struct.pack_into('<I', b, 107, 120000)
+        with open(p('few.laz'), 'wb') as f:
+            f.write(b)
+        c = run('convert', p('few.laz'), p('few.srp'))
+        check(f'LAZ format {pf}, {"varying" if sizes else "fixed"} chunks: {says} instead of 120000 points in the header is noticed', c.returncode != 0 and not os.path.exists(p('few.srp')), c.stderr[-300:])
+    for pf, n in ((3, 100000), (7, 100000), (3, 120000), (7, 120000)):
+        rec = make(p('a.las'), pf, 0, 80 + pf, n)
+        pack(p('a.las'), p('a.laz'), pf, 0, None)
+        whole = load(p('a.laz'))
+        start, = struct.unpack_from('<I', whole, 96)
+        table, = struct.unpack_from('<q', whole, start)
+        lost = whole[:start] + struct.pack('<q', -1) + whole[start + 8:]  # the table is there, its place is lost
+        for name, b, good in (('whole', whole, True), ('a table cut short', lost[:table + 9], True), ('a table nobody points to', lost + b'?' * 30, True), ('zeros', lost[:table] + bytes(100001), False), ('a list of other chunks', lost[:table] + lost[table:table + 8] + b'?' * 30, False), ('half of the points as zeros', lost[:table // 2] + bytes(len(lost) - table // 2), False), ('something else', lost[:table] + b'?' * 100, False)):
+            with open(p('rest.laz'), 'wb') as f:
+                f.write(b)
+            for q in ('b.las', 'rest.srp'):
+                if os.path.exists(p(q)):
+                    os.remove(p(q))
+            c = run('convert', p('rest.laz'), p('rest.srp'))
+            if good:
+                run('restore', p('rest.srp'), p('b.las'))
+            check(f'LAZ format {pf}, {n} points, behind them {name}: {"read" if good else "refused"}', (c.returncode == 0 and same(rec, body(load(p('b.las'))))) if good else c.returncode != 0 and not os.path.exists(p('rest.srp')), c.stderr[-300:])
+    for pf in (4, 5, 9, 10):
+        rec = make(p('a.las'), pf, 0, 90 + pf)
+        whole_las, end = load(p('a.las')), (375 if pf > 5 else 235) + rec.size
+        for name, n in (('right behind the points', end), ('in the header of the first EVLR', end + 30), ('a byte early', len(whole_las) - 1)):
+            with open(p('few.las'), 'wb') as f:
+                f.write(whole_las[:n])
+            c = run('convert', p('few.las'), p('few.srp'))
+            check(f'format {pf} with waveforms, cut off {name}, is refused', c.returncode != 0 and 'waveforms' in c.stderr and not os.path.exists(p('few.srp')), c.stderr[-300:])
+            if os.path.exists(p('few.srp')):
+                os.remove(p('few.srp'))
+    for pf in (9, 10):  # LAS 1.4: the EVLRs counted do not reach the waveforms (#42)
+        rec = make(p('a.las'), pf, 0, 92 + pf)
+        for says in (0, 1):
+            b = bytearray(load(p('a.las')))
+            struct.pack_into('<I', b, 243, says)
+            with open(p('few.las'), 'wb') as f:
+                f.write(b)
+            if os.path.exists(p('few.srp')):
+                os.remove(p('few.srp'))
+            c = run('convert', p('few.las'), p('few.srp'))
+            check(f'format {pf}, {says} of 2 EVLRs in the header, the waveforms past them, is refused', c.returncode != 0 and 'waveforms' in c.stderr and not os.path.exists(p('few.srp')), c.stderr[-300:])
+        b = bytearray(load(p('a.las')))  # the header points into the first EVLR, where no waveforms begin: nothing is lost, keep the file as it is
+        struct.pack_into('<Q', b, 227, struct.unpack_from('<Q', b, 235)[0] + 60)
+        with open(p('few.las'), 'wb') as f:
+            f.write(b)
+        c = run('convert', p('few.las'), p('few.srp'))
+        run('restore', p('few.srp'), p('b.las'))
+        r, e = load(p('b.las')), 375 + rec.size
+        check(f'format {pf}, the waveforms placed inside another EVLR, is read', c.returncode == 0 and r[:375] == b[:375] and r[e:] == b[e:] and same(rec, body(r)), c.stderr[-300:])
+        os.remove(p('few.srp'))
+    rec = make(p('a.las'), 4, 0, 88)  # waveforms in a file of their own
+    b = bytearray(load(p('a.las'))[:235 + rec.size])
+    b[6] |= 4
+    with open(p('few.las'), 'wb') as f:
+        f.write(b)
+    c = run('convert', p('few.las'), p('rest.srp'))
+    run('restore', p('rest.srp'), p('b.las'))
+    check('format 4 with waveforms in another file', c.returncode == 0 and load(p('b.las'))[:235] == b[:235] and same(rec, body(load(p('b.las')))), c.stderr[-300:])
+    rec = make(p('a.las'), 7, 0, 87, 120000)
+    # the writer never came to fill in the header, and the points begin with zeros
+    b = bytearray(whole[:start] + struct.pack('<q', -1) + bytes(5000))
+    struct.pack_into('<Q', b, 247, 0)
+    struct.pack_into('<I', b, 107, 0)
+    with open(p('few.laz'), 'wb') as f:
+        f.write(b)
+    c = run('convert', p('a.las') + ',' + p('few.laz'), p('few.srp'))
+    check('a LAZ with data but 0 points in the header is refused', c.returncode != 0 and 'behind the 0 points' in c.stderr and not os.path.exists(p('few.srp')), c.stderr[-300:])
+    pack(p('a.las'), p('a.laz'), 7, 0, [50000, 20000, 50000])
+    b = load(p('a.laz'))
+    start, = struct.unpack_from('<I', b, 96)
+    table, = struct.unpack_from('<q', b, start)
+    vlr = lazrs.LazVlr.new_for_compression(7, 0, True)
+    with open(p('a.laz'), 'r+b') as f:  # a chunk without points is nothing lost
+        f.seek(start)
+        list_ = lazrs.read_chunk_table(f, vlr)
+        f.seek(start)
+        f.write(struct.pack('<q', table + 44))
+        f.seek(table)
+        f.write(bytes(44))
+        lazrs.write_chunk_table(f, [*list_, (0, 44)], vlr)
+        f.truncate()
+    c = run('convert', p('a.laz'), p('rest.srp'))
+    run('restore', p('rest.srp'), p('b.las'))
+    check('LAZ with an empty chunk', c.returncode == 0 and same(rec, body(load(p('b.las')))), c.stderr[-300:])
+    for pf, extra in ((6, 0), (7, 0), (7, 8)):  # chunks of a fixed size and an empty one at the end: its count, 0, and the size of each layer, all zeros (#63)
+        rec = make(p('e63.las'), pf, extra, 110 + pf + extra, 100000)
+        pack(p('e63.las'), p('e63.laz'), pf, extra, None)
+        b = load(p('e63.laz'))
+        start, = struct.unpack_from('<I', b, 96)
+        table, = struct.unpack_from('<q', b, start)
+        vlr, empty = lazrs.LazVlr.new_for_compression(pf, extra, False), 4 + 4 * ({6: 9, 7: 10}[pf] + extra)
+        with open(p('e63.laz'), 'r+b') as f:
+            f.seek(start)
+            list_ = lazrs.read_chunk_table(f, vlr)
+            f.seek(start)
+            f.write(struct.pack('<q', table + empty))
+            f.seek(table)
+            f.write(bytes(empty))
+            lazrs.write_chunk_table(f, [*list_, (0, empty)], vlr)
+            f.truncate()
+        c = run('convert', p('e63.laz'), p('e63.srp'))
+        run('restore', p('e63.srp'), p('e63b.las'))
+        check(f'LAZ format {pf}, {extra} extra bytes, fixed chunks and an empty one at the end', c.returncode == 0 and same(rec, body(load(p('e63b.las')))), c.stderr[-300:])
+    pack(p('a.las'), p('a.laz'), 7, 0, None, 'no table')
     b = load(p('a.laz'))
     with open(p('half.laz'), 'wb') as f:
         f.write(b[:len(b) // 2])
@@ -101,6 +238,30 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         f.write(raw)
     r = run('verify', p('x.srp'))
     check('one flipped bit is found in one node', r.returncode == 1 and '1 damaged nodes' in r.stdout)
+
+    r = subprocess.run(['node', os.path.join(os.path.dirname(SRC), '..', 'test', 'damaged.mjs'), p('l.srp')], capture_output=True, text=True)
+    check('a node with keys outside of it is stopped, the others still decode', r.returncode == 0, (r.stdout + r.stderr[-300:]).strip())
+
+    # files with steps of 1 mm, 1 cm and 2.5 cm in one: the low bits that the coarser ones leave out are not written (#70)
+    fine = lambda b: struct.unpack_from('<Q', b, 128)[0] - struct.unpack_from('<Q', b, 120)[0]
+    R = [make(p('g0.las'), 7, 0, 41, 30000), make(p('g1.las'), 7, 0, 42, 60000, 1000000, step=10, offset=-.003), make(p('g2.las'), 7, 0, 43, 40000, -3000000, step=25, offset=.007)]
+    run('convert', ','.join(p(f'g{i}.las') for i in range(3)), p('g.srp'), '--page=1')
+    check('coarse steps verify', *intact(p('g.srp')))
+    b = load(p('g.srp'))
+    check('coarse steps make a file of version 0.9', b[4:6] == b'\0\x09')
+    for i, rec in enumerate(R):
+        run('restore', p('g.srp'), p('b.las'), str(i))
+        check(f'coarse steps restore source {i}', same(rec, body(load(p('b.las')))))
+    make(p('g3.las'), 7, 0, 42, 60000, 1000000)
+    run('convert', p('g0.las') + ',' + p('g3.las'), p('h.srp'))
+    run('convert', p('g0.las') + ',' + p('g1.las'), p('g.srp'))
+    b, c = load(p('g.srp')), load(p('h.srp'))
+    check('coarse steps make the exact low bits smaller, one step keeps version 0.8', fine(b) < .8 * fine(c) and c[4:6] == b'\0\x08', f'{fine(b)} {fine(c)}')
+    r = subprocess.run(['node', os.path.join(os.path.dirname(SRC), '..', 'test', 'point.mjs'), p('g.srp')], capture_output=True, text=True)
+    check('coarse steps single points', r.returncode == 0, (r.stdout + r.stderr[-300:]).strip())
+    r = run('append', p('h.srp'), p('g0.las') + ',' + p('g1.las'))
+    ok, note = intact(p('h.srp'))
+    check('a part of version 0.9 behind one of version 0.8', r.returncode == 0 and ok and ' 2 parts' in note, r.stderr[-300:] + note)
 
     make(p('s.las'), 3, 0, 9, 3)
     run('convert', p('s.las'), p('s.srp'))
@@ -144,22 +305,108 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     r = run('append', p('cut.srp'), p('e4.las'))
     check('nothing is appended to a cut file', r.returncode != 0 and load(p('cut.srp')) == after[:-9], r.stderr[-300:])
 
-    if (os.environ.get('SRP_CONVERT') or '.mjs')[-4:] != '.mjs':
-        with open(p('rest.srp'), 'wb') as f:  # an append that was killed leaves something behind the last part
-            f.write(before + b'x' * 100001)
-        run('append', p('rest.srp'), p('e4.las'))
-        run('append', p('rest.srp'), p('e5.las'))
-        check('the rest of an interrupted append goes away', load(p('rest.srp')) == after)
-        for name, length, nx in (('itself', 0, 0), ('a short part', 100, 5000)):  # the pointer of the second part
-            b, at = bytearray(after), struct.unpack_from('<Q', after, 216)[0]
-            struct.pack_into('<Q', b, at + 152, length)
-            struct.pack_into('<Q', b, at + 216, at + nx)
-            with open(p('loop.srp'), 'wb') as f:
-                f.write(b)
-            r = run('append', p('loop.srp'), p('e5.las'))
-            check(f'a file whose part points to {name} is refused', r.returncode != 0 and load(p('loop.srp')) == b, r.stderr[-300:])
+    with open(p('rest.srp'), 'wb') as f:  # an append that was killed leaves something behind the last part
+        f.write(before + b'x' * 100001)
+    run('append', p('rest.srp'), p('e4.las'))
+    run('append', p('rest.srp'), p('e5.las'))
+    check('the rest of an interrupted append goes away', load(p('rest.srp')) == after)
+    for name, length, nx in (('itself', 0, 0), ('a short part', 100, 5000)):  # the pointer of the second part
+        b, at = bytearray(after), struct.unpack_from('<Q', after, 216)[0]
+        struct.pack_into('<Q', b, at + 152, length)
+        struct.pack_into('<Q', b, at + 216, at + nx)
+        with open(p('loop.srp'), 'wb') as f:
+            f.write(b)
+        r = run('append', p('loop.srp'), p('e5.las'))
+        check(f'a file whose part points to {name} is refused', r.returncode != 0 and load(p('loop.srp')) == b, r.stderr[-300:])
+    for name, less in (('one byte', 1), ('its metadata', None)):  # cutting there would lose what is needed to restore the files
+        b = bytearray(after)
+        struct.pack_into('<Q', b, at + 152, struct.unpack_from('<Q', b, at + 144)[0] + 4 if less is None else struct.unpack_from('<Q', b, at + 152)[0] - less)
+        with open(p('short.srp'), 'wb') as f:
+            f.write(b)
+        r = run('append', p('short.srp'), p('e5.las'))
+        check(f'a part whose length leaves out {name} is refused', r.returncode != 0 and load(p('short.srp')) == b, r.stderr[-300:])
 
-    if (os.environ.get('SRP_CONVERT') or '')[-4:] != '.mjs':
+    if WASM:  # the module writes the output directly, so it checks what is there first (#74)
+        os.mkdir(p('keepw'))
+        k = lambda name: p('keepw/' + name)
+        make(k('in.las'), 7, 0, 60, 3000)
+        las = load(k('in.las'))
+        for name, link in (('another input file', None), ('a hard link to the input', os.link), ('a symbolic link to the input', os.symlink)):
+            try:
+                link(k('in.las'), k('out.las')) if link else pathlib.Path(k('out.las')).write_bytes(las)
+            except OSError:  # Windows lets only some users make symbolic links
+                continue
+            r = run('convert', k('in.las'), k('out.las'))
+            check(f'convert onto {name} is refused', r.returncode != 0 and 'error: ' in r.stderr and load(k('in.las')) == las == load(k('out.las')) and sorted(os.listdir(p('keepw'))) == ['in.las', 'out.las'], r.stderr[-300:])
+            os.remove(k('out.las'))
+
+    if not WASM:  # what is there already is not lost by a wrong name or a failure (#74, #83)
+        os.mkdir(p('keep'))
+        k = lambda name: p('keep/' + name)
+        prog = lambda *args, **more: subprocess.run([PROG, *args], capture_output=True, text=True, timeout=120, **more)
+        put = lambda name, b: pathlib.Path(k(name)).write_bytes(b)
+        names = lambda: sorted(os.listdir(p('keep')))
+        rec = make(k('in.las'), 7, 0, 60, 30000)
+        las = load(k('in.las'))
+        prog(k('in.las'), k('old.srp'))
+        srp = load(k('old.srp'))
+        for name, link in (('another input file', None), ('a hard link to the input', os.link), ('a symbolic link to the input', os.symlink)):
+            try:
+                link(k('in.las'), k('out.las')) if link else put('out.las', las)
+            except OSError:  # Windows lets only some users make symbolic links
+                continue
+            r = prog(k('in.las'), k('out.las'))
+            check(f'convert onto {name} is refused', r.returncode != 0 and 'error: ' in r.stderr and load(k('in.las')) == las == load(k('out.las')) and names() == ['in.las', 'old.srp', 'out.las'], r.stderr[-300:])
+            os.remove(k('out.las'))
+        os.link(k('old.srp'), k('link.srp'))
+        for name in ('old.srp', 'link.srp'):
+            r = prog('restore', k('old.srp'), k(name))
+            check(f'restore onto the file it reads is refused ({name})', r.returncode != 0 and load(k('old.srp')) == srp and names() == ['in.las', 'link.srp', 'old.srp'], r.stderr[-300:])
+
+        other = make(k('new.las'), 7, 0, 61, 20000)  # an older output is replaced as a whole. Another name of it, e.g. in a backup, keeps the old one
+        if os.name != 'nt':
+            os.chmod(k('old.srp'), 0o640)
+        r = prog(k('new.las'), k('old.srp'))
+        q = prog('restore', k('old.srp'), k('back.las'))
+        check('convert onto an older output', r.returncode == q.returncode == 0 and same(other, body(load(k('back.las')))) and load(k('link.srp')) == srp and names() == ['back.las', 'in.las', 'link.srp', 'new.las', 'old.srp'], (r.stderr + q.stderr)[-300:])
+        if os.name != 'nt':
+            check('it keeps its permissions', os.stat(k('old.srp')).st_mode & 0o777 == 0o640)
+            os.symlink('old.srp', k('sym.srp'))
+            os.symlink('later.srp', k('sym2.srp'))
+            r, q = prog(k('in.las'), k('sym.srp')), prog(k('in.las'), k('sym2.srp'))
+            check('a link stays a link, also to a file that is not there yet', r.returncode == q.returncode == 0 and os.path.islink(k('sym.srp')) and os.path.islink(k('sym2.srp')) and load(k('old.srp')) == load(k('later.srp')) == srp, (r.stderr + q.stderr)[-300:])
+            os.chmod(k('later.srp'), 0o444)
+            if not os.access(k('later.srp'), os.W_OK):  # root may write to everything
+                r = prog(k('new.las'), k('later.srp'))
+                check('a write-protected file is not replaced', r.returncode != 0 and load(k('later.srp')) == srp, r.stderr[-300:])
+            r = prog('restore', k('link.srp'), '/dev/null')
+            check('restore into a device', r.returncode == 0, r.stderr[-300:])
+
+        make(k('new.las'), 9, 0, 62, 20000)  # with waveforms, which restore writes behind the points
+        prog(k('new.las'), k('link.srp'))
+        before = names()
+        b = bytearray(load(k('link.srp')))
+        meta, = struct.unpack_from('<Q', b, 144)
+        size, = struct.unpack_from('<I', b, meta)
+        at, = [q for q in json.loads(b[meta + 4:meta + 4 + size])['blocks'] if q['name'] == 'evlr 0']
+        b[meta + 4 + size + at['offset']] = 255  # no kind of deflate block begins like this
+        put('link.srp', b)
+        put('back.las', las)
+        r = prog('restore', k('link.srp'), k('back.las'))
+        check('restore fails half way: the older file stays', r.returncode != 0 and load(k('back.las')) == las and names() == before, r.stderr[-300:])
+        if os.name != 'nt':
+            import resource
+            make(k('new.las'), 7, 0, 63, 20000)
+            b = bytearray(load(k('new.las'))) + struct.pack('<H16sHQ32s', 0, b'test', 7, 3000000, b'') + np.random.default_rng(1).bytes(3000000)
+            struct.pack_into('<QI', b, 235, len(b) - 3000060, 1)  # the output is much larger than each of the files in between
+            put('new.las', b)
+            old = load(k('old.srp'))
+            r = prog(k('new.las'), k('old.srp'), preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (2000000, 2000000)), restore_signals=False)
+            check('convert, no room for the output: the older file stays', r.returncode != 0 and load(k('old.srp')) == old and names() == before, r.stderr[-300:])
+            r = prog(k('new.las'), k('old.srp'))
+            check('the same with room', r.returncode == 0 and load(k('old.srp')) != old and names() == before, r.stderr[-300:])
+
+    if not WASM:
         run('convert', p('e2.las'), p('d.srp'), '--no-overlap', '--dump=' + p('dump'))
         with open(p('dump/nodes.json')) as f:
             nodes = json.load(f)

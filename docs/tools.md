@@ -1,9 +1,10 @@
-# SRP 試作ツール（版0.6、仕様は草案）
+# SRP 試作ツール（版0.9、仕様は草案）
 
 LAS / LAZ / COPC を `.srp` に変換し、検査、後からの追記、LASへの復元をします。コードは `lib/` にあります。コマンドは、`package.json` のある場所で実行します。
 
 ```sh
 npm install
+npm run build:convert                                     # 変換ツール srp-convert（lib/rust）を作る。Rust の cargo が要る（https://rustup.rs）
 npm run convert -- input.laz output.srp                  # 重なりを別レイヤーに分ける
 npm run convert -- a.laz,b.laz merged.srp                # 1つの計測として統合
 npm run convert -- 2019=old.laz 2024=new.laz city.srp    # 時期ごとのレイヤーにする
@@ -13,11 +14,13 @@ npm run restore -- output.srp restored.las               # LASへ戻す
 npm run restore -- city.srp 2026.las 2                   # 3つ目の入力だけを戻す（0から数える）
 ```
 
-変換と追記には、Node.jsが要らないRust版もあります。引数は同じです（[使い方と比較](../lib/rust/README.md)）。
+どのコマンドも、Rustで書いた `srp-convert` が動きます。作ったものは、Node.jsなしでも使えます。引数は同じです（[使い方](../lib/rust/README.md)）。
 
 ```sh
 srp-convert input.laz output.srp
 srp-convert append city.srp 2026.laz
+srp-convert verify city.srp
+srp-convert restore city.srp out.las
 ```
 
 変換のオプション
@@ -26,7 +29,6 @@ srp-convert append city.srp 2026.laz
 | --- | --- |
 | `--no-overlap` | 重なりを別レイヤーに分けない |
 | `--page=4096` | 索引を分割する大きさ（1ページの塊の数） |
-| `--threads=4` | 使うCPUコアの数。指定しなければ自動で、最大8 |
 | `--box=x0,y0,x1,y1` | 範囲を切り出す |
 | `--dump=dir` | 塊ごとの点レコードを書き出す（デモデータの作成用） |
 | `--threads=4` | 使うCPUコアの数。指定しなければ自動で、最大8。少ないほどメモリも少なくて済む |
@@ -37,13 +39,13 @@ srp-convert append city.srp 2026.laz
 | --- | --- |
 | `lib/core/format.mjs` | ヘッダー、索引、展開、段ごとの点間隔（Nodeとブラウザ共用） |
 | `lib/core/codec.c`、`codec.wasm` | 間引き、圧縮、展開。`npm run build:codec` で再ビルド（`pip install ziglang` が必要） |
-| `lib/node/convert.mjs`、`stages.mjs`、`crew.mjs`、`laz.mjs`、`node-coder.mjs` | 変換。全点をメモリに持たず、場所ごとに分けて一時ファイルに置く。手順は `stages.mjs`、複数のコアへの割り当ては `crew.mjs`、LAZの塊の位置を読むのは `laz.mjs` |
-| `lib/node/append.mjs` | 追記。すでにある点と索引は書き換えない |
-| `lib/node/verify.mjs`、`restore.mjs`、`tools.mjs` | 検査と復元 |
+| `lib/rust/` | 変換ツール `srp-convert`（変換、追記、検査、復元）。全点をメモリに持たず、場所ごとに分けて一時ファイルに置く。追記では、すでにある点と索引は書き換えない |
+| `scripts/srp.mjs` | `npm run convert` などから `srp-convert` を呼ぶ |
+| `lib/node/verify.mjs`、`restore.mjs`、`tools.mjs` | Node.jsで読む検査と復元。`format.mjs` で読むので、試験で `srp-convert` の結果と比べる |
 
 - 点の並び順は元のファイルと変わります。原本は消さないでください。
-- 1回に変換できる入力は256ファイルまでです。それより多いときは、先にまとめるか、残りを `append.mjs` で足してください。
+- 1回に変換できる入力は256ファイルまでです。それより多いときは、先にまとめるか、残りを `npm run append` で足してください。
 - `--box` で切り出したファイルをLASへ戻すと、ヘッダーの点数と範囲は切り出した後の値になります。
 - 複数の入力は、点形式が同じで、座標の刻みが整数倍で合う場合だけまとめられます。丸めが必要な組み合わせは中止します。追記では、点形式や刻みが違っていてもかまいません。
-- 1,065万点の変換は4コアで約20秒です。1.1億点（204秒）まで確かめました。
+- 763万点（静岡の図郭08ND8704）の変換は約7秒です（Windows、12スレッドのCPU、1回、2026-12-27）。
 - 版0.5以前のファイルは開けません。元のLASから変換し直してください。

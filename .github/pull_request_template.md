@@ -1,4 +1,5 @@
 Closes #
+<!-- 一部だけ片付ける、またはイシューを追い続けるなら Refs # にする（REVIEW.md A2） -->
 
 ## 何を・なぜ
 
@@ -20,10 +21,10 @@ Closes #
 
 ## レビュー
 
-<!-- REVIEW.md。/code-review xhigh を通してから書く。無いと自動チェックが落ちる。指摘は「重要 0、既存 N、小さい N」、マージは「すぐマージしてよい」か「承認が要る」と理由 -->
+<!-- REVIEW.md。/code-review を手順1の強さとオプションで通してから書く（Claude Code 2.1.339以上）。方法には、使った強さと表の行を書く（例：/code-review medium --include-nits --include-pre-existing（Claude Code、文書だけ））。無いと自動チェックが落ちる。指摘は「重要 0、既存 N、小さい N」、マージは「すぐマージしてよい」か「承認が要る」と理由 -->
 
 - commit:
-- 方法: /code-review xhigh（Claude Code）
+- 方法:
 - 観点:
 - 指摘:
 - マージ:

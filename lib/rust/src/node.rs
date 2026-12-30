@@ -34,6 +34,33 @@ pub struct Coding {
     pub color: Color,
     pub fields: Vec<Field>,
     pub clock: Clock,
+    /// coarser steps that points of the inputs may keep to: (k, r) for coordinates r + a multiple of k, the coarsest first
+    pub steps: Vec<(i64, i64)>,
+}
+
+/// A coarse axis of a node: only coordinates r + a multiple of k. The low bits say which of the few such values inside the cell it is.
+/// See coarse() and unfold() in format.mjs
+pub struct Coarse {
+    k: i64,
+    /// the first such value of cell c lies at - c * step (mod k) above its corner
+    at: i64,
+    step: i64,
+    pub bits: u32,
+}
+impl Coarse {
+    /// o: corner of the node, lb: log2 of the side of a cell
+    pub fn new(o: i64, lb: u32, (k, r): (i64, i64)) -> Coarse {
+        let side = 1i64 << lb;
+        let most = (side + k - 1) / k;
+        Coarse { k, at: (r - o).rem_euclid(k), step: side % k, bits: 64 - (most as u64 - 1).leading_zeros() }
+    }
+    /// The first one lies less than k above the corner, so the division alone finds the number
+    fn fold(&self, low: u32) -> u32 {
+        low / self.k as u32
+    }
+    pub fn unfold(&self, v: u32, cell: u32) -> i64 {
+        (self.at - cell as i64 * self.step).rem_euclid(self.k) + v as i64 * self.k
+    }
 }
 
 pub struct Segment {
@@ -50,6 +77,8 @@ pub struct Coded {
     pub zlo: u8,
     pub zhi: u8,
     pub spacing: u8,
+    /// 5 bits per axis: 0, or 1 + the number of its step in Coding::steps
+    pub grid: u16,
     pub crc: u32,
     pub fine: (u64, usize),
     pub style: (u64, usize),
@@ -262,14 +291,19 @@ impl Coder {
             shown.push(token_bytes(t));
             shown.push(r.to_vec());
         });
+        // the coarsest step that all points keep to, by axis
+        let step = [0, 1, 2].map(|a| if lb == 0 { None } else { c.steps.iter().position(|&(k, r)| v[a].iter().all(|&x| (o[a] + x as i64 - r) % k == 0)) });
+        let grid = [0, 1, 2].map(|a| step[a].map(|i| Coarse::new(o[a], lb, c.steps[i])));
         // exact low bits, the height range that is used, and the real distance between points, from the share of 64 x 64 cells that have any
         let (mut fine, mut acc, mut have) = (Vec::with_capacity((3 * lb as usize * n).div_ceil(8)), 0u64, 0);
         let (mut zl, mut zh, mut occ, mut cells) = (u32::MAX, 0, [false; 4096], 0u32);
         for &i in &seq {
             let i = i as usize;
-            for v in &v {
-                acc |= ((v[i] & ((1 << lb) - 1)) as u64) << have;
-                have += lb;
+            for a in 0..3 {
+                let low = v[a][i] & ((1 << lb) - 1);
+                let (low, bits) = grid[a].as_ref().map_or((low, lb), |g| (g.fold(low), g.bits));
+                acc |= (low as u64) << have;
+                have += bits;
                 while have >= 8 {
                     fine.push(acc as u8);
                     acc >>= 8;
@@ -318,6 +352,7 @@ impl Coder {
             zlo: (zl as f64 / side * 255.0).floor() as u8,
             zhi: ((zh as f64 + 1.0) / side * 255.0).ceil() as u8,
             spacing: round(8.0 * area.sqrt().log2()).clamp(0.0, 255.0) as u8,
+            grid: (0..3).map(|a| step[a].map_or(0, |i| i as u16 + 1) << (5 * a)).sum(),
             crc: crc.finalize(),
             fine: (0, 0),
             style: (0, 0),
@@ -565,4 +600,4 @@ fn encode_ctx(col: &[u8], w: usize) -> Option<Vec<u8>> {
 
 crate::wire!(Segment { step, points, at, len });
 crate::wire!(Head { at, sizes, path, timed, period, line, flag, factor });
-crate::wire!(Coded { segs, cubic, axis, zlo, zhi, spacing, crc, fine, style, cold, head });
+crate::wire!(Coded { segs, cubic, axis, zlo, zhi, spacing, grid, crc, fine, style, cold, head });

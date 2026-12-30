@@ -1,7 +1,10 @@
 # PRごとに必須条件の試験を回す（docs/metrics.md の 1.）。「すぐマージしてよい」PRも、これが通っていなければマージしない（REVIEW.md）
+# develop へのマージの後にも回す。develop はPRとチェックを必須にしていないので、組み合わせで壊れたのを公開の前に見つけるため
 name: test
 on:
   pull_request:
+  push:
+    branches: [develop]
 permissions:
   contents: read
 jobs:
@@ -11,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.24.0 # pages.yml と同じ版（圧縮に使う zlib の版で中身が変わる）
+          node-version: 22.24.0 # pages.yml と同じ版
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -19,6 +22,11 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           python -m pip install -q -r requirements-dev.txt
+      - name: 変換ツール srp-convert（lib/rust）を作る
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal # converter.yml と同じ版
+          rustup default 1.100.1
+          npm run build:convert
       - name: 比較デモの点群（Releases）
         env:
           GH_TOKEN: ${{ github.token }}
@@ -27,5 +35,9 @@ jobs:
           gh release download "$tag" --dir viewer --pattern '*.bin'
       - name: npm test（往復、読み取りコード、デモデータの一致）
         run: npm test
-      - name: npm run test:viewer（3形式の表示、幅1280と390）
-        run: npm run test:viewer
+      - name: npm run test:viewer（入口の3形式と説明のページ、幅1280と390。CesiumJS を置く）
+        run: |
+          npm run build:cesium
+          npm run test:viewer
+      - name: npm run test:cesium（索引の分割、追記、精密座標、点の選択）
+        run: npm run test:cesium

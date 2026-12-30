@@ -21,6 +21,7 @@ pub struct Survey<'a> {
     pub color: &'a Color,
     pub fields: &'a [Field],
     pub clock: &'a Clock,
+    pub steps: &'a [(i64, i64)],
     pub model: &'a Model,
     pub attrs: &'a Model,
     pub points: usize,
@@ -45,7 +46,12 @@ struct Page {
 
 /// Place of a node on a Hilbert curve over the whole root square. Nodes that are close on the ground end up close in the file
 fn hilbert(nd: &Leaf) -> u64 {
-    let (mut x, mut y, mut v) = ((2 * nd.x as u64 + 1) << (24 - nd.d), (2 * nd.y as u64 + 1) << (24 - nd.d), 0);
+    curve(nd.x as u64, nd.y as u64, nd.d)
+}
+/// The same for the node x, y on level d, as hilbert() in format.mjs. Below level 24 its centre is cut to whole steps of 2^-25, as JavaScript does
+pub(crate) fn curve(x: u64, y: u64, d: u32) -> u64 {
+    let at = |v: u64| if d <= 24 { (2 * v + 1) << (24 - d) } else { (2 * v + 1) >> (d - 24).min(63) };
+    let (mut x, mut y, mut v) = (at(x), at(y), 0);
     let mut s = 1u64 << 24;
     while s > 0 {
         let (rx, ry) = ((x & s > 0) as u64, (y & s > 0) as u64);
@@ -98,7 +104,7 @@ impl Survey<'_> {
         }
         for &q in p.levels.iter().flatten() {
             let c = &self.coded[q];
-            b.extend_from_slice(&[self.nodes[q].mask, c.segs.len() as u8, c.zlo, c.zhi, c.spacing, c.cubic as u8 | c.axis << 1, 0, 0]);
+            b.extend_from_slice(&[self.nodes[q].mask, c.segs.len() as u8, c.zlo, c.zhi, c.spacing, c.cubic as u8 | c.axis << 1, c.grid as u8, (c.grid >> 8) as u8]);
             b.extend_from_slice(&(c.style.1 as u32).to_le_bytes());
             b.extend_from_slice(&(c.cold.1 as u32).to_le_bytes());
             for g in &c.segs {
@@ -118,6 +124,14 @@ impl Survey<'_> {
         b
     }
 
+    /// Does any node have a coarse axis? If not, the file is one of version 0.8
+    fn coarse(&self) -> bool {
+        self.coded.iter().any(|c| c.grid > 0)
+    }
+    fn version(&self) -> u8 {
+        8 + self.coarse() as u8
+    }
+
     fn info(&self) -> String {
         let q = &self.inputs[0];
         let color = match self.color {
@@ -135,9 +149,10 @@ impl Survey<'_> {
             format!(r#"{{"layer":{},"kind":"{}","points":{},"nodes":{}}}"#, t.survey, if t.overlap { "overlap" } else { "primary" }, t.points, t.count)
         }).collect());
         let wkt = self.inputs.iter().find_map(|q| q.wkt.as_ref().filter(|w| !w.is_empty())).map_or("null".into(), |w| quote(w));
+        let steps = if self.coarse() { format!(r#","steps":[{}]"#, join(self.steps.iter().map(|(k, r)| format!("[{k},{r}]")).collect())) } else { String::new() };
         format!(
-            r#"{{"format":"SRP","version":"0.8","pointFormat":{},"recordLength":{},"color":{color},"fields":[{fields}],"time":{{"unit":{},"periods":[{periods}]}},"layers":[{layers}],"trees":[{trees}],"wkt":{wkt}}}"#,
-            q.pf, q.rl, js(self.clock.unit)
+            r#"{{"format":"SRP","version":"0.{}","pointFormat":{},"recordLength":{},"color":{color},"fields":[{fields}],"time":{{"unit":{},"periods":[{periods}]}},"layers":[{layers}],"trees":[{trees}]{steps},"wkt":{wkt}}}"#,
+            self.version(), q.pf, q.rl, js(self.clock.unit)
         )
     }
 
@@ -244,7 +259,7 @@ impl Survey<'_> {
         let mut h = [0u8; HEADER as usize];
         let mut put = |o: usize, b: &[u8]| h[o..o + b.len()].copy_from_slice(b);
         put(0, b"SRP\x1a");
-        put(4, &VERSION);
+        put(4, &[0, self.version()]);
         put(6, &[PER as u8]);
         put(8, &(self.points as u64).to_le_bytes());
         put(16, &(self.nodes.len() as u64).to_le_bytes());
@@ -327,9 +342,6 @@ impl Survey<'_> {
     }
 }
 
-/// of the format
-const VERSION: [u8; 2] = [0, 8];
-
 /// Where the last part of a file has its pointer to the next one, and where it ends. What follows is left from an append that was interrupted
 pub fn last_part(path: &std::path::Path) -> Res<(u64, u64)> {
     let bad = |e: &str| format!("{}: {e}, nothing was added", path.display());
@@ -341,7 +353,7 @@ pub fn last_part(path: &std::path::Path) -> Res<(u64, u64)> {
             return Err(bad("the file is incomplete").into());
         }
         let h = slice(&f, at, at + HEADER)?;
-        if &h[..4] != b"SRP\x1a" || h[4..6] != VERSION {
+        if &h[..4] != b"SRP\x1a" || h[4] != 0 || !(8..=9).contains(&h[5]) {
             return Err(bad("not an SRP file of the version that this converter writes").into());
         }
         let (length, next) = (u64_at(&h, 152), u64_at(&h, 216));
@@ -351,6 +363,9 @@ pub fn last_part(path: &std::path::Path) -> Res<(u64, u64)> {
         if size - at < length {
             return Err(bad("the file is incomplete").into());
         }
+        if needs(&f, at, length, &h)?.is_none_or(|n| n > length) {
+            return Err(bad("the length of a part does not fit what is in it").into());
+        }
         if next == 0 {
             return Ok((at + 216, at + length));
         }
@@ -359,4 +374,24 @@ pub fn last_part(path: &std::path::Path) -> Res<(u64, u64)> {
         }
         at = next;
     }
+}
+
+/// How long the part at `at` has to be for everything its header `h` and its metadata name, or None if they point outside of `length`
+fn needs(f: &File, at: u64, length: u64, h: &[u8]) -> Res<Option<u64>> {
+    let meta = u64_at(h, 144);
+    let index = u64_at(h, 88).checked_add(u32_at(h, 96) as u64);
+    let style = u64_at(h, 200).checked_add(u32_at(h, 208) as u64);
+    if index.is_none_or(|e| e > meta) || style.is_none_or(|e| e > meta) || (112..144).step_by(8).any(|o| u64_at(h, o) > meta) || meta > length - 4 {
+        return Ok(None);
+    }
+    let data = meta + 4 + u32_at(&slice(f, at + meta, at + meta + 4)?, 0) as u64;
+    if data > length {
+        return Ok(None);
+    }
+    // the blocks of the metadata: checksums, headers and what stood behind the points
+    let json = slice(f, at + meta + 4, at + data)?;
+    let json = String::from_utf8_lossy(&json);
+    let number = |s: &str| s.trim_start().split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse::<u64>().ok());
+    let ends: Option<Vec<u64>> = json.split("\"offset\":").skip(1).map(|s| number(s)?.checked_add(number(s.split_once("\"length\":")?.1)?)?.checked_add(data)).collect();
+    Ok(ends.and_then(|e| e.into_iter().max()))
 }

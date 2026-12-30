@@ -1,7 +1,17 @@
 #[cfg(not(target_family = "wasm"))]
 fn main() {
     use std::task::{Context, Poll, Waker};
-    let work = std::pin::pin!(srp_convert::convert::run(std::env::args().skip(1).collect()));
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if matches!(args.first().map(String::as_str), Some("verify" | "restore")) {
+        match srp_convert::read::run(&args) {
+            Ok(code) => std::process::exit(code),
+            Err(e) => {
+                eprintln!("error: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
+    let work = std::pin::pin!(srp_convert::convert::run(args));
     // with threads nothing ever waits outside of a job, so the first poll goes through to the end
     match work.poll(&mut Context::from_waker(Waker::noop())) {
         Poll::Ready(Ok(())) => {}
@@ -11,9 +21,47 @@ fn main() {
         }
         Poll::Pending => unreachable!(),
     }
+    // bench/file.mjs: the peak memory of the conversion, in KiB, into the file named by SRP_PEAK
+    if let Some(f) = std::env::var_os("SRP_PEAK") {
+        if let Some(kib) = peak_kib() {
+            let _ = std::fs::write(f, kib.to_string());
+        }
+    }
 }
 #[cfg(not(target_family = "wasm"))]
 use std::future::Future;
+
+#[cfg(unix)]
+fn peak_kib() -> Option<u64> {
+    extern "C" {
+        fn getrusage(who: i32, usage: *mut i64) -> i32;
+    }
+    // struct rusage on 64-bit systems: two timevals of 16 bytes, then ru_maxrss
+    let mut u = [0i64; 18];
+    if unsafe { getrusage(0, u.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    Some(if cfg!(target_os = "macos") { u[4] as u64 / 1024 } else { u[4] as u64 })
+}
+#[cfg(windows)]
+fn peak_kib() -> Option<u64> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcess() -> isize;
+        fn K32GetProcessMemoryInfo(process: isize, counters: *mut usize, cb: u32) -> i32;
+    }
+    // PROCESS_MEMORY_COUNTERS: cb and PageFaultCount (2 x u32), then PeakWorkingSetSize
+    let mut c = [0usize; 9];
+    c[0] = std::mem::size_of_val(&c) as usize;
+    if unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), c.as_mut_ptr(), std::mem::size_of_val(&c) as u32) } == 0 {
+        return None;
+    }
+    Some(c[1] as u64 / 1024)
+}
+#[cfg(not(any(unix, windows, target_family = "wasm")))]
+fn peak_kib() -> Option<u64> {
+    None
+}
 
 #[cfg(target_family = "wasm")]
 fn main() {}

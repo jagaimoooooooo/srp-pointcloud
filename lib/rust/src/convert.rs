@@ -1,6 +1,5 @@
-//! LAS / LAZ / COPC -> SRP 0.8 draft. The same steps as lib/node/convert.mjs, and the same codec.c. It never holds all points: they go through
-//! files next to the output, sorted by place. Every number that decides something is computed as in the Node.js version, so that both make the
-//! same tree and the same codes; only the deflate library differs.
+//! LAS / LAZ / COPC -> SRP 0.8 or 0.9 draft, with codec.c. It never holds all points: they go through files next to the output, sorted by place.
+//! Until #65 a Node.js converter made the same tree and the same codes (only the deflate library differed); this is the one converter now.
 use crate::codec::{self, Codec, Model};
 use crate::crew::{each, me, sum};
 use crate::input::{self, Input, Sort, RECORD};
@@ -14,6 +13,7 @@ use std::time::Instant;
 
 const USAGE: &str = "usage: srp-convert a.laz[,b.laz] [name=c.laz ...] out.srp
        srp-convert append city.srp survey.laz [more] [options]    adds a later survey; what is in the file stays as it is
+       srp-convert verify city.srp    srp-convert restore city.srp out.las [source number]
   files joined by \",\" form one survey; every further argument is a separate layer, e.g. 2019=old.laz 2024=new.laz
   --page=N  nodes per index page (default 4096)
   --no-overlap    keep overlapping strips in one tree    --box=minx,miny,maxx,maxy
@@ -109,7 +109,7 @@ async fn convert(o: Options) -> Res<()> {
     let files: usize = o.surveys.iter().map(|s| s.1.len()).sum();
     if files > 256 {
         // the file number of a point is stored in one byte
-        return Err(format!("{files} input files: one conversion takes at most 256. Merge some of them first, or add the rest with append.mjs").into());
+        return Err(format!("{files} input files: one conversion takes at most 256. Merge some of them first, or add the rest with srp-convert append").into());
     }
     let mut inputs = vec![];
     for (s, (_, list)) in o.surveys.iter().enumerate() {
@@ -132,17 +132,11 @@ async fn convert(o: Options) -> Res<()> {
     let wave = match pf { 4 => Some(28), 5 => Some(34), 9 => Some(30), 10 => Some(38), _ => None };
     let gps = if !old { Some(22) } else if pf != 0 && pf != 2 { Some(20) } else { None };
 
-    let temp = std::sync::Arc::new(Temp::new(&o.out)?);
+    // an append adds to the file itself
+    let place = if o.append { None } else { Some(Place::new(&o.out, b"LASF", "there is a LAS or LAZ file of this name. The last name is the output: give it another one, e.g. city.srp")?) };
+    let temp = std::sync::Arc::new(Temp::new(place.as_ref().map_or(&o.out, |p| &p.path))?);
     #[cfg(not(target_family = "wasm"))]
-    {
-        let temp = std::sync::Arc::downgrade(&temp);
-        ctrlc::set_handler(move || {
-            if let Some(t) = temp.upgrade() {
-                t.remove();
-            }
-            std::process::exit(1);
-        })?;
-    }
+    on_stop(&temp)?;
     let runs = temp.file("runs")?;
 
     // LAZ files without a table of chunks are unpacked first, each on one core
@@ -317,7 +311,20 @@ async fn convert(o: Options) -> Res<()> {
     steps.delete();
 
     // ---------- 6. encode the nodes: first collect statistics, then code everything with one model per file
-    let coding = Coding { rl, min: mn, root, color, fields, clock: found };
+    // Inputs with a coarser step than the first one leave values out: 1 cm on a grid of 1 mm. The first one may keep to such a step in places too,
+    // with another remainder. A node names them in 5 bits
+    let mut coarse: Vec<(i64, i64)> = inputs.iter().flat_map(|q| (0..3).map(|a| (q.k[a].abs(), q.d[a]))).filter(|s| (2..1 << 30).contains(&s.0)).map(|(k, d)| (k, d.rem_euclid(k))).collect();
+    coarse.sort_unstable_by_key(|s| (std::cmp::Reverse(s.0), s.1));
+    coarse.dedup();
+    let more: Vec<(i64, i64)> = coarse.iter().filter(|s| s.0 < 32).flat_map(|&(k, _)| (0..k).map(move |r| (k, r))).collect();
+    for s in more {
+        if !coarse.contains(&s) {
+            coarse.push(s);
+        }
+    }
+    coarse.truncate(31);
+    coarse.sort_unstable_by_key(|s| (std::cmp::Reverse(s.0), s.1));
+    let coding = Coding { rl, min: mn, root, color, fields, clock: found, steps: coarse };
     let mut coders: Vec<Coder> = (0..threads).map(|_| Coder::new()).collect();
     let (spill, codes) = (temp.heap("tokens", o.cores)?, temp.heap("codes", o.cores)?);
     let mut order: Vec<usize> = (0..nodes.len()).collect();
@@ -356,7 +363,10 @@ async fn convert(o: Options) -> Res<()> {
         return Ok(());
     }
     let names: Vec<String> = o.surveys.iter().map(|s| s.0.clone()).collect();
-    let line = layout::Survey { inputs: &inputs, names: &names, trees: &trees, nodes: &nodes, coded: &coded, color: &coding.color, fields: &coding.fields, clock: &coding.clock, model: &model, attrs: &attrs, points, min: mn, max: mx, root, step0, page: o.page }.write(&o.out, o.append, &codes)?;
+    let line = layout::Survey { inputs: &inputs, names: &names, trees: &trees, nodes: &nodes, coded: &coded, color: &coding.color, fields: &coding.fields, clock: &coding.clock, steps: &coding.steps, model: &model, attrs: &attrs, points, min: mn, max: mx, root, step0, page: o.page }.write(&place.as_ref().map_or(o.out.clone(), |p| p.draft(&temp)), o.append, &codes)?;
+    if let Some(p) = &place {
+        p.finish(&temp)?;
+    }
     log(line);
     Ok(())
 }
@@ -378,6 +388,6 @@ fn dump(dir: &std::path::Path, sorted: &Store, w: usize, nodes: &[tree::Leaf], f
     Ok(std::fs::write(dir.join("nodes.json"), json)?)
 }
 
-fn same_file(a: &str, b: &std::path::Path) -> bool {
+pub(crate) fn same_file(a: &str, b: &std::path::Path) -> bool {
     matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
 }

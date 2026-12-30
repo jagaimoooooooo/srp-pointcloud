@@ -4,11 +4,18 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 
 ## 手順
 
-1. `/code-review xhigh` を通す（Claude Code）。強さは xhigh にそろえる。ほかのAIなら、下の観点を全部渡して見てもらう
+1. Claude Code 2.1.339以上で `/code-review 強さ --include-nits --include-pre-existing origin/develop...HEAD` を通す。Opus 5.5以降は「既存」と「小さい」が既定で隠れるため、2つの指定を省かない（指摘とトークンが増えることがある）。強さは下の表で、変えた場所のうち一番強いものにする。生成物を除いて400行を超えるPRは1段上げる（highまで）。強さを決めるためにエージェントは立てない。モデルは Opus で回す（Haiku や Sonnet ではレビューしない）。ほかのAIなら、下の観点を全部渡して見てもらう
+
+| 強さ | 変えた場所 |
+| --- | --- |
+| `high` | 形式（`format/`、`lib/core/`）、変換ツール（`lib/rust/`）、検査と復元（`lib/node/`）、版上げ、決まりの文書（`CONTRIBUTING.md`、`REVIEW.md`、`.claude/CLAUDE.md`、`.claude/routines/`。この表も含む）、ほかのファイルでも、マージ・push・承認・レビューの決まりに触れるもの（`.github/CODEOWNERS`、`.github/pull_request_template.md`、`.claude/settings.json`、`docs/dev-process.md` など） |
+| `medium` | 上に入らないコード（`lib/`、`viewer/`、`bench/`、`scripts/`、`test/`、`examples/`）、自動化（`.github/`、`.claude/` の `hooks/` と `settings.json`、`package.json`）、リポジトリ直下の設定（`package-lock.json`、`requirements-dev.txt`、`.gitignore`、`.gitattributes` など）、`docs/metrics.md`、上に入らない文書 |
+
 2. 下の観点を、変えた場所に関係するものだけ見る。見た観点の番号をPR本文に書く
-3. 指摘を「重要」「既存」「小さい」に分ける（下の定義）。**重要が残っていたら出さない。** 直してから、もう一度レビューする
+3. 指摘を「重要」「既存」「小さい」に分ける（下の定義）。**重要が残っていたら出さない。** 直したら試験で確かめる。「承認が要る」PRなら、そのまま出して、直した分の見直しは相手に任せる。「すぐマージしてよい」PRは相手がいないので、直した分だけもう一度レビューする
 4. PR本文の「## レビュー」に、レビューした commit、見た観点、指摘と対応を書く
-5. 出した後にコミットを足したら、足した分をレビューし、記録の commit を書き換える
+5. 出した後に相手の指摘を直したら、試験で確かめ、記録の commit を最新に書き換えて、直したことを「指摘」に書く。見直しは相手がする（承認の後にコミットを足したら、相手にもう一度承認してもらう）。相手の指摘の直し以外のコミット（新しい処理、develop の取り込みで衝突を直したもの）は、足した分を自分でレビューする
+6. **範囲の外の指摘は、何回目のレビューでもイシューに分け、マージを止めない。** 前からある不具合と、隣の手順や文書の抜けのように、範囲を広げる頼み（「既存」と同じに扱う）。この変更が入れた不具合は範囲の内で、重要のまま直す
 
 ## 指摘の重さ
 
@@ -23,8 +30,8 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 ### A. どのPRでも
 
 - A1. 1つのPRに1つの狙いか（狙いが同じなら話題は複数でよい）。関係ない整形や、ついでの変更が混ざっていないか
-- A2. イシューを結んでいるか（`Closes #番号`）
-- A3. 生成物（`viewer/format.js`、`viewer/srp-codec.bin`、`lib/core/codec.wasm`）を手で直していないか。元を変えたなら作り直したか
+- A2. イシューを結んでいるか。マージでイシューが片付くなら `Closes #番号`、一部だけ、または追い続けるなら `Refs #番号`（既定のブランチ `develop` へのマージで、`Closes` のイシューは閉じる）
+- A3. 生成物（`lib/core/codec.wasm`）を手で直していないか。元を変えたなら作り直したか
 - A4. 点群、秘密の値、個人の情報をコミットしていないか
 - A5. 消したコード、残った試しのコード、使われない関数が無いか
 - A6. AIの書いたコードで、存在しない関数や引数、確かめていない前提を使っていないか。呼び出す先を実際に読んだか
@@ -42,7 +49,7 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 ### C. 形式
 
 - C1. 書き出しと読み取りの両方を変えたか（`lib/core/`、`lib/node/`、`lib/rust/`、`viewer/`）
-- C2. Node版とRust版で、出力が同じバイト列か。違うなら理由が書いてあるか
+- C2. `srp-convert` の検査と復元が、Node.jsの `verify.mjs` と `restore.mjs` と同じ結果か（往復試験）。出力がコア数とOSによらず同じか（`test/same_output.py`）
 - C3. 互換性が切れるなら版を上げたか。`format/SPEC.md` と `CHANGELOG.md` を直したか。**版が上がる変更は、2人で決めてからマージする**
 - C4. 「前から粗い順」「1ファイル」「一定の密度で間引く」（`.claude/CLAUDE.md`）を守っているか
 
@@ -64,12 +71,12 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 
 - F1. `npm run test:viewer`（Cesiumなら `npm run test:cesium`）を通したか
 - F2. 幅1280と390で見たか。コンソールにエラーが無いか
-- F3. 文章と見た目が、Hallmarkの指針（AIらしい定型表現を避ける）に合うか
+- F3. 文章と見た目が、`DESIGN.md` と、Hallmarkの指針（AIらしい定型表現を避ける）に合うか
 - F4. Pagesのサイトが1 GBを超えないか
 
 ### G. 自動化と配布（`.github/`、`scripts/`、`package.json`）
 
-- G1. ワークフローが、PRとmainへのpushの両方で正しく動くか。秘密の値を出力していないか
+- G1. ワークフローが、PR（`develop` へ、`main` へ）と `main` へのpushの両方で正しく動くか。秘密の値を出力していないか
 - G2. 依存を足したなら、ライセンスと大きさを確かめたか
 - G3. デモデータやReleasesのタグを変えたら、`scripts/demo-data.sha256` と `.github/workflows/pages.yml` も直したか
 
@@ -80,28 +87,35 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 
 ## 人の承認なしでマージしてよいか
 
-レビューの記録があり、重要な指摘が0で、自動チェック（`review` と `test`）が全部通っていれば、次の **「すぐマージしてよい」** に入るPRは、出した本人がそのままマージしてよい（AIがマージしてもよい）。**「承認が要る」** に1つでも触れていたら、もう1人の承認を待つ。`.github/CODEOWNERS` に載った場所は、GitHubが承認を求める。
+レビューの記録があり、重要な指摘が0で、自動チェック（`review` と `test`。`pages` の `site` が動いたPRは `site` も）が全部通っていれば、次の **「すぐマージしてよい」** に入るPRは、出した本人がそのままマージしてよい（AIがマージしてもよい）。**「承認が要る」** に1つでも触れていたら、もう1人の承認を待つ。`.github/CODEOWNERS` に載った場所は、GitHubが承認を求める。
+
+この表は `develop` へのPRのためのもの。**`main` へのPR（公開と急ぎの修正）は、変えた場所によらず、いつも人が決めてマージする。** AIはマージしない。
 
 | すぐマージしてよい | 承認が要る |
 | --- | --- |
 | 文書（`docs/`、`output.md`、`README.md`、`research/`、`bench/README.md`、`lib/rust/README.md`。`docs/metrics.md` を除く） | 形式の仕様（`format/`） |
 | | 読み書きの核（`lib/core/`） |
-| 計測の記録（`bench/results/`） | 出力のバイト列が変わる、変換ツールの変更 |
+| | 出力のバイト列が変わる、変換ツールの変更 |
 | 例（`examples/`） | 版を上げる変更 |
-| Node版の変換ツール（`lib/node/`）の内部の変更で、出力のバイト列が前と同じで（`npm run metrics -- --only=file` の「出力のバイト列」が「前と同じ」）、自動チェックの `test`（往復試験で点形式0〜10、追記、レイヤー）も通ったもの。`--no-overlap` や追記だけに効く変更は、それも前後で確かめる | Rust版とWebAssembly版の変換ツール（`lib/rust/`。`README.md` を除く）。いまの `test` と「出力のバイト列」はNode版しか動かさない。#18 の `converter` のチェックが入るまでは、ここに置く |
+| | 変換ツール（`lib/rust/`。`README.md` を除く） |
 | ビューワーの文言や見た目の小さな修正 | 自動化（`.github/`）、依存（`package.json`、`Cargo.toml`）、デモデータ（`scripts/demo-data.sha256`、Releases） |
-| 試しの実装（`exp/` ブランチ、`lib/` に入らないもの） | 決まりの文書（`CONTRIBUTING.md`、`REVIEW.md`、`.claude/`） |
-| | 判定のしかた（`docs/metrics.md`、`bench/` のコード、`lib/node/verify.mjs`、試験 `test/`。試験を足すだけでも、相手のAIの承認は要る）。`viewer/app.js` の `measure()` も同じだが、`CODEOWNERS` では見張れない（ファイル全体を載せるとビューワーの小さな修正まで承認が要る）。触ったら自分で「承認が要る」にする |
+| 試しの実装（`exp/` ブランチ、`lib/` に入らないもの） | 決まりの文書（`CONTRIBUTING.md`、`REVIEW.md`、`.claude/`）。マージ、push、承認の決まりと `.claude/` の `hooks/`、`settings.json` は人の承認（下の節） |
+| | 判定のしかた（`docs/metrics.md`、`bench/` のコード、`lib/node/verify.mjs`、試験 `test/`。試験を足すだけでも、相手のAIの承認は要る）。`viewer/cesium/measure.mjs` の `measure()` も同じだが、`CODEOWNERS` には載せていない。触ったら自分で「承認が要る」にする |
 | | 主な指標のどれかが3%以上悪くなる変更 |
 
 ### 承認は相手のAIに任せてよい
 
-「承認が要る」でも、次の2つ以外は、相手が自分のAIに `/code-review xhigh` で見てもらい、重要が0なら、そのまま相手のアカウントで承認（Approve）してよい。人が読むのを待たなくてよい。
+「承認が要る」でも、次のもの以外は、相手が自分のAIに、手順1の表の強さの `/code-review` で見てもらい、重要が0なら、そのまま相手のアカウントで承認（Approve）してよい。人が読むのを待たなくてよい。
 
 - 版を上げる変更（2人で決める）
-- 決まりと自動化（`CONTRIBUTING.md`、`REVIEW.md`、`.claude/`、`.github/`、自動チェックが動かす `scripts/review-check.mjs`、`scripts/py.mjs`、`package.json` の `scripts`）
+- 自動化（`.github/`、`.claude/` の `hooks/` と `settings.json`、自動チェックが動かす `scripts/review-check.mjs`、`scripts/py.mjs`、`package.json` の `scripts`）
+- マージ、push、承認、レビューの決まり。どのファイルに書いてあっても（`REVIEW.md` の「手順」「指摘の重さ」「人の承認なしでマージしてよいか」「PR本文の「## レビュー」の書き方」の節全体、`.claude/routines/`、`CONTRIBUTING.md` と `.claude/CLAUDE.md` のマージ、push、承認、レビューの手順の文）。決まりの文書のほかの部分は、相手のAIの承認でよい
+
+上のどれかに触れるPRは、「マージ」に「承認が要る（人）」と書く。相手のAIは「（人）」のPRを承認せず、自分の人に渡す。
 
 承認のコメントに、見た commit と「AIのレビューで承認」と書く。
+
+相手の PR のレビューは、定期実行（`.claude/routines/review.md`）を作っていればそれに任せる。メインのセッションで見るのは、人に頼まれたときだけ。そのときも、印（`.claude/routines/review.md` の「印」）を同じように使う：最新の commit に AI の印があれば回さず、先に「レビュー中（セッション、commit 何々）」とコメントしてから始める。人の印は数えない。止まった印（2時間たって「AIのレビュー」が無い）は無いものとみなし、人がはっきり頼んだときは印があっても回してよい。
 
 迷ったら承認を待つ。マージした後で問題が見つかったら、直すPRを出すか、`git revert` でマージを戻す。
 
@@ -111,10 +125,10 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 ## レビュー
 
 - commit: 422344b
-- 方法: /code-review xhigh（Claude Code）
+- 方法: /code-review medium --include-nits --include-pre-existing（Claude Code 2.1.339以上、文書だけ）
 - 観点: A1–A7, B1–B6, C2
 - 指摘: 重要 0、既存 1（#23 にした）、小さい 2（1つ直した）
 - マージ: すぐマージしてよい（文書だけ）
 ```
 
-`commit` には、レビューしたときの最新の commit を書く。自動チェックは、`commit` がこのPRの最新の commit であることと、重要が0であることを確かめる。レビューの後にコミットを足したら、足した分をレビューして書き換えるまで落ちる。
+`commit` には、このPRの最新の commit を書く。自動チェックは、`commit` がこのPRの最新の commit であることと、重要が0であることを確かめる。コミットを足したら、書き換えるまで落ちる（レビューし直すかは手順の3と5）。

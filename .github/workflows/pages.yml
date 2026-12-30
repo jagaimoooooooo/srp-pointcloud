@@ -1,14 +1,14 @@
-# viewer/ を GitHub Pages に載せる。点群は Git に入れない。比較デモの5ファイルは Releases（タグ shizuoka-data-v0.8）から取り、
-# 既定の表示の shizuoka-center.srp は、公開されているLAZからその場で変換して作る（約5分。作ったものはキャッシュに残し、次からは使い回す）
-# プルリクエストでは、点群を作って SHA-256 が合うかだけを確かめ、公開はしない
+# viewer/ を GitHub Pages に載せる。点群は Git に入れない。比較デモの5ファイルは Releases（タグ shizuoka-data-v0.8.1）から取り、
+# 中心部の shizuoka-center.srp は、公開されているLAZからその場で変換して作る（約5分。作ったものはキャッシュに残し、次からは使い回す）
+# プルリクエストでは、点群を作って SHA-256 が合うかと、ブラウザでの表示（test:viewer）を確かめ、公開はしない
 name: pages
 
 on:
   push:
     branches: [main]
-    paths: ['viewer/**', 'lib/cesium/**', 'scripts/demo-data.sha256', 'scripts/build_center.mjs', 'scripts/build_cesium.mjs', '.github/workflows/pages.yml']
+    paths: ['viewer/**', 'lib/cesium/**', 'lib/core/**', 'scripts/demo-data.sha256', 'scripts/build_center.mjs', 'scripts/build_cesium.mjs', 'scripts/package.mjs', '.github/workflows/pages.yml']
   pull_request:
-    paths: ['viewer/cesium/**', 'scripts/demo-data.sha256', 'scripts/build_center.mjs', 'scripts/build_cesium.mjs', 'lib/**', '.github/workflows/pages.yml']
+    paths: ['viewer/cesium/**', 'scripts/demo-data.sha256', 'scripts/build_center.mjs', 'scripts/build_cesium.mjs', 'scripts/package.mjs', 'scripts/srp.mjs', 'lib/**', 'test/viewer.py', 'test/browser.py', 'package.json', 'package-lock.json', 'requirements-dev.txt', 'scripts/py.mjs', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  DATA_TAG: shizuoka-data-v0.8 # 比較デモの3形式。VIRTUAL SHIZUOKA（CC BY 4.0）の図郭08ND8704を変換したもの。出典は viewer/shizuoka-08ND8704.json
+  DATA_TAG: shizuoka-data-v0.8.1 # 比較デモの3形式。VIRTUAL SHIZUOKA（CC BY 4.0）の図郭08ND8704を変換したもの。出典は viewer/shizuoka-08ND8704.json
 
 jobs:
   site:
@@ -30,7 +30,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.24.0 # 圧縮に使うzlibの版で中身が変わるので、SHA-256を取ったときの版に固定する
+          node-version: 22.24.0 # 試験とビルドの版をそろえる（点群のバイト列は Node.js の版では変わらない。#90）
       - name: 最終更新の日時と更新者を書き出す（ページの下に出す）
         run: |
           git log -1 --first-parent --format='{"time":"%cI","author":"%an","commit":"%h"}' -- viewer lib/core format > viewer/updated.json
@@ -44,23 +44,35 @@ jobs:
         uses: actions/cache@v4
         with:
           path: viewer/shizuoka-center.srp
-          key: center-${{ hashFiles('scripts/demo-data.sha256') }}
+          key: center-${{ hashFiles('scripts/demo-data.sha256', 'scripts/build_center.mjs', 'scripts/srp.mjs', 'lib/rust/**', 'lib/core/codec.c', '.github/workflows/pages.yml') }} # 変換ツールを変えたら作り直す
       - name: 静岡市中心部の点群を、公開されているLAZから作る
         if: steps.center.outputs.cache-hit != 'true'
         run: |
           npm ci --omit=dev
+          rustup toolchain install 1.100.1 --profile minimal # 変換ツール srp-convert（lib/rust）。converter.yml と同じ版。shizuoka-center.srp のSHA-256はこの版で取った
+          rustup default 1.100.1
           npm run build:center
       - name: 点群を SHA-256 で確かめる
         run: cd viewer && sha256sum --check ../scripts/demo-data.sha256
-      - name: 試作ツールの zip を作る（ページの「試作ツールを入手する」）
-        run: |
-          node scripts/package.mjs
-          cp dist/srp-prototype.zip viewer/srp-tools.zip
-          rm -r dist viewer/README.md
       - name: CesiumJSで見るページ（viewer/cesium/）の部品をそろえる
         run: |
           npm ci --ignore-scripts
           npm run build:cesium
+      # test.yml には shizuoka-center.srp が無く、中心部のページの確認は飛ばされる。点群がそろうここで確かめる（#142）。PRだけ（公開は止めない）
+      - if: github.event_name == 'pull_request'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: npm run test:viewer（中心部のページも開いて、点が描けることと点を押した結果を確かめる）
+        if: github.event_name == 'pull_request'
+        run: |
+          python -m pip install -q -r requirements-dev.txt
+          npm run test:viewer
+      - name: 試作ツールの zip を作る（ページの「試作ツールを入手する」。package.mjs も Cesium の部品を作るので、上の後に）
+        run: |
+          node scripts/package.mjs
+          cp dist/srp-prototype.zip viewer/srp-tools.zip
+          rm -r dist viewer/README.md
           du -sm viewer # Pagesのサイトは1 GBまで
       - if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3

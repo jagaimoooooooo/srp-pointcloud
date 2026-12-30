@@ -16,3 +16,8 @@ viewer/cesium/vendor/
 
 # npm run metrics の手元の結果（PCごとに違うので入れない）
 bench/.local/
+
+# taste-skill の作業用（下書き、画面の確認の結果）
+.taste-skill/
+viewer/cesium/vendor.tmp*/
+viewer/cesium/vendor.old-*/

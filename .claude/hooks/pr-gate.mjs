@@ -1,6 +1,6 @@
 // PreToolUse hook (.claude/settings.json): stops `gh pr create` and the GitHub MCP create_pull_request when the PR body has no review record (REVIEW.md).
 // Drafts and --help pass. Reads the hook's JSON from stdin; on a missing record it answers "deny" with the reason, so Claude reviews first.
-import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath, pathToFileURL } from 'node:url';
+import { execFileSync } from 'node:child_process'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const { check } = await import(pathToFileURL(path.join(root, 'scripts', 'review-check.mjs')).href);
 let raw = ''; for await (const c of process.stdin) raw += c;
@@ -17,21 +17,36 @@ function gate(raw) {
   if (!at || /(?:^|\s)(?:--draft(?!=false)|-d|--help|-h)(?=\s|=|$)/.test(at[1])) return null;
   const from = at.index + at[0].length - at[1].length; return { seg: cmd.slice(from, from + at[1].length), bare: at[1], before: cmd.slice(0, from) };
 }
-let body = null;
-if (/create_pull_request$/.test(tool)) { if (!inp.draft) body = inp.body || ''; }
+// the value of a flag of this gh pr create, found outside the quoted text and read from the command itself
+const flag = (g, re) => { const f = re.exec(g.bare), v = f && /^("([^"]+)"|'([^']+)'|(\S+))/.exec(g.seg.slice(f.index + f[0].length)); return v ? v[2] || v[3] || v[4] : null; };
+const branch = () => { try { return execFileSync('git', ['branch', '--show-current'], { cwd: ev.cwd || process.cwd(), encoding: 'utf8' }).trim(); } catch { return ''; } };
+// work goes to develop (CONTRIBUTING.md). Only develop itself (a release) and hotfix/ branches go to main. --base develop has to be written out, so that this hook can read it:
+// without it gh may take a gh-merge-base, a variable or quoted text may hide main. A base that cannot be read as develop counts as wrong
+const wrongBase = (base, head) => base !== 'develop' && !(head === 'develop' || /^hotfix\//.test(head || ''));
+let body = null, base = null;
+if (/create_pull_request$/.test(tool)) { if (!inp.draft) { body = inp.head === 'develop' ? null : inp.body || ''; if (wrongBase(inp.base, inp.head)) base = inp.base || '（base なし）'; } }
 else if (typeof inp.command === 'string') {
   const g = gate(inp.command);
   if (g) {
     // the body file of this gh pr create only: the flag is found outside the quoted text (a title may say "-F"), its value is read from the command itself.
     // A path the shell has to expand ($env:TEMP, ~, %X%), or a file that an earlier part of the same command writes (so not there yet), cannot be read here:
     // let it pass, the CI check (review.yml) still reads the PR. Any other missing file is no record
-    const f = /(?:^|\s)(?:--body-file|-F)[\s=]+/.exec(g.bare), v = f && /^("([^"]+)"|'([^']+)'|(\S+))/.exec(g.seg.slice(f.index + f[0].length)), p = v && (v[2] || v[3] || v[4]), at = p && path.resolve(ev.cwd || process.cwd(), p);
+    const f = /(?:^|\s)(?:--body-file[\s=]+|-F[\s=]*)/.exec(g.bare), p = flag(g, /(?:^|\s)(?:--body-file[\s=]+|-F[\s=]*)/), at = p && path.resolve(ev.cwd || process.cwd(), p);
     body = !f ? g.seg : !p ? '' : p === '-' || /[$~%]/.test(p) || (!fs.existsSync(at) && g.before.includes(p)) ? null : fs.existsSync(at) ? fs.readFileSync(at, 'utf8') : '';
+    const b = flag(g, /(?:^|\s)(?:--base[\s=]+|-B[\s=]*)/), h = flag(g, /(?:^|\s)(?:--head[\s=]+|-H[\s=]*)/) || branch();
+    // no --base seen: unseen is not the same as absent. A --base or -B past the part read (after a bracket), or arguments spread from a variable, cannot be checked
+    // the base as written, outside quotes and variables (a variable or a quoted flag is not read: it counts as missing)
+    if (wrongBase(b, h)) base = b || 'なし（--base develop を、かっこ、引用符、変数の外にそのまま書く）';
+    if (base === null && h === 'develop') body = null; // a release has no review record of its own (CONTRIBUTING.md)
   }
+}
+if (base !== null) {
+  console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `PRの向き先が ${base}。作業のPRは --base develop で出す（CONTRIBUTING.md）。main へは develop（公開）と hotfix/ ブランチだけ` } }));
+  process.exit(0);
 }
 if (body !== null) {
   const r = check(body);
   if (!r.ok) {
-    console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `PRを出す前にレビューする（REVIEW.md）。/code-review xhigh を通し、PR本文に「## レビュー」を書く：${r.errors.join('／')}` } }));
+    console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `PRを出す前にレビューする（REVIEW.md）。/code-review を手順1の表の強さで通し、PR本文に「## レビュー」を書く：${r.errors.join('／')}` } }));
   }
 }

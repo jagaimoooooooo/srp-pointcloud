@@ -1,12 +1,19 @@
-"""Synthetic LAS and LAZ files for the tests."""
-import struct
+"""Synthetic LAS and LAZ files for the tests, and the converter they go through."""
+import os, struct
 import lazrs
 import numpy as np
 
 LEN = [20, 28, 26, 34, 57, 63, 30, 36, 38, 59, 67]  # record length of every point format
+# srp-convert (lib/rust): npm run build:convert builds it (npm test does first). SRP_CONVERT: another build, or the WebAssembly module (.mjs)
+NATIVE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'lib', 'rust', 'target', 'release', 'srp-convert' + ('.exe' if os.name == 'nt' else ''))
+PROG = os.path.abspath(os.environ.get('SRP_CONVERT') or NATIVE)
+if PROG.endswith('.mjs'):
+    NATIVE = os.path.abspath(NATIVE)
+else:
+    NATIVE = PROG
 
 
-def make(path, pf, extra, seed, n=70000, shift=0, tight=False):
+def make(path, pf, extra, seed, n=70000, shift=0, tight=False, step=1, offset=0):
     r = np.random.default_rng(seed)
     size = LEN[pf] + extra
     x, y = r.random(n), r.random(n)
@@ -18,6 +25,8 @@ def make(path, pf, extra, seed, n=70000, shift=0, tight=False):
     rec[:, :12] = np.stack([x * 400000 + shift, y * 400000, z * 1000], 1).astype('<i4').view(np.uint8).reshape(n, 12)
     if tight:  # everything in a cube of 60 units: one node far above 65,536 points, many of them in each cell of the grid
         rec[:, :12] = r.integers(0, 60, (n, 3)).astype('<i4').view(np.uint8).reshape(n, 12)
+    if step > 1:  # the same places in coarser steps
+        rec[:, :12] = (rec[:, :12].copy().view('<i4') // step).view(np.uint8).reshape(n, 12)
     rec[:n // 4] = rec[n // 4:n // 4 * 2]  # exact duplicates
     if n > 4000:
         rec[2000:4000, :12] = rec[2000, :12]  # many points in one place
@@ -31,7 +40,7 @@ def make(path, pf, extra, seed, n=70000, shift=0, tight=False):
     struct.pack_into('<H', H, 94, hs)
     struct.pack_into('<IIBH', H, 96, hs, 0, pf, size)
     struct.pack_into('<I', H, 107, 0 if pf > 5 else n)
-    struct.pack_into('<6d', H, 131, .001, .001, .001, 0, 0, 0)
+    struct.pack_into('<6d', H, 131, *[.001 * step] * 3, *[offset] * 3)
     if pf > 5:
         struct.pack_into('<Q', H, 247, n)
     tail = b''

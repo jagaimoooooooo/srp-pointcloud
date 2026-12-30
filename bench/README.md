@@ -1,6 +1,6 @@
 # 計測
 
-`npm run metrics` 1回で、`docs/metrics.md` の数字を前（このブランチが `main` から分かれた時点）と後（いまの作業）で測り、比べた表と採用の判定を出す。表は `bench/.local/last.md` にも書くので、そのままPR本文に貼る。
+`npm run metrics` 1回で、`docs/metrics.md` の数字を前（このブランチが `develop` から分かれた時点）と後（いまの作業）で測り、比べた表と採用の判定を出す。表は `bench/.local/last.md` にも書くので、そのままPR本文に貼る。
 
 ## 最初に1回だけ
 
@@ -19,10 +19,27 @@ npm run setup            # npm の依存、.venv、Playwright
 | `npm run metrics -- --quick` | 1回ずつ。当たりを付けるとき |
 | `npm run metrics -- --only=file` | 変換だけ（大きさ、時間、メモリ、可逆、出力のバイト列） |
 | `npm run metrics -- --only=viewer --line=net5` | 表示だけ、5 Mbpsだけ |
-| `npm run metrics -- --base=ブランチかcommit` | main 以外と比べる |
+| `npm run metrics -- --cpu-draw` | GPUが無い環境などで、SwiftShader（CPU描画）で測る。表の条件にもCPU描画と表示 |
+| `npm run metrics -- --base=ブランチかcommit` | develop から分かれた時点以外と比べる |
 | `npm run metrics -- --build` | 形式を変えたとき。先にデモデータを作り直してから測る |
 
-前の結果は commit ごとに `bench/.local/commits/` に残すので、main が変わらない限り、前は1回しか測らない。結果はPCごとに違うので、同じPCで測った前後だけを比べる。
+前の結果は commit ごとに `bench/.local/commits/` に残すので、分かれた時点が変わらない限り、前は1回しか測らない。結果はPCごとに違うので、同じPCで測った前後だけを比べる。
+
+## 基準の値を作り直す
+
+データ（手順1、4、5）は、変換の出力が変わったら必ず作り直す（`metrics` の表で「出力のバイト列」が変わった、または版を上げた）。前のデータのままだと、Pagesの `sha256sum --check` や、新しい読み取りでの比較デモが落ちる。基準の値（手順6）は、採用して値が変わるときだけ書き換える。ビューワーだけの変更なら、データは作り直さない。ただし表示の時間などが変わることはあるので、基準の値は `metrics` の表で確かめ、変わったら書き換える。
+
+バイト列は `srp-convert` の版（`Cargo.lock`）と Rust の版で決まる。CI は Rust 1.100.1 で作り直して照合するので、手元も同じ版で作る（`rustup default 1.100.1`）。CIの照合（`sha256sum --check`）は FAILED と出すだけで値を出さないので、CIから値を写すことはできない。合わないときは、手元の Rust の版を確かめて作り直す。
+
+1. `npm run metrics -- --build` を回す。比較デモの5ファイルを元のLAZから作り直し（`build:demo -- --source <LAZ>`）、そのデータのまま測る。`--source` なしの `build:demo` は `viewer/demo-copc.bin` から作り、木が少し変わるので使わない
+2. 出た表（`bench/.local/last.md`）を、すぐPR本文に貼る。後で `--only=file` などを回すと `last.md` が上書きされる。`build:demo` が端末に出す各ファイルのバイト数も貼る（`last.md` にも `.json` にも残らない）
+3. 比較に使うほかの形式の値も `metrics` の `.json` から取る。間でデータを作り直さない
+4. `npm run build:center` で中心部の点群も作り直す。`npm run convert -- ../srp-data/shizuoka/08ND8704_org.laz viewer/shizuoka-08ND8704.srp` で、元のLAZをそのまま変換したもの（examples/cesium と、`scripts/figures.mjs` の図が使う）も作り直し、`npm run verify` で全点の一致を確かめる（`npm run verify -- viewer/shizuoka-08ND8704.srp`。ファイルの指定が要る）。図の数字が変わったら、`node scripts/figures.mjs` で数字のJSONを書き、`node scripts/py.mjs scripts/figures.py` で描き直す
+5. 作り直したデータを置く：
+   - Releasesに新しいタグで、比較デモの5ファイルと `shizuoka-08ND8704.srp` の6つを上げる（前のタグは消さない。上げるのは本人の承認のあと）。説明には、作ったcommit、命令、各ファイルのバイト数とB/ptを書く。前のタグのデータは、後のコードで作り直しても合わないことがある（#65）
+   - `scripts/demo-data.sha256`（5ファイルと `shizuoka-center.srp`）、`.github/workflows/pages.yml` の `DATA_TAG`、`.claude/CLAUDE.md`・`README.md`・`viewer/README.md`・`examples/README.md` のタグ名と大きさ、`viewer/tiles-*.json` をコミットする
+   - ページの読む範囲の図と数字を `node scripts/py.mjs scripts/shots.py --write` で作り直す（`.venv` の Python を使う）
+6. 基準の値を書き換える：`docs/metrics.md`（判定に使う）、`docs/benchmarks.md`、`README.md`、`viewer/webgl.html` の「待ち時間と通信量」、`output.md` の「残っている制限」。全部そろえ、値には表を貼ったPRの番号を添える。PCの構成（CPU、GPU、OS、Node、Rust）をPRに書く
 
 ## 置き場所
 
@@ -30,15 +47,15 @@ npm run setup            # npm の依存、.venv、Playwright
 bench/
   run.mjs        npm run metrics の本体。前後を測って表と判定を出す
   file.mjs       変換の指標（1つの checkout の変換ツールで静岡を変換する）
-  viewer.py      表示の指標（ブラウザで比較デモの「1形式ずつ計測する」を動かす。--net、--cpu）
+  cesium.py      表示の指標。CesiumJS の入口を1形式ずつ（?measure=<形式>）、このPCの GPU で描く。bench/h2.mjs が HTTP/2 で配り、回線は Chrome の回線のまね（CDP。要求ごとの遅れと、全体で1本の速さ）。--net、--cpu、--site、--cpu-draw（CPU で描く）
   decode.mjs     展開だけの速さ（npm run bench:decode）
-  results/       残しておく計測の記録（Gitに入れる）。採用を決めた計測はここに追記する
+  results/       2026-12-25までの古い計測の記録。もう足さない。新しい結果は .local/ に残り、PR本文に貼る
   .local/        手元の結果（Gitに入れない）
-    commits/     前（main など）の結果。commit ごと
+    commits/     前（分かれた時点など）の結果。commit ごと
     last.md      最後の表
 ../<このフォルダの名前>-bench-base/<commit>/   前を測るための作業コピー（git worktree）。リポジトリの外に置き、新しい2つだけ残す
 ```
 
 ## 測るもの
 
-表示は、比較デモで同じ経路を飛び、そのあと5か所へ移動する。条件は3つ：5 Mbps・往復100 ms、100 Mbps・往復20 ms、100 Mbpsで画面の処理を4分の1に落としたもの（展開のWorkerは遅くならない。スマホの再現はまだ）。指標の一覧と採用の基準は `docs/metrics.md`。
+表示は、CesiumJS の入口（`viewer/index.html?measure=<形式>`）で1形式ずつ、経路の始めを開いてから5か所へ移動する。既定はこのPCの GPU で描き、GPUを使えない環境では `--cpu-draw` でSwiftShader（CPU描画）を選べる。結果の条件にはGPUかCPU描画かも出るため、別の描き方の結果を混ぜない。SRP は既定の描き方（途中の段は粗い座標、最後の段は精密、#104）の `srp` と、全部精密の `srp-exact` の両方を測り、最後の視点で精密に描いた点の割合と、粗い座標のずれ（画素）も出す。表の判定は `srp` で決める。条件は3つ：5 Mbps・往復100 ms、100 Mbps・往復20 ms、100 Mbpsで画面の処理を4分の1に落としたもの（展開のWorkerは遅くならない。スマホの再現はまだ）。指標の一覧と採用の基準は `docs/metrics.md`。
