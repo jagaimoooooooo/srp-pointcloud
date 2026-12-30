@@ -238,6 +238,8 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         f.write(raw)
     r = run('verify', p('x.srp'))
     check('one flipped bit is found in one node', r.returncode == 1 and '1 damaged nodes' in r.stdout)
+    r = run('restore', p('x.srp'), p('x.las'))  # without the check it wrote wrong points and said nothing
+    check('a damaged file is not restored', r.returncode != 0 and 'checksum' in r.stderr and not os.path.exists(p('x.las')) and not os.path.exists(p('x.las.rs.las')), r.stderr[-300:])
 
     r = subprocess.run(['node', os.path.join(os.path.dirname(SRC), '..', 'test', 'damaged.mjs'), p('l.srp')], capture_output=True, text=True)
     check('a node with keys outside of it is stopped, the others still decode', r.returncode == 0, (r.stdout + r.stderr[-300:]).strip())
@@ -304,6 +306,13 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     check('cut file is refused', run('verify', p('cut.srp')).returncode != 0)
     r = run('append', p('cut.srp'), p('e4.las'))
     check('nothing is appended to a cut file', r.returncode != 0 and load(p('cut.srp')) == after[:-9], r.stderr[-300:])
+
+    with open(p('two.srp'), 'wb') as f:  # two appends at the same time: one of them was lost, or cut into the other
+        f.write(before)
+    both = [subprocess.Popen([NATIVE, 'append', p('two.srp'), p(n)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True) for n in ('e4.las', 'e5.las')]
+    errors = [q.communicate(timeout=120)[1] for q in both]
+    ok, note = intact(p('two.srp'))
+    check('two appends at once are both in the file', all(q.returncode == 0 for q in both) and ok and f'{sum(map(len, (A, B, C, D, E)))} points' in note, note + ''.join(errors)[-300:])
 
     with open(p('rest.srp'), 'wb') as f:  # an append that was killed leaves something behind the last part
         f.write(before + b'x' * 100001)

@@ -323,8 +323,9 @@ impl Survey<'_> {
             return Ok(done);
         }
         // a complete part behind the old end. The pointer to it is written last: until then readers see the old file
+        // one append at a time: a second one would cut off what the first is writing. It waits, then adds behind the first
+        let mut f = open_alone(path).map_err(named)?;
         let (pointer, old) = last_part(path)?;
-        let mut f = File::options().read(true).write(true).open(path).map_err(named)?;
         let at = old.next_multiple_of(16);
         f.set_len(old).map_err(named)?;
         f.seek(SeekFrom::Start(at))?;
@@ -342,10 +343,42 @@ impl Survey<'_> {
     }
 }
 
+/// The file, opened to write while no other srp-convert writes to it. Readers are not stopped. The lock goes when the file is closed
+fn open_alone(path: &std::path::Path) -> std::io::Result<File> {
+    let mut how = File::options();
+    how.read(true).write(true);
+    // Windows: a lock would stop readers too, so others may only not open the file to write
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        how.share_mode(1); // FILE_SHARE_READ
+        const SHARING_VIOLATION: i32 = 32;
+        let since = std::time::Instant::now();
+        loop {
+            match how.open(path) {
+                Err(e) if e.raw_os_error() == Some(SHARING_VIOLATION) && since.elapsed().as_secs() < 600 => std::thread::sleep(std::time::Duration::from_millis(200)),
+                done => return done,
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let f = how.open(path)?;
+        // some drives have no locks: append as before there
+        #[cfg(unix)]
+        if let Err(e) = f.lock() {
+            if e.kind() != std::io::ErrorKind::Unsupported {
+                return Err(e);
+            }
+        }
+        Ok(f)
+    }
+}
+
 /// Where the last part of a file has its pointer to the next one, and where it ends. What follows is left from an append that was interrupted
 pub fn last_part(path: &std::path::Path) -> Res<(u64, u64)> {
     let bad = |e: &str| format!("{}: {e}, nothing was added", path.display());
-    let f = File::options().read(true).write(true).open(path).map_err(|e| bad(&e.to_string()))?;
+    let f = File::open(path).map_err(|e| bad(&e.to_string()))?;
     let size = f.metadata()?.len();
     let mut at = 0;
     loop {
