@@ -3,6 +3,7 @@
   "version": "0.6.0",
   "description": "ビューワー向けの1ファイル点群形式 SRP（.srp）。仕様は草案",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=20.11"
@@ -27,7 +28,7 @@
     "package": "node scripts/package.mjs",
     "site": "node scripts/build_cesium.mjs --optional && node scripts/serve.mjs",
     "start": "node scripts/build_cesium.mjs --optional && node scripts/serve.mjs",
-    "test": "npm run build:convert && npm run test:node && node scripts/py.mjs test/roundtrip.py",
+    "test": "npm run build:convert && npm run test:node && node scripts/py.mjs test/roundtrip.py && node scripts/py.mjs test/python_sdk.py",
     "example:cesium": "node scripts/serve.mjs 8080 .",
     "test:node": "node --test test/format.test.mjs test/japan-plane.test.mjs test/cesium-measure.test.mjs && node test/demo.mjs",
     "test:viewer": "node scripts/py.mjs test/viewer.py",

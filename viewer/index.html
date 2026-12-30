@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8">
-<title>同じ点群を3つの形式で読む | SRP</title>
+<title>点群を少ない通信で表示する | SRP</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <script>if (/[?&]srp=/.test(location.search)) location.replace('cesium/'); // links from before #93
 // a link to a part of the old entry (#spec, #results...): this page has no such part, webgl.html has
 addEventListener('DOMContentLoaded', () => { const h = decodeURIComponent(location.hash.slice(1)); if (h && h !== 'demo' && !document.getElementById(h)) location.replace('webgl.html' + location.search + location.hash); });</script>
-<meta name="description" content="静岡市の航空レーザー点群763万点を、SRP、COPC、3D TilesにしてCesiumJSで並べて読み、通信量を比べます。">
+<meta name="description" content="SRPは必要な部分だけを読める点群ファイルの形式です。静岡市の763万点を、COPC、3D Tilesと並べて表示し、通信量を比べます。">
 <link rel="stylesheet" href="cesium/vendor/cesium/Widgets/widgets.css">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="font.css"><link rel="stylesheet" href="opening.css"><link rel="stylesheet" href="menu.css">
@@ -15,7 +15,7 @@ addEventListener('DOMContentLoaded', () => { const h = decodeURIComponent(locati
 html{background:var(--paper);color:var(--ink)}body{margin:0;font:16px/1.55 "Figtree",system-ui,"Hiragino Sans","Yu Gothic UI",sans-serif}
 a{color:inherit;text-underline-offset:.2em}
 .ts-track{grid-template-rows:auto auto auto auto;grid-template-areas:"title menu menu" "context context context" "work work work" "other other other";min-block-size:auto;align-items:start}
-.ts-track>.title{font-size:clamp(1.9rem,4.2vw,4.4rem)}.ts-track>.title>span{display:inline-block}.ts-track>.context{max-inline-size:60ch;color:var(--soft);font-size:clamp(1.05rem,1.3vw,1.35rem)}
+.ts-track>.title{font-size:clamp(1.9rem,4.2vw,4.4rem)}.ts-track>.title>span{display:inline-block}.ts-track>.context small{display:block;font-size:.9rem;margin-top:.4em}.ts-track>.context{max-inline-size:60ch;color:var(--soft);font-size:clamp(1.05rem,1.3vw,1.35rem)}
 button{font:inherit;cursor:pointer;border-radius:.48em}button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}#play{border:0;background:var(--ink);color:var(--paper);padding:.6em 1.3em;font-weight:590;min-inline-size:6.5em}#again{border:1px solid var(--line);background:none;color:var(--ink);padding:.6em 1em}
 figcaption .mb{font-size:1.15rem;color:var(--ink)}figcaption .mb.best{font-weight:650}figcaption small{flex-basis:100%;color:var(--soft);font-size:.9rem;font-variant-numeric:tabular-nums}
 .views{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.1rem .9rem}
@@ -32,8 +32,8 @@ footer p{margin:.4rem 0;overflow-wrap:anywhere}
 </style></head><body>
 <main class="ts-track" style="--space:clamp(1.25rem,3.8vw,4rem)">
   <nav class="menu" data-ts-menu><a href="./" rel="home">SRP</a><a href="webgl.html">仕組み</a><a href="webgl.html#spec">仕様</a><a href="cesium/">中心部を見る</a><a href="https://github.com/jagaimoooooooo/srp-pointcloud" data-ts-keep>GitHub</a></nav>
-  <h1 class="title"><span>同じ点群を、</span><span>3つの形式で読む</span></h1>
-  <p class="context">静岡駅の北、400×300 mの航空レーザー点群763万点を、COPC、3D Tiles、SRPの3つのファイルにしました。点も八分木も同じで、3つともCesiumJSが同じ細かさの指定で描きます。COPCと3D Tilesは精密座標を使いますが、SRPは途中の段で粗い座標を使うため、点の位置精度は同じではありません。</p>
+  <h1 class="title"><span>点群を、</span><span>少ない通信で</span><span>表示する</span></h1>
+  <p class="context">SRPは、大きな点群をWebで見るためのファイル形式です。画面に映る部分だけを読むので、通信が少なく済みます。同じ点群を表示して測ると、SRPは3.84 MB、3D Tilesは8.03 MB、COPCは13.69 MBでした。<small>下の画面とは別に、模擬5 Mbps、往復100 msの回線とGPUのあるPCで3回測った中央値です。SRPは表示の途中で位置を少し粗くします（全部正確な位置なら5.08 MB）。100 Mbpsの回線で画面の処理を4分の1にした条件では、開いた視点がそろうまでSRPは1.31秒、3D Tilesは0.79秒で、SRPの方が遅い結果でした。</small></p>
   <div class="work">
     <div class="views">
       <figure><div class="view"><div id="v-copc"></div></div><figcaption><b>COPC</b><span class="mb" id="c-copc">読み込み中</span><small id="d-copc"></small></figcaption></figure>
@@ -43,8 +43,10 @@ footer p{margin:.4rem 0;overflow-wrap:anywhere}
   </div>
   <div class="other">
     <div class="seek"><button id="play" type="button">飛ぶ</button><input id="t" type="range" min="0" max="1000" value="0" aria-label="道のり"><output id="tv" for="t">0 %</output><button id="again" type="button" title="ブラウザーのキャッシュを空にしてから押す">測り直す</button></div>
-    <p class="note">カメラは3つとも同じ道のりを動き、どれかの画面を動かすと残りもついてきます。数字は、ページを開いてから読んだバイトと要求の回数です（測り直すときは、ブラウザーのキャッシュを空にしてから）。SRPは節の点を細かさの順に分けて持ち、途中の段では粗い座標を使います。基準計測の最後の視点では、粗い座標の1軸あたりのずれの上限は画素換算で点数平均0.65画素、最大6.6画素でした。3軸の合成距離は最大で約1.73倍になります（視点や画面で変わります）。通信量の比較はSRPの既定表示です。</p>
-    <p class="note">もっと大きな範囲は、<a href="cesium/">静岡市中心部の6,218万点（491 MB、SRP）</a>で見られます。</p>
+    <p class="note">3つの画面は、静岡駅の北、400×300 mの航空レーザー点群763万点を、同じ区切り方で3つの形式にしたものです。どれもCesiumJSが、同じ細かさの指定で描きます（3D Tilesはmeshopt圧縮）。</p>
+    <p class="note">「飛ぶ」を押すと、3つのカメラが同じ道のりを動きます。画面の下の数字は、ページを開いてから読んだ量と要求の回数です。測り直すときは、先にブラウザーのキャッシュを空にしてください。</p>
+    <p class="note">SRPは表示の途中で、粗い位置を使います。基準の計測の最後の視点では、1軸あたりのずれの上限は、点数で平均すると0.65画素、最大で6.6画素でした。3軸を合わせた距離は、最大でその約1.73倍です（視点や画面で変わります）。</p>
+    <p class="note">もっと大きな範囲は<a href="cesium/">静岡市中心部の6,218万点（491 MB、SRP）</a>で見られます。この6,218万点の変換は57.5秒でした（GPUのない4コアのクラウド環境、3回の中央値）。</p>
   </div>
 </main>
 <footer><p>点群は<a href="https://registry.opendata.aws/virtual_shizuoka/">VIRTUAL SHIZUOKA 静岡県 3次元点群データ</a>（静岡県、<a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>）の2021年度 航空レーザー測量、図郭08ND8704（JGD2024版）を変換したものです。COPCに合わせて点の形式を7に移したので、走査角は0.006度の単位に丸めています。Virtual Shizuoka, 3D Point Cloud Data was accessed on 2026-12-25 from https://registry.opendata.aws/virtual_shizuoka.</p><p>描画は<a href="https://cesium.com/platform/cesiumjs/">CesiumJS</a>（Apache 2.0）、COPCの展開は<a href="https://github.com/hobuinc/laz-perf">laz-perf</a>（Apache 2.0）、文字はFigtree（SIL OFL 1.1、<a href="OFL.txt">OFL.txt</a>）です。</p></footer>

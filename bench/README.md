@@ -39,7 +39,7 @@ npm run setup            # npm の依存、.venv、Playwright
    - Releasesに新しいタグで、比較デモの5ファイルと `shizuoka-08ND8704.srp` の6つを上げる（前のタグは消さない。上げるのは本人の承認のあと）。説明には、作ったcommit、命令、各ファイルのバイト数とB/ptを書く。前のタグのデータは、後のコードで作り直しても合わないことがある（#65）
    - `scripts/demo-data.sha256`（5ファイルと `shizuoka-center.srp`）、`.github/workflows/pages.yml` の `DATA_TAG`、`.claude/CLAUDE.md`・`README.md`・`viewer/README.md`・`examples/README.md` のタグ名と大きさ、`viewer/tiles-*.json` をコミットする
    - ページの読む範囲の図と数字を `node scripts/py.mjs scripts/shots.py --write` で作り直す（`.venv` の Python を使う）
-6. 基準の値を書き換える：`docs/metrics.md`（判定に使う）、`docs/benchmarks.md`、`README.md`、`viewer/webgl.html` の「待ち時間と通信量」、`output.md` の「残っている制限」。全部そろえ、値には表を貼ったPRの番号を添える。PCの構成（CPU、GPU、OS、Node、Rust）をPRに書く
+6. 基準の値を書き換える：`docs/metrics.md`（判定に使う）、`docs/benchmarks.md`、`README.md`、`viewer/webgl.html` の#how、#exact、#pack（見出しの割合も）、#results、#use の節、`viewer/index.html` の冒頭と下の注記、`output.md` の「残っている制限」。全部そろえ、値には表を貼ったPRの番号を添える。PCの構成（CPU、GPU、OS、Node、Rust）をPRに書く
 
 ## 置き場所
 
