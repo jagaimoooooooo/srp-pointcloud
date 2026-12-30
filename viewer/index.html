@@ -33,7 +33,7 @@ footer p{margin:.4rem 0;overflow-wrap:anywhere}
 <main class="ts-track" style="--space:clamp(1.25rem,3.8vw,4rem)">
   <nav class="menu" data-ts-menu><a href="./" rel="home">SRP</a><a href="webgl.html">仕組み</a><a href="webgl.html#spec">仕様</a><a href="cesium/">中心部を見る</a><a href="https://github.com/jagaimoooooooo/srp-pointcloud" data-ts-keep>GitHub</a></nav>
   <h1 class="title"><span>点群を、</span><span>少ない通信で</span><span>表示する</span></h1>
-  <p class="context">SRPは、大きな点群を全部ダウンロードせずにWebで見るためのファイル形式です。同じ763万点を同じ道のりで表示した計測では、通信量はSRPが3.84 MB、3D Tilesが8.03 MB、COPCが13.69 MBでした。<small>模擬5 Mbps、往復100 msの回線で、GPUのあるPCで3回測った中央値です。3D Tilesはmeshopt圧縮です。SRPは途中の段を粗い座標で描くので、位置の精度は同じではありません（全部を精密な座標で描くと5.08 MB）。100 Mbpsで画面の処理を4分の1にした条件では、開いた視点がそろうのが3D Tilesより遅くなりました。</small></p>
+  <p class="context">SRPは、大きな点群を全部ダウンロードせずにWebで見るためのファイル形式です。同じ763万点を1形式ずつ同じ道のりで表示した別の計測では（下の画面の数字とは一致しません）、通信量はSRPが3.84 MB、3D Tilesが8.03 MB、COPCが13.69 MBでした。<small>模擬5 Mbps、往復100 msの回線で、GPUのあるPCで3回測った中央値です。3D Tilesはmeshopt圧縮です。SRPは途中の段を粗い座標で描くので、位置の精度は同じではありません（全部を精密な座標で描くと5.08 MB）。100 Mbpsで画面の処理を4分の1にした条件では、開いた視点がそろうまでがSRPは1.31秒、3D Tilesは0.79秒で、SRPの方が遅い結果でした。</small></p>
   <div class="work">
     <div class="views">
       <figure><div class="view"><div id="v-copc"></div></div><figcaption><b>COPC</b><span class="mb" id="c-copc">読み込み中</span><small id="d-copc"></small></figcaption></figure>
