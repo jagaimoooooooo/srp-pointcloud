@@ -30,12 +30,12 @@ async def one(p, port, spki, key, a):
         await page.route('**/load.html*', lambda r: r.fulfill(body=PAGE, content_type='text/html'))
         await page.route('**/load.mjs', lambda r: r.fulfill(path=os.path.join(HERE, 'load.mjs'), content_type='text/javascript'))
         await page.goto(f'https://127.0.0.1:{port}/load.html?key={key}&copies={",".join(map(str, a.copies))}&frames={60 if a.gpu else 9}{"&gpu=1" if a.gpu else ""}')  # the same frames, and so the same views, in every format
-        seen = time.time()
+        seen, beat = time.time(), -1
         while not r['error']:
             # the steps are taken over one by one: what was measured is kept when a bigger step fails, even if the tab dies
-            now = await asyncio.wait_for(page.evaluate('({ steps: window.__steps ?? [], env: window.__env ?? null, error: window.__result?.error, done: !!window.__result })'), 600)  # a frame that never ends answers nothing
-            seen = time.time() if len(now['steps']) > len(r['steps']) else seen
-            r.update(steps=now['steps'], env=now['env'], error=now['error'] or (errors[0] if errors else 'no new step in 600 s' if time.time() - seen > 600 else None))
+            now = await asyncio.wait_for(page.evaluate('({ steps: window.__steps ?? [], env: window.__env ?? null, beat: window.__beat ?? 0, error: window.__result?.error, done: !!window.__result })'), 600)  # a frame that never ends answers nothing
+            seen, beat = (seen if now['beat'] == beat else time.time()), now['beat']  # slow is fine, as long as frames go on
+            r.update(steps=now['steps'], env=now['env'], error=now['error'] or (errors[0] if errors else 'no new frame in 600 s' if time.time() - seen > 600 else None))
             if now['done']:
                 break
             await asyncio.sleep(1)
@@ -59,7 +59,7 @@ def table(got, a, commit, notes=()):
     ratio = lambda pairs: f'{statistics.median(x / y for x, y in pairs):.2f}' if pairs else '—'
     env = next(r['env'] for v in got.values() for r in v if r['env'])
     out = [f'環境：{env["renderer"]}、{env["os"]}、{env["cores"]}スレッド、{env["browser"]}、CesiumJS {env["cesium"]}、{env["view"]}画素、commit {commit}、中央値', *(f'注意：{x}' for x in notes), '',
-           '| 点数 | 形式 | 1フレーム ms | 遅いフレーム（95%点）ms | fps換算 | 3D Tilesとの比 | タイル | メモリ MB | 回数 |', '| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |']
+           '| 点数 | 形式 | 1フレーム ms | ' + ('遅いフレーム（95%点）' if a.gpu else '最も遅いフレーム') + ' ms | fps換算 | 3D Tilesとの比 | タイル | メモリ MB | 回数 |', '| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |']
     for n in a.copies:
         at = {k: [s for i in runs if (s := step(k, i, n))] for k in got}
         for k, v in at.items():
@@ -79,7 +79,11 @@ def table(got, a, commit, notes=()):
     return '\n'.join(out)
 
 
-def check_data():
+# the files of each format that load.mjs opens
+FILES = {'srp': 'demo-srp.bin', 'tiles': 'tiles-meshopt-0.bin', 'copc': 'demo-copc.bin'}
+
+
+def check_data(keys):
     """The files that are not the published ones: a rebuilt file may be measured, but the table has to say so"""
     other = []
     with open(os.path.join(HERE, '..', '.github', 'workflows', 'pages.yml'), encoding='utf-8') as h:
@@ -87,7 +91,7 @@ def check_data():
     for line in open(os.path.join(HERE, '..', 'scripts', 'demo-data.sha256'), encoding='utf-8'):
         want, name = line.split()
         path = os.path.join(PUBLIC, name)
-        if not name.endswith('.bin'):
+        if name not in [FILES[k] for k in keys]:
             continue
         if not os.path.isfile(path):
             sys.exit(f'viewer/{name} is missing: gh release download {tag} --dir viewer --pattern "*.bin" --skip-existing')
@@ -98,9 +102,11 @@ def check_data():
 
 
 async def main(a):
+    if sys.version_info < (3, 10):
+        sys.exit('Python 3.10 or newer is needed (statistics.linear_regression)')
     if not os.path.isfile(os.path.join(PUBLIC, 'cesium', 'vendor', 'cesium', 'Cesium.js')):
         sys.exit('viewer/cesium/vendor/ is missing: run npm run build:cesium first')
-    notes, bad = check_data(), False
+    notes, bad = check_data(a.keys), False
     try:
         commit = subprocess.run(['git', 'describe', '--always', '--dirty', '--exclude=*'], cwd=HERE, capture_output=True, text=True).stdout.strip() or '不明'
     except OSError:
