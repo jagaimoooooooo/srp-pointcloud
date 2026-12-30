@@ -1,32 +1,52 @@
 # Rust版の変換ツールを、OSごとに作って試験する。
-# 公開するとき：GitHubの Actions → converter → Run workflow で main を選び、「Releasesに載せる」に印を付ける。試験に全部通ると、Cargo.toml の版で載る
+# 公開：main に入った Cargo.toml の版が Releases にまだ無ければ、試験に全部通った後で自動で載る（タグ srp-convert-v版）。
+# 版を上げずに直しただけでは載らない。失敗したときは、その実行の「Re-run failed jobs」か、Actions → converter → Run workflow（main）でやり直す
 name: converter
 
 on:
   pull_request:
     paths: ['lib/rust/**', 'lib/core/**', 'lib/node/**', 'test/roundtrip.py', 'test/same_output.py', 'test/las.py', '.github/workflows/converter.yml']
+  push:
+    branches: [main]
   workflow_dispatch:
-    inputs:
-      publish:
-        description: Releasesに載せる
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
 concurrency:
   group: converter-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }} # main の公開は途中で止めない
 
 env:
   RUST: 1.100.1
 
 jobs:
+  # main では、この版がまだ載っていないときだけ、作って試験して載せる
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      build: ${{ steps.v.outputs.build }}
+      publish: ${{ steps.v.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          tag=srp-convert-v$(sed -n 's/^version = "\(.*\)"/\1/p' lib/rust/Cargo.toml | head -1)
+          build=true publish=false
+          if [[ $GITHUB_REF = refs/heads/main && $GITHUB_EVENT_NAME != pull_request ]]; then
+            # 0：タグがある。2：無い。ほか（通信の失敗など）はここで止める
+            code=0; git ls-remote --exit-code --tags origin "refs/tags/$tag" || code=$?
+            case $code in 0) build=false ;; 2) publish=true ;; *) exit "$code" ;; esac
+          fi
+          printf 'tag=%s\nbuild=%s\npublish=%s\n' "$tag" "$build" "$publish" | tee -a "$GITHUB_OUTPUT"
+
   # LinuxとWindows用は同じLinuxの上で作る。Linux用は古い版のglibc（2.17）でも動くように、zigでつなぐ。
   # Windows用も zig で作る。MinGWのGCCでは codec.c のスレッドごとの変数が emutls になり、検査が約4割遅い（#71）。
   # codec.c だけを zig にして MinGW の ld でつなぐと、codec.c の中で落ちた
   build:
+    needs: version
+    if: needs.version.outputs.build == 'true'
     strategy:
       matrix:
         include:
@@ -109,8 +129,8 @@ jobs:
         run: SRP_CONVERT="$(echo "$NAME/srp-convert"*)" python test/roundtrip.py
 
   release:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
-    needs: test
+    if: needs.version.outputs.publish == 'true'
+    needs: [version, test]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -122,8 +142,8 @@ jobs:
           merge-multiple: true
       - env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
         run: |
-          VERSION=v$(sed -n 's/^version = "\(.*\)"/\1/p' lib/rust/Cargo.toml | head -1)
           cd files
           sha256sum srp-convert-* > SHA256SUMS.txt
-          gh release create "srp-convert-$VERSION" --target "$GITHUB_SHA" --title "変換ツール $VERSION" --notes-file ../lib/rust/release/NOTES.md *
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "変換ツール ${TAG#srp-convert-}" --notes-file ../lib/rust/release/NOTES.md *
