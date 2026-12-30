@@ -20,9 +20,9 @@ NAME = {'srp': 'SRP', 'tiles': '3D Tiles', 'copc': 'COPC'}
 async def one(p, port, spki, key, a):
     path = os.environ.get('CHROME') or next((c for c in WINDOWS_CHROME if os.path.isfile(c)), None)
     angle = ['--use-angle=d3d11' if os.name == 'nt' else '--use-angle=default', '--enable-gpu'] if a.gpu else ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']  # as in bench/cesium.py
-    browser = await p.chromium.launch(executable_path=path, args=[*angle, '--ignore-gpu-blocklist', f'--ignore-certificate-errors-spki-list={spki}'])
+    r, browser = {'key': key, 'steps': [], 'env': None, 'error': None}, None
     try:
-        r = {'key': key, 'steps': [], 'env': None}
+        browser = await p.chromium.launch(executable_path=path, args=[*angle, '--ignore-gpu-blocklist', f'--ignore-certificate-errors-spki-list={spki}'])
         page = await browser.new_page(viewport={'width': a.size[0], 'height': a.size[1]})
         errors = []
         page.on('pageerror', lambda e: errors.append(str(e)))
@@ -31,7 +31,7 @@ async def one(p, port, spki, key, a):
         await page.route('**/load.mjs', lambda r: r.fulfill(path=os.path.join(HERE, 'load.mjs'), content_type='text/javascript'))
         await page.goto(f'https://127.0.0.1:{port}/load.html?key={key}&copies={",".join(map(str, a.copies))}{"&gpu=1" if a.gpu else ""}')
         seen = time.time()
-        while not r.get('error'):
+        while not r['error']:
             # the steps are taken over one by one: what was measured is kept when a bigger step fails, even if the tab dies
             now = await page.evaluate('({ steps: window.__steps ?? [], env: window.__env ?? null, error: window.__result?.error, done: !!window.__result })')
             seen = time.time() if len(now['steps']) > len(r['steps']) else seen
@@ -42,7 +42,8 @@ async def one(p, port, spki, key, a):
     except PlaywrightError as e:
         r['error'] = str(e).splitlines()[0]
     finally:
-        await browser.close()
+        if browser and browser.is_connected():
+            await browser.close()
     return r
 
 
@@ -50,7 +51,8 @@ def table(got, a, notes=()):
     """got: key -> runs, each with the steps it finished. Medians, the ratio to 3D Tiles of the same run, and the line ms = base + slope * points"""
     runs = range(max(len(v) for v in got.values()))
     step = lambda k, i, n: next((s for s in (got[k][i]['steps'] if i < len(got[k]) else []) if s['copies'] == n), None)
-    line = lambda k, i: (lambda m: statistics.linear_regression([s['points'] / 1e6 for s in m], [s['ms'] for s in m]) if len(m) > 1 else None)(got[k][i]['steps'] if i < len(got[k]) else [])
+    both = lambda i: [n for n in a.copies if all(step(k, i, n) for k in got if i < len(got[k]))]  # the steps every format of a run finished: their lines are compared
+    line = lambda k, i: (lambda m: statistics.linear_regression([s['points'] / 1e6 for s in m], [s['ms'] for s in m]) if len(m) > 1 else None)([s for n in both(i) if (s := step(k, i, n))])
     ratio = lambda pairs: f'{statistics.median(x / y for x, y in pairs):.2f}' if pairs else '—'
     env = next(r['env'] for v in got.values() for r in v if r['env'])
     commit = subprocess.run(['git', 'describe', '--always', '--dirty', '--exclude=*'], cwd=HERE, capture_output=True, text=True).stdout.strip()
@@ -58,8 +60,6 @@ def table(got, a, notes=()):
            '| 点数 | 形式 | 1フレーム ms | 遅いフレーム（95%点）ms | fps換算 | 3D Tilesとの比 | タイル | メモリ MB |', '| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |']
     for n in a.copies:
         at = {k: [s for i in runs if (s := step(k, i, n))] for k in got}
-        if len({s['points'] for v in at.values() for s in v}) > 1:
-            sys.exit(f'{n} copies: the formats did not draw the same points: ' + ', '.join(f'{k} {[s["points"] for s in v]}' for k, v in at.items()))
         for k, v in at.items():
             if v:
                 s = {f: statistics.median(x[f] for x in v) for f in ('points', 'tiles', 'mem', 'ms', 'p95')}
@@ -98,26 +98,26 @@ async def main(a):
         sys.exit('viewer/cesium/vendor/ is missing: run npm run build:cesium first')
     notes, bad = check_data(), False
     server = subprocess.Popen(['node', os.path.join(HERE, 'h2.mjs'), PUBLIC], stdout=subprocess.PIPE, text=True)
-    got, steps = {k: [] for k in a.keys}, a.copies
+    got = {k: [] for k in a.keys}
     try:
         port, spki = server.stdout.readline().strip(), server.stdout.readline().strip()
         async with async_playwright() as p:
             # another one first in every run: a PC gets slower as it warms up
             for i, k in ((i, k) for i in range(a.runs) for k in a.keys[i % len(a.keys):] + a.keys[:i % len(a.keys)]):
-                if a.copies:
-                    r = await one(p, port, spki, k, a)
-                    print(json.dumps(r, ensure_ascii=False), file=sys.stderr, flush=True)
-                    got[k].append(r)
-                    if r['error']:
-                        if not any(x['steps'] for v in got.values() for x in v):
-                            sys.exit(f'{NAME[k]}: {r["error"]}')
-                        n, bad = a.copies[len(r['steps'])], True
-                        notes.append(f'{NAME[k]} は{i + 1}回目の{n}個で失敗した（{r["error"]}）。後の回は{n}個以上を測っていない')
-                        a.copies = a.copies[:len(r['steps'])]
+                r = await one(p, port, spki, k, a)
+                print(json.dumps(r, ensure_ascii=False), file=sys.stderr, flush=True)
+                got[k].append(r)
+                if any(s['points'] != t['points'] for v in got.values() for x in v for s in x['steps'] for t in r['steps'] if s['copies'] == t['copies']):
+                    sys.exit(f'{NAME[k]} did not draw the same points as the formats before it: the data in viewer/ does not belong together')
+                if r['error']:  # stop, and show what was measured
+                    if not any(x['steps'] for v in got.values() for x in v):
+                        sys.exit(f'{NAME[k]}: {r["error"]}')
+                    bad = True
+                    notes.append(f'{i + 1}回目の {NAME[k]} が、{len(r["steps"])}段を測り終えた後に失敗したので、そこで止めた（{r["error"]}）')
+                    break
     finally:
         server.terminate()
     sys.stdout.reconfigure(encoding='utf-8')  # the console of Windows cannot write all of the table otherwise
-    a.copies = steps
     print(table(got, a, notes))
     sys.exit(1 if bad else 0)
 
@@ -130,5 +130,7 @@ if __name__ == '__main__':
     q.add_argument('--cpu-draw', dest='gpu', action='store_false', help='draw with SwiftShader on the CPU (default: the GPU of this PC)')
     q.add_argument('--size', type=int, nargs=2, default=[900, 700], metavar=('WIDTH', 'HEIGHT'))
     a = q.parse_args()
-    a.copies = sorted(set(a.copies))
+    a.copies, a.keys = sorted(set(a.copies)), list(dict.fromkeys(a.keys))
+    if a.runs < 1 or a.copies[0] < 0:
+        q.error('--runs must be 1 or more, and --copies 0 or more')
     asyncio.run(main(a))
