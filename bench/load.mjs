@@ -1,9 +1,9 @@
 // The page of bench/load.py: the comparison data at full detail, 0, 1, 2 ... copies side by side, all of it in view, and how long one frame takes.
-// Every format draws the same points (SRP as it does by default: rough positions but for the last step, as in viewer/), as large (1 px), without the lighting pass and the environment map, and without the colour shader that viewer/
+// Every format draws the same points (SRP as it does by default: rough positions but for the last step, as in viewer/), as large (1 px), without the lighting pass and the environment map and the globe, and without the colour shader that viewer/
 // gives the 3D Tiles, so only the files differ. Frames are not tied to the refresh rate of the screen: each is drawn at once and waited for
 const C = Cesium, Q = new URLSearchParams(location.search), key = Q.get('key'), out = window.__steps = [], tick = () => new Promise(ok => setTimeout(ok, 5)); let env = null;
 try {
-  const viewer = new C.Viewer('v', { baseLayer: false, baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false, navigationHelpButton: false, timeline: false, animation: false, infoBox: false, selectionIndicator: false, fullscreenButton: false, msaaSamples: 1, useDefaultRenderLoop: false }), { scene, camera } = viewer, gl = scene.canvas.getContext('webgl2'), px = new Uint8Array(4);
+  const viewer = new C.Viewer('v', { globe: false, baseLayer: false, baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false, navigationHelpButton: false, timeline: false, animation: false, infoBox: false, selectionIndicator: false, fullscreenButton: false, msaaSamples: 1, useDefaultRenderLoop: false }), { scene, camera } = viewer, gl = scene.canvas.getContext('webgl2'), px = new Uint8Array(4);
   viewer.resize(); const e = gl.getExtension('WEBGL_debug_renderer_info'), renderer = String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
   env = { renderer, browser: /Chrome\/[\d.]+/.exec(navigator.userAgent)?.[0] ?? '', os: navigator.userAgentData?.platform ?? navigator.platform, cores: navigator.hardwareConcurrency, view: `${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`, cesium: C.VERSION };
   window.__env = env;
@@ -25,6 +25,7 @@ try {
     look(0); await settle(n); for (const t of sets) t.show = true; await settle(n);
     const ms = []; for (let i = 0; i < +Q.get('frames'); i++) { look(i * .005); const t = performance.now(); frame(); ms.push(performance.now() - t); await tick(); }
     if (!sets.every(t => t.tilesLoaded)) throw new Error(`${n} copies: tiles were still being loaded while measuring`);
+    const bad = gl.getError(); if (bad) throw new Error(`${n} copies: WebGL error 0x${bad.toString(16)}${bad === gl.OUT_OF_MEMORY ? ' (out of memory)' : ''}`); // the points of a buffer that did not fit are not drawn, but still counted
     ms.sort((a, b) => a - b); const sum = f => sets.reduce((a, t) => a + f(t), 0); out.push({ copies: n, points: sum(t => t.statistics.numberOfPointsSelected), tiles: sum(t => t.statistics.selected), mem: sum(t => t.totalMemoryUsageInBytes) / 1e6, ms: ms[ms.length >> 1], p95: ms[Math.floor(ms.length * .95)], frames: ms.length });
   }
   window.__result = { key, steps: out, env };

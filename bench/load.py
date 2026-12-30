@@ -29,7 +29,7 @@ async def one(p, port, spki, key, a):
         # not part of the site
         await page.route('**/load.html*', lambda r: r.fulfill(body=PAGE, content_type='text/html'))
         await page.route('**/load.mjs', lambda r: r.fulfill(path=os.path.join(HERE, 'load.mjs'), content_type='text/javascript'))
-        await page.goto(f'https://127.0.0.1:{port}/load.html?key={key}&copies={",".join(map(str, a.copies))}&frames={60 if a.gpu else 9}{"&gpu=1" if a.gpu else ""}')  # the same frames, and so the same views, in every format
+        await page.goto(f'https://127.0.0.1:{port}/load.html?key={key}&copies={",".join(map(str, a.copies))}&frames={60 if a.gpu else 9}{"&gpu=1" if a.gpu else ""}', timeout=120000)  # the same frames, and so the same views, in every format
         seen, beat = time.time(), -1
         while not r['error']:
             # the steps are taken over one by one: what was measured is kept when a bigger step fails, even if the tab dies
@@ -94,7 +94,7 @@ def check_data(keys):
         if name not in [FILES[k] for k in keys]:
             continue
         if not os.path.isfile(path):
-            sys.exit(f'viewer/{name} is missing: gh release download {tag} --dir viewer --pattern "*.bin" --skip-existing')
+            sys.exit(f'viewer/{name} is missing: gh release download {tag} --dir viewer --pattern {name}')
         with open(path, 'rb') as h:
             if hashlib.sha256(h.read()).hexdigest() != want:
                 other.append(name)
@@ -115,6 +115,8 @@ async def main(a):
     got = {k: [] for k in a.keys}
     try:
         port, spki = server.stdout.readline().strip(), server.stdout.readline().strip()
+        if not spki:
+            sys.exit('bench/h2.mjs did not start')
         async with async_playwright() as p:
             # another one first in every run: a PC gets slower as it warms up
             for i, k in ((i, k) for i in range(a.runs) for k in a.keys[i % len(a.keys):] + a.keys[:i % len(a.keys)]):
