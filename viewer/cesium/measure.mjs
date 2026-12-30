@@ -5,8 +5,8 @@
 // (totalMemoryUsageInBytes), not the page's memory. Not measured here: base and cover (Cesium tells no coverage).
 export function fineShare(tiles) { let need = 0, have = 0; for (const { points, roughPx, exact } of tiles) if (roughPx > 1) { need += points; if (exact) have += points; } return need ? have / need : null; }
 
-// a tile that sharpen() asked for again, once its exact places are on the screen (Cesium clears expireDate then)
-export const sharpened = (source, tile) => { const m = /\d+\/\d+\/\w+(?=\.glb)/.exec(tile.content?.url || ''); return !!m && source.sharp?.get(m[0]) === true && !tile.expireDate; };
+// a tile that sharpen() made again (#114), once its exact places are there (Cesium clears expireDate then)
+export const sharpened = (source, tile) => !!source.sharp?.has(tile) && !tile.expireDate;
 
 export function trackFine(viewer, tileset, source) {
   const cache = new Map(), seen = new Set(), tiles = []; let sum = 0, frames = 0;
@@ -20,7 +20,7 @@ export function trackFine(viewer, tileset, source) {
   return () => { tileset.tileVisible.removeEventListener(visible); viewer.scene.postRender.removeEventListener(frame); return frames ? sum / frames : null; };
 }
 
-export async function measure({ viewer, source, tileset, put, jumps, t0: start = null, limit = 40, measureFine = false }) {
+export async function measure({ viewer, source, tileset, put, jumps, t0: start = null, limit = 40, measureFine = false, sharp = false }) {
   const scene = viewer.scene, now = () => performance.now(), frames = [], r = {}, whole = start != null, b0 = whole ? 0 : source.io.bytes, q0 = whole ? 0 : source.io.reqs, m0 = source.ms ?? 0, t0 = whole ? start : now(); let mem = 0, block = 0, prev = 0, failed = 0, broken = null;
   const lt = self.PerformanceObserver && PerformanceObserver.supportedEntryTypes?.includes('longtask') ? new PerformanceObserver(l => { for (const x of l.getEntries()) block += Math.max(0, x.duration - 50); }) : null; lt?.observe({ type: 'longtask' });
   const tick = () => { const t = now(); if (prev) frames.push(t - prev); prev = t; mem = Math.max(mem, tileset.totalMemoryUsageInBytes); if (!r.first && tileset.statistics.numberOfPointsSelected > 0) r.first = (t - t0) / 1e3; };
@@ -29,13 +29,16 @@ export async function measure({ viewer, source, tileset, put, jumps, t0: start =
   // loaded: Cesium has every tile that the view wants (tilesLoaded, from the third frame after the view changed, when it has asked for them). The limit is a timer:
   // after a render error Cesium stops drawing, and postRender with it
   const loaded = (s = now()) => new Promise(ok => { const f0 = failed; let n = 0; const end = v => { scene.postRender.removeEventListener(f); clearTimeout(to); ok(failed > f0 ? null : v); }, f = () => { if (++n >= 3 && tileset.tilesLoaded) end((now() - s) / 1e3); }, to = setTimeout(() => end(null), limit * 1e3); scene.postRender.addEventListener(f); });
+  // sharp: sharpen() is on. Each view then goes on until nothing is left to read again, so its bytes count: the time from the change of the view, or the limit
+  const settled = s => new Promise(ok => { let n = 0; const end = v => { scene.postRender.removeEventListener(f); clearTimeout(to); ok(v); }, f = () => { n = tileset.tilesLoaded && !source.sharpening ? n + 1 : 0; if (n >= 5) end((now() - s) / 1e3); }, to = setTimeout(() => end(limit), limit * 1e3); scene.postRender.addEventListener(f); }), exact = [];
   const done = () => { scene.postRender.removeEventListener(tick); lt?.disconnect(); offFail(); offError(); };
-  put(jumps[0]); r.first_full = await loaded(t0) ?? limit; r.first_mb = (source.io.bytes - b0) / 1e6; r.first_req = source.io.reqs - q0;
-  const full = []; for (const j of jumps.slice(1)) { if (broken) break; put(j); full.push(await loaded() ?? limit); }
+  put(jumps[0]); r.first_full = await loaded(t0) ?? limit; r.first_mb = (source.io.bytes - b0) / 1e6; r.first_req = source.io.reqs - q0; if (sharp) r.first_exact = await settled(t0);
+  const full = []; for (const j of jumps.slice(1)) { if (broken) break; put(j); const s = now(); full.push(await loaded() ?? limit); if (sharp) exact.push(await settled(s)); }
   scene.postRender.removeEventListener(tick); lt?.disconnect();
   if (broken) { offFail(); offError(); return { error: `render error: ${broken}` }; }
   const f = frames.slice(2).sort((a, b) => a - b), avg = a => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
   const result = { ...r, first: r.first ?? limit, full: avg(full), full_max: Math.max(...full), mb: (source.io.bytes - b0) / 1e6, req: source.io.reqs - q0, ...(source.ms != null ? { ms: (source.ms - m0) / 1e3 } : {}), mem: mem / 1e6, fps: 1e3 / avg(f), p95: f[Math.floor(f.length * .95)] || 0, jank: f.filter(x => x > 50).length / Math.max(1, f.length), ...(lt ? { block: block / 1e3 } : {}), timeouts: full.filter(x => x >= limit).length + (r.first_full >= limit), failed };
+  if (sharp) result.exact = avg(exact);
   let fineError = null;
   if (measureFine) { const stopFine = trackFine(viewer, tileset, source); for (const j of jumps) { if (broken) break; put(j); const before = failed, time = await loaded(); if (time == null) { fineError = failed > before ? 'tile failed during fine measurement' : 'fine measurement timed out'; break; } } result.fine = stopFine(); result.failed = failed; }
   done(); if (broken) return { error: `render error: ${broken}` };

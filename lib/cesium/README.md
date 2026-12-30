@@ -26,7 +26,7 @@ const hit = await srp.pick(viewer.camera.getPickRay(position)); // hit.xyz、hit
 | `layers` | 表示するレイヤーの名前の配列。省くと全部 |
 
 - `tileset(指定)`：`Cesium3DTileset` を作る。指定はCesiumのものと同じ。`maximumScreenSpaceError` は、点の間隔が画面で何画素になるまで読むか
-- `sharpen(tileset, scene)`：画面上で1画素より大きくずれうるタイルを、精密座標で読み直す（#114）。使わなければ何も変わらない。いまの視点のタイルがそろってから始め、読み直す間は前の点を出したままにする。一度精密にしたタイルは、離れても精密のまま。何画素から読み直すかは `{ pixels: 2 }` のように変えられる。戻り値の関数を呼ぶと止まる。動いた後の通信は増える（`docs/benchmarks.md`）
+- `sharpen(tileset, scene)`：座標のずれが画面上で1画素（軸ごと）を超えうるタイルを、精密座標で作り直す（#114）。使わなければ何も変わらない。いまの視点のタイルがそろってから始め、作り終えるまで前の点を出したままにする。読めなかったタイルは粗い座標のまま残し、10秒たつとまた試す。何画素から作り直すかは `{ pixels: 2 }` のように変えられる。戻り値の関数を呼ぶと止まる。動いた後の通信は増える（`docs/benchmarks.md`）
 - `pick(ray)`：視線に最も手前で当たる点の、元の座標、地球上の位置、レイヤー、全属性。無ければ `null`。それまでに読んだ塊から探す。`pick(ray, { onPoint })` とすると、属性を待たずに、座標が決まった時点で `onPoint` を呼ぶ
 - `destroy()`：Workerと通信を止める。`scene.primitives.remove(tileset)` の後に呼ぶ
 

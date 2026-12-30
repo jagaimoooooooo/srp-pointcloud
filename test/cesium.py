@@ -23,11 +23,16 @@ PLACES = """async opt => { const s = await open_(opt), wasm = await (await fetch
 SHOW = """async ([opt, sse]) => { const s = await open_(opt), t = await s.tileset({ maximumScreenSpaceError: sse, cacheBytes: 2e9 }), bad = []; t.tileFailed.addEventListener(e => bad.push(e.message)); viewer.scene.primitives.removeAll(); viewer.scene.primitives.add(t); viewer.camera.flyToBoundingSphere(t.boundingSphere, { duration: 0, offset: new Cesium.HeadingPitchRange(0, -1.2, t.boundingSphere.radius * 3) });
  const end = performance.now() + 60000; let calm = 0; while (calm < 5 && performance.now() < end) { viewer.render(); await new Promise(r => setTimeout(r, 5)); calm = t.tilesLoaded && !s.busy ? calm + 1 : 0; } Object.assign(window, { s, t }); return { shown: t.statistics.numberOfPointsSelected, total: s.parts.reduce((n, H) => n + H.points, 0), layers: s.parts.flatMap(H => H.info.layers.map(l => l.name)), done: calm >= 5, bad }; }"""
 
-# sharpen() on the view that SHOW left: which tiles were read again, whether their bytes are those of a source that is exact everywhere, and that no point left the screen
-SHARPEN = """async ([pixels, lost]) => { const low = s.low, bad = []; if (lost) s.low = () => Promise.reject(new Error('lost')); t.tileFailed.addEventListener(e => bad.push(e.message)); let least = Infinity, asked = 0; const gl = viewer.scene.canvas.getContext('webgl2'), px = new Uint8Array(4 * gl.drawingBufferWidth * gl.drawingBufferHeight), lit = () => { viewer.render(); gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, px); let n = 0; for (let i = 0; i < px.length; i += 4) n += px[i] + px[i + 1] + px[i + 2] > 60; return n; }; viewer.scene.globe.show = false; viewer.scene.skyBox && (viewer.scene.skyBox.show = false); viewer.scene.sun.show = viewer.scene.moon.show = viewer.scene.skyAtmosphere.show = false; lit(); const empty = (t.show = false, lit()); t.show = true; lit(); const total = lit(), ask = viewer.scene.requestRender; viewer.scene.requestRender = function () { asked++; return ask.call(this); };
- const stop = s.sharpen(t, viewer.scene, { pixels }), waiting = new Map(), off = t.tileVisible.addEventListener(q => waiting.set(q, !!q.expireDate)), end = performance.now() + 60000; let calm = 0; while (calm < 5 && performance.now() < end) { least = Math.min(least, lit()); await new Promise(r => setTimeout(r, 5)); calm = t.tilesLoaded && !s.busy && ![...waiting.values()].some(Boolean) ? calm + 1 : 0; } stop(); off(); s.low = low; delete viewer.scene.requestRender;
- const e = await open_(), same = (a, b) => a.byteLength === b.byteLength && new Uint8Array(a).every((x, i) => x === new Uint8Array(b)[i]); let equal = 0, rough = 0; for (const [k, on] of s.sharp) { if (!on) { rough++; continue; } const [p, id, part] = k.split('/'); if (+p < e.parts.length) { const nd = s.parts[p].known[id]; e.parts[p].known[id] = nd; if (same(await s.tile(+p, nd, part), await e.tile(+p, nd, part))) equal++; } }
- e.destroy(); return { done: calm >= 5, bad, total, least, last: lit(), empty, tiles: s.sharp.size, equal, rough, asked, visible: waiting.size }; }"""
+# sharpen() on the view that SHOW left. at: what fails ('low', 'seg') while it works, sleepy: Cesium draws only on request. Counted: the pixels with a point on them, every frame
+# (Cesium's own count of points drops while it swaps a tile), and the exact tiles that Cesium was given, against those of a source that is exact everywhere
+SHARPEN = """async ([pixels, at, sleepy, turned]) => { const gl = viewer.scene.canvas.getContext('webgl2'), px = new Uint8Array(4 * gl.drawingBufferWidth * gl.drawingBufferHeight), S = viewer.scene, bad = []; let frames = 0; S.globe.show = S.skyBox.show = S.sun.show = S.moon.show = S.skyAtmosphere.show = false; t.tileFailed.addEventListener(e => bad.push(e.message));
+ const lit = () => { viewer.render(); gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, px); let n = 0; for (let i = 0; i < px.length; i += 4) n += px[i] + px[i + 1] + px[i + 2] > 60; return n; }; lit(); t.show = false; const empty = lit(); t.show = true; const total = lit();
+ if (turned) { t.modelMatrix = Cesium.Matrix4.fromTranslation(Cesium.Cartesian3.multiplyByScalar(viewer.camera.directionWC, turned, new Cesium.Cartesian3())); for (let i = 0; i < 20; i++) { viewer.render(); await new Promise(r => setTimeout(r, 5)); } }
+ const own = s[at]; if (at) s[at] = () => Promise.reject(new Error('lost')); const given = [], make = s.tile; s.tile = async (...a) => { const g = await make.apply(s, a); if (a[4]) given.push([a, g.slice(0)]); return g; }; let tried = 0; const T = s.tile; s.tile = (...a) => { tried++; return T(...a); };
+ const stop = s.sharpen(t, S, { pixels }), seen = new Set(), off = t.tileVisible.addEventListener(q => seen.add(q)), end = performance.now() + 30000; let least = Infinity, calm = 0, asked = true; S.requestRender = () => { asked = true; };
+ while (calm < 8 && performance.now() < end) { if (!sleepy || asked) { asked = false; least = Math.min(least, lit()); frames++; } await new Promise(r => setTimeout(r, 5)); calm = t.tilesLoaded && !s.sharpening && !(sleepy && asked) ? calm + 1 : 0; } delete S.requestRender; const last = lit(); stop(); off(); s.tile = make; if (at) s[at] = own;
+ const e = await open_(), same = (a, b) => { const x = new Uint8Array(a), y = new Uint8Array(b); return x.length === y.length && x.every((v, i) => v === y[i]); }; let equal = 0; for (const [[p, nd, part], g] of given) if (same(g, await e.tile(p, nd, part))) equal++; e.destroy();
+ return { done: calm >= 8, bad, empty, total, least, last, tried, made: given.length, equal, swapped: [...seen].filter(q => s.sharp.has(q) && !q.expireDate).length, left: s.fresh.size, frames, visible: seen.size }; }"""
 
 PICK = """async () => { const out = []; for (const [p, H] of s.parts.entries()) for (const nd of H.known.filter(q => q.used).slice(0, 3)) { const wasm = await (await fetch('lib/core/codec.wasm')).arrayBuffer(), K = await SRP.createCodec(wasm); K.setModel(H.model); const file = new Uint8Array(await (await fetch('a.srp')).arrayBuffer()), r = K.decode(nd.seg.map((o, q) => file.subarray(o, o + nd.segLen[q])), nd.count, nd), low = SRP.decodeFine(file.subarray(nd.fine, nd.fine + nd.fineLen), nd.n, nd.lb, nd.grid, r.pos), j = nd.count[0] >> 1, raw = [0, 1, 2].map(c => SRP.nodeOrigin(H, nd, c) + (r.pos[j] >>> 10 * c & 1023) * 2 ** nd.lb + low[3 * j + c]), to = s.place(H, ...raw), up = Cesium.Cartesian3.normalize(to, new Cesium.Cartesian3()), from = Cesium.Cartesian3.add(to, Cesium.Cartesian3.multiplyByScalar(up, 100, new Cesium.Cartesian3()), new Cesium.Cartesian3()), ray = new Cesium.Ray(from, Cesium.Cartesian3.negate(up, up)), h = await s.pick(ray, { angle: 1e-6 }); out.push({ want: raw, part: p, got: h && { raw: h.raw, part: h.part, a: { intensity: h.attributes.intensity, class: h.attributes.class, source: h.attributes.source, user: h.attributes.user }, off: Cesium.Cartesian3.distance(h.position, to) } }); }
  const away = await s.pick(new Cesium.Ray(s.place(s.parts[0], 0, 0, 1e6), Cesium.Cartesian3.normalize(s.place(s.parts[0], 0, 0, 1e6), new Cesium.Cartesian3()))); return { out, away }; }"""
@@ -77,14 +82,22 @@ async def main():
             r = await page.evaluate(SHOW, [{}, .0001])
             check('close: Cesium shows all points of both surveys', r['done'] and not r['bad'] and r['shown'] == r['total'] == 100000, r)
             for name, opt in (('sharpen', {'exact': False}), ('sharpen, whole nodes', {'exact': False, 'attributes': True})):
+                still = lambda r: r['done'] and not r['bad'] and r['empty'] < 100 and r['least'] > .9 * r['total'] > 1000 and not r['left']
                 await page.evaluate(SHOW, [opt, .0001])
-                r = await page.evaluate(SHARPEN, [1e9, False])
-                check(f'{name}: nothing is read again while the places are good enough', r['done'] and not r['bad'] and not r['tiles'] and not r['asked'], r)
-                r = await page.evaluate(SHARPEN, [0, False])
-                check(f'{name}: tiles are read again exactly, and their points stay on the screen', r['done'] and not r['bad'] and r['equal'] == r['tiles'] > 0 and r['empty'] < 100 and r['least'] > .9 * r['total'] > 1000, r)
-                await page.evaluate(SHOW, [opt, .0001])
-                r = await page.evaluate(SHARPEN, [0, True])
-                check(f'{name}: the points stay when the exact bits cannot be read', r['done'] and not r['bad'] and r['rough'] == r['tiles'] > 0 and r['empty'] < 100 and r['least'] > .9 * r['total'] > 1000, r)
+                r = await page.evaluate(SHARPEN, [1e9, None, False, 0])
+                check(f'{name}: nothing is read again while the places are good enough', still(r) and not r['tried'], r)
+                for what in ('low', 'seg'):  # lost: the exact bits, or the rough part that has to be read once more
+                    r = await page.evaluate(SHARPEN, [0, what, False, 0])
+                    check(f'{name}: the points stay when a part cannot be read ({what})', still(r) and r['tried'] and not r['made'] and not r['swapped'], r)
+                r = await page.evaluate(SHARPEN, [0, None, True, 0])
+                check(f'{name}: tiles are exact after a failure too, drawn only on request, and their points stay', still(r) and r['made'] == r['equal'] == r['swapped'] > 0, r)
+            # the same threshold, before and after the tileset is moved away from the camera by its modelMatrix
+            n = []
+            for far in (0, 1e6):
+                await page.evaluate(SHOW, [{'exact': False}, .0001])
+                r = await page.evaluate(SHARPEN, [.001, None, False, far])
+                n.append((r['visible'], r['made']))
+            check('sharpen: the distance follows the modelMatrix', n[0][1] > 0 and n[1][0] > 0 and n[1][1] == 0, n)
             await page.evaluate(SHOW, [{}, .0001])
             r = await page.evaluate(PICK)
             for q in r['out']:
