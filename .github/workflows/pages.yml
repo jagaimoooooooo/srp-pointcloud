@@ -1,6 +1,6 @@
 # viewer/ を GitHub Pages に載せる。点群は Git に入れない。比較デモの5ファイルは Releases（タグ shizuoka-data-v0.8.1）から取り、
 # 中心部の shizuoka-center.srp は、公開されているLAZからその場で変換して作る（約5分。作ったものはキャッシュに残し、次からは使い回す）
-# プルリクエストでは、点群を作って SHA-256 が合うかだけを確かめ、公開はしない
+# プルリクエストでは、点群を作って SHA-256 が合うかと、ブラウザでの表示（test:viewer）を確かめ、公開はしない
 name: pages
 
 on:
@@ -8,7 +8,7 @@ on:
     branches: [main]
     paths: ['viewer/**', 'lib/cesium/**', 'lib/core/**', 'scripts/demo-data.sha256', 'scripts/build_center.mjs', 'scripts/build_cesium.mjs', 'scripts/package.mjs', '.github/workflows/pages.yml']
   pull_request:
-    paths: ['viewer/cesium/**', 'scripts/demo-data.sha256', 'scripts/build_center.mjs', 'scripts/build_cesium.mjs', 'scripts/package.mjs', 'scripts/srp.mjs', 'lib/**', 'test/viewer.py', 'test/browser.py', '.github/workflows/pages.yml']
+    paths: ['viewer/cesium/**', 'scripts/demo-data.sha256', 'scripts/build_center.mjs', 'scripts/build_cesium.mjs', 'scripts/package.mjs', 'scripts/srp.mjs', 'lib/**', 'test/viewer.py', 'test/browser.py', 'package.json', 'package-lock.json', 'requirements-dev.txt', 'scripts/py.mjs', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
