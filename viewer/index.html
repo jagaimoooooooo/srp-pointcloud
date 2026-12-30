@@ -43,8 +43,8 @@ footer p{margin:.4rem 0;overflow-wrap:anywhere}
   </div>
   <div class="other">
     <div class="seek"><button id="play" type="button">飛ぶ</button><input id="t" type="range" min="0" max="1000" value="0" aria-label="道のり"><output id="tv" for="t">0 %</output><button id="again" type="button" title="ブラウザーのキャッシュを空にしてから押す">測り直す</button></div>
-    <p class="note">カメラは3つとも同じ道のりを動き、どれかの画面を動かすと残りもついてきます。数字は、ページを開いてから読んだバイトと要求の回数です（測り直すときは、ブラウザーのキャッシュを空にしてから）。SRPは節の点を細かさの順に分けて持ち、途中の段では粗い座標を使います。基準計測の最後の視点では、粗い座標の1軸あたりのずれの上限は画素換算で点数平均0.65画素、最大6.6画素でした。3軸の合成距離は最大で約1.73倍になります（視点や画面で変わります）。通信量の比較はSRPの既定表示です。</p>
-    <p class="note">もっと大きな範囲は、<a href="cesium/">静岡市中心部の6,218万点（491 MB、SRP）</a>で見られます。</p>
+    <p class="note">カメラは3つとも同じ道のりを動き、どれかの画面を動かすと残りもついてきます。数字はページを開いてから読んだバイト数と要求の回数です。測り直すときは、先にブラウザーのキャッシュを空にします。SRPは節の点を細かさの順に分けて持ち、途中の段では粗い座標を使います。基準計測の最後の視点では、粗い座標の1軸あたりのずれの上限は、点数で平均すると0.65画素、最大で6.6画素でした。3軸を合わせた距離は、最大でその約1.73倍になります（視点や画面で変わります）。通信量は、SRPを既定の表示にして比べています。</p>
+    <p class="note">もっと大きな範囲は<a href="cesium/">静岡市中心部の6,218万点（491 MB、SRP）</a>で見られます。</p>
   </div>
 </main>
 <footer><p>点群は<a href="https://registry.opendata.aws/virtual_shizuoka/">VIRTUAL SHIZUOKA 静岡県 3次元点群データ</a>（静岡県、<a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>）の2021年度 航空レーザー測量、図郭08ND8704（JGD2024版）を変換したものです。COPCに合わせて点の形式を7に移したので、走査角は0.006度の単位に丸めています。Virtual Shizuoka, 3D Point Cloud Data was accessed on 2026-12-25 from https://registry.opendata.aws/virtual_shizuoka.</p><p>描画は<a href="https://cesium.com/platform/cesiumjs/">CesiumJS</a>（Apache 2.0）、COPCの展開は<a href="https://github.com/hobuinc/laz-perf">laz-perf</a>（Apache 2.0）、文字はFigtree（SIL OFL 1.1、<a href="OFL.txt">OFL.txt</a>）です。</p></footer>
