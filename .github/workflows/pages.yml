@@ -44,7 +44,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: viewer/shizuoka-center.srp
-          key: center-${{ hashFiles('scripts/demo-data.sha256', 'scripts/build_center.mjs', 'lib/rust/src/**', 'lib/rust/Cargo.toml', 'lib/rust/Cargo.lock') }} # 変換ツールを変えたら作り直す
+          key: center-${{ hashFiles('scripts/demo-data.sha256', 'scripts/build_center.mjs', 'scripts/srp.mjs', 'lib/rust/**', 'lib/core/codec.c', '.github/workflows/pages.yml') }} # 変換ツールを変えたら作り直す
       - name: 静岡市中心部の点群を、公開されているLAZから作る
         if: steps.center.outputs.cache-hit != 'true'
         run: |
