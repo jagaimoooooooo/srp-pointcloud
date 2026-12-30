@@ -23,7 +23,7 @@ try {
     for (const [i, t] of sets.entries()) { t.modelMatrix = C.Matrix4.fromTranslation(at(i)); t.show = false; } // hidden: loading is not measured, and drawing meanwhile takes minutes on a CPU
     const all = C.BoundingSphere.fromBoundingSpheres(Array.from({ length: Math.max(1, n) }, (_, i) => new C.BoundingSphere(C.Cartesian3.add(center, at(i), new C.Cartesian3()), radius))), look = a => camera.lookAt(all.center, new C.HeadingPitchRange(a, -.8, all.radius * 1.07 / Math.sin(half)));
     look(0); await settle(n); for (const t of sets) t.show = true; await settle(n);
-    const ms = [], t1 = performance.now(); for (let i = 0; i < 60 && (i < 7 || performance.now() - t1 < 10e3); i++) { look(i * .005); const t = performance.now(); frame(); ms.push(performance.now() - t); await tick(); }
+    const ms = []; for (let i = 0; i < +Q.get('frames'); i++) { look(i * .005); const t = performance.now(); frame(); ms.push(performance.now() - t); await tick(); }
     if (!sets.every(t => t.tilesLoaded)) throw new Error(`${n} copies: tiles were still being loaded while measuring`);
     ms.sort((a, b) => a - b); const sum = f => sets.reduce((a, t) => a + f(t), 0); out.push({ copies: n, points: sum(t => t.statistics.numberOfPointsSelected), tiles: sum(t => t.statistics.selected), mem: sum(t => t.totalMemoryUsageInBytes) / 1e6, ms: ms[ms.length >> 1], p95: ms[Math.floor(ms.length * .95)], frames: ms.length });
   }

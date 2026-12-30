@@ -6,7 +6,7 @@ tiles. Not a metric for adopting a change (docs/metrics.md): npm run metrics dec
 
 usage: python bench/load.py [--copies 0 1 2 4] [--runs 3] [--keys srp tiles copc] [--cpu-draw] [--size 900 700]
 """
-import argparse, asyncio, hashlib, json, os, statistics, subprocess, sys, time
+import argparse, asyncio, hashlib, json, os, re, shutil, statistics, subprocess, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'test'))
 from playwright.async_api import async_playwright, Error as PlaywrightError
 from browser import WINDOWS_CHROME, PUBLIC
@@ -18,7 +18,7 @@ NAME = {'srp': 'SRP', 'tiles': '3D Tiles', 'copc': 'COPC'}
 
 
 async def one(p, port, spki, key, a):
-    path = os.environ.get('CHROME') or next((c for c in WINDOWS_CHROME if os.path.isfile(c)), None)
+    path = os.environ.get('CHROME') or next((c for c in WINDOWS_CHROME if os.path.isfile(c)), None) or shutil.which('google-chrome') or shutil.which('chromium')
     angle = ['--use-angle=d3d11' if os.name == 'nt' else '--use-angle=default', '--enable-gpu'] if a.gpu else ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']  # as in bench/cesium.py
     r, browser = {'key': key, 'steps': [], 'env': None, 'error': None}, None
     try:
@@ -29,25 +29,28 @@ async def one(p, port, spki, key, a):
         # not part of the site
         await page.route('**/load.html*', lambda r: r.fulfill(body=PAGE, content_type='text/html'))
         await page.route('**/load.mjs', lambda r: r.fulfill(path=os.path.join(HERE, 'load.mjs'), content_type='text/javascript'))
-        await page.goto(f'https://127.0.0.1:{port}/load.html?key={key}&copies={",".join(map(str, a.copies))}{"&gpu=1" if a.gpu else ""}')
+        await page.goto(f'https://127.0.0.1:{port}/load.html?key={key}&copies={",".join(map(str, a.copies))}&frames={60 if a.gpu else 9}{"&gpu=1" if a.gpu else ""}')  # the same frames, and so the same views, in every format
         seen = time.time()
         while not r['error']:
             # the steps are taken over one by one: what was measured is kept when a bigger step fails, even if the tab dies
-            now = await page.evaluate('({ steps: window.__steps ?? [], env: window.__env ?? null, error: window.__result?.error, done: !!window.__result })')
+            now = await asyncio.wait_for(page.evaluate('({ steps: window.__steps ?? [], env: window.__env ?? null, error: window.__result?.error, done: !!window.__result })'), 600)  # a frame that never ends answers nothing
             seen = time.time() if len(now['steps']) > len(r['steps']) else seen
             r.update(steps=now['steps'], env=now['env'], error=now['error'] or (errors[0] if errors else 'no new step in 600 s' if time.time() - seen > 600 else None))
             if now['done']:
                 break
             await asyncio.sleep(1)
-    except PlaywrightError as e:
-        r['error'] = str(e).splitlines()[0]
+    except (PlaywrightError, asyncio.TimeoutError) as e:
+        r['error'] = (str(e) or 'no answer in 600 s').splitlines()[0]
     finally:
         if browser and browser.is_connected():
-            await browser.close()
+            try:
+                await asyncio.wait_for(browser.close(), 30)
+            except (PlaywrightError, asyncio.TimeoutError):
+                pass  # what was measured is worth more than a clean end
     return r
 
 
-def table(got, a, notes=()):
+def table(got, a, commit, notes=()):
     """got: key -> runs, each with the steps it finished. Medians, the ratio to 3D Tiles of the same run, and the line ms = base + slope * points"""
     runs = range(max(len(v) for v in got.values()))
     step = lambda k, i, n: next((s for s in (got[k][i]['steps'] if i < len(got[k]) else []) if s['copies'] == n), None)
@@ -55,16 +58,15 @@ def table(got, a, notes=()):
     line = lambda k, i: (lambda m: statistics.linear_regression([s['points'] / 1e6 for s in m], [s['ms'] for s in m]) if len(m) > 1 else None)([s for n in both(i) if (s := step(k, i, n))])
     ratio = lambda pairs: f'{statistics.median(x / y for x, y in pairs):.2f}' if pairs else '—'
     env = next(r['env'] for v in got.values() for r in v if r['env'])
-    commit = subprocess.run(['git', 'describe', '--always', '--dirty', '--exclude=*'], cwd=HERE, capture_output=True, text=True).stdout.strip()
-    out = [f'環境：{env["renderer"]}、{env["os"]}、{env["cores"]}スレッド、{env["browser"]}、CesiumJS {env["cesium"]}、{env["view"]}画素、commit {commit}、{a.runs}回の中央値', *(f'注意：{x}' for x in notes), '',
-           '| 点数 | 形式 | 1フレーム ms | 遅いフレーム（95%点）ms | fps換算 | 3D Tilesとの比 | タイル | メモリ MB |', '| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |']
+    out = [f'環境：{env["renderer"]}、{env["os"]}、{env["cores"]}スレッド、{env["browser"]}、CesiumJS {env["cesium"]}、{env["view"]}画素、commit {commit}、中央値', *(f'注意：{x}' for x in notes), '',
+           '| 点数 | 形式 | 1フレーム ms | 遅いフレーム（95%点）ms | fps換算 | 3D Tilesとの比 | タイル | メモリ MB | 回数 |', '| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |']
     for n in a.copies:
         at = {k: [s for i in runs if (s := step(k, i, n))] for k in got}
         for k, v in at.items():
             if v:
                 s = {f: statistics.median(x[f] for x in v) for f in ('points', 'tiles', 'mem', 'ms', 'p95')}
                 r = ratio([(x['ms'], y['ms']) for i in runs if (x := step(k, i, n)) and 'tiles' in got and (y := step('tiles', i, n))])
-                out.append(f'| {s["points"] / 1e4:,.0f}万 | {NAME[k]} | {s["ms"]:.1f} | {s["p95"]:.1f} | {1000 / s["ms"]:.{0 if s["ms"] <= 100 else 1}f} | {r} | {s["tiles"]:.0f} | {s["mem"]:.0f} |')
+                out.append(f'| {s["points"] / 1e4:,.0f}万 | {NAME[k]} | {s["ms"]:.1f} | {s["p95"]:.1f} | {1000 / s["ms"]:.{0 if s["ms"] <= 100 else 1}f} | {r} | {s["tiles"]:.0f} | {s["mem"]:.0f} | {len(v)} |')
     fit = {k: [line(k, i) for i in runs] for k in got}
     if any(x for v in fit.values() for x in v):
         out += ['', '| 形式 | 100万点ごとに増える ms | 3D Tilesとの比 | 30 fpsで描ける点数の目安 |', '| --- | ---: | ---: | ---: |']
@@ -80,13 +82,15 @@ def table(got, a, notes=()):
 def check_data():
     """The files that are not the published ones: a rebuilt file may be measured, but the table has to say so"""
     other = []
+    with open(os.path.join(HERE, '..', '.github', 'workflows', 'pages.yml'), encoding='utf-8') as h:
+        tag = re.search(r'shizuoka-data-v[\d.]+\d', h.read())[0]
     for line in open(os.path.join(HERE, '..', 'scripts', 'demo-data.sha256'), encoding='utf-8'):
         want, name = line.split()
         path = os.path.join(PUBLIC, name)
         if not name.endswith('.bin'):
             continue
         if not os.path.isfile(path):
-            sys.exit(f'viewer/{name} is missing: gh release download shizuoka-data-v0.8.1 --dir viewer --pattern "*.bin" --skip-existing')
+            sys.exit(f'viewer/{name} is missing: gh release download {tag} --dir viewer --pattern "*.bin" --skip-existing')
         with open(path, 'rb') as h:
             if hashlib.sha256(h.read()).hexdigest() != want:
                 other.append(name)
@@ -97,6 +101,10 @@ async def main(a):
     if not os.path.isfile(os.path.join(PUBLIC, 'cesium', 'vendor', 'cesium', 'Cesium.js')):
         sys.exit('viewer/cesium/vendor/ is missing: run npm run build:cesium first')
     notes, bad = check_data(), False
+    try:
+        commit = subprocess.run(['git', 'describe', '--always', '--dirty', '--exclude=*'], cwd=HERE, capture_output=True, text=True).stdout.strip() or '不明'
+    except OSError:
+        commit = '不明'
     server = subprocess.Popen(['node', os.path.join(HERE, 'h2.mjs'), PUBLIC], stdout=subprocess.PIPE, text=True)
     got = {k: [] for k in a.keys}
     try:
@@ -108,7 +116,7 @@ async def main(a):
                 print(json.dumps(r, ensure_ascii=False), file=sys.stderr, flush=True)
                 got[k].append(r)
                 if any(s['points'] != t['points'] for v in got.values() for x in v for s in x['steps'] for t in r['steps'] if s['copies'] == t['copies']):
-                    sys.exit(f'{NAME[k]} did not draw the same points as the formats before it: the data in viewer/ does not belong together')
+                    r['error'] = 'ほかの形式と点数が違う。viewer/ のデータの組み合わせを確かめる'
                 if r['error']:  # stop, and show what was measured
                     if not any(x['steps'] for v in got.values() for x in v):
                         sys.exit(f'{NAME[k]}: {r["error"]}')
@@ -118,7 +126,7 @@ async def main(a):
     finally:
         server.terminate()
     sys.stdout.reconfigure(encoding='utf-8')  # the console of Windows cannot write all of the table otherwise
-    print(table(got, a, notes))
+    print(table(got, a, commit, notes))
     sys.exit(1 if bad else 0)
 
 
