@@ -5,6 +5,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 import srp_convert as srp
 from las import body, make
 
+# npm test と同じ SRP_CONVERT を使う。この試験は別のフォルダーへ移るので絶対パスにする。WebAssembly（.mjs）は SDK から呼べないので、作った srp-convert を使う
+if os.environ.get('SRP_CONVERT', '').endswith('.mjs'):
+    del os.environ['SRP_CONVERT']
+elif os.environ.get('SRP_CONVERT'):
+    os.environ['SRP_CONVERT'] = os.path.abspath(os.environ['SRP_CONVERT'])
+
 
 def fails(kind, f, *args, **kw):
     try:
@@ -40,6 +46,19 @@ with tempfile.TemporaryDirectory() as d:
     fails(ValueError, srp.convert, 'a,b.las', 'n.srp')
     fails(ValueError, srp.convert, {'a/b': 'a=1.las'}, 'n.srp')
     fails(ValueError, srp.convert, [], 'n.srp')
+    fails(ValueError, srp.convert, {'--no-overlap': 'a=1.las'}, 'n.srp')
+    fails(ValueError, srp.convert, 'a=1.las', 'n.srp', dump='')
+    os.mkdir('x,y')
+    os.chdir('x,y')  # a comma in the folder we are in is not one in the path given
+    os.replace(os.path.join('..', 'a=1.las'), 'a=1.las')
+    srp.convert('a=1.las', 'n.srp')
+    os.replace('a=1.las', os.path.join('..', 'a=1.las'))
+    os.chdir('..')
+    built, os.environ['SRP_CONVERT'] = os.environ.get('SRP_CONVERT'), os.path.join(d, 'no-such-program')
+    fails(srp.SrpError, srp.verify, 'x.srp')
+    del os.environ['SRP_CONVERT']
+    if built:
+        os.environ['SRP_CONVERT'] = built
     fails(srp.SrpError, srp.verify, 'a=1.las')
     data = bytearray(open('y.srp', 'rb').read())
     for i in range(len(data) // 2, len(data) // 2 + 64):

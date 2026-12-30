@@ -30,7 +30,10 @@ def _program():
 
 
 def _run(*args):
-    return subprocess.run([_program(), *args], capture_output=True, encoding='utf-8', errors='replace')
+    try:
+        return subprocess.run([_program(), *args], capture_output=True, encoding='utf-8', errors='replace')
+    except OSError as e:
+        raise SrpError(f'srp-convert を起動できない: {e}') from e
 
 
 def _checked(*args):
@@ -41,8 +44,11 @@ def _checked(*args):
 
 
 def _path(p):
-    # 絶対パスにして渡す。「--」で始まる名前や「=」を含む名前を、srp-convert が指定と読み違えないため
-    return os.path.join(os.getcwd(), os.fsdecode(p))
+    # 相対パスには「./」を付ける。「--」で始まる名前や「=」を含む名前を、srp-convert が指定と読み違えないため
+    p = os.fsdecode(p)
+    if not p:
+        raise ValueError('パスが空')
+    return os.path.join('.', p)
 
 
 def _files(item):
@@ -59,7 +65,7 @@ def _surveys(inputs):
     if isinstance(inputs, Mapping):
         out = []
         for name, item in inputs.items():
-            if not name or re.search(r'[/\\=]', name):
+            if not name or name.startswith('-') or re.search(r'[/\\=]', name):
                 raise ValueError(f'レイヤー名に使えない: {name!r}')
             out.append(f'{name}={_files(item)}')
     else:
