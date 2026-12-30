@@ -3,6 +3,7 @@
   "version": "0.6.0",
   "description": "ビューワー向けの1ファイル点群形式 SRP（.srp）。仕様は草案",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=20.11"
