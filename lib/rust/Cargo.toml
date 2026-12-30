@@ -4,6 +4,7 @@ version = "0.10.0"
 edition = "2021"
 description = "LAS / LAZ / COPC を .srp に変換する（Rust版の試作）"
 publish = false
+license = "MIT"
 
 [dependencies]
 crc32fast = "1.5"
