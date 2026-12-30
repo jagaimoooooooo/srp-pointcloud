@@ -1,0 +1,31 @@
+<!doctype html><meta charset="utf-8"><title>load</title><link rel="stylesheet" href="cesium/vendor/cesium/Widgets/widgets.css"><style>html,body,#v{margin:0;height:100%}</style><div id="v"></div>
+<script>window.CESIUM_BASE_URL = 'cesium/vendor/cesium/';</script><script src="cesium/vendor/cesium/Cesium.js"></script>
+<script type="module">
+// The page of bench/load.py: the comparison data at full detail, 0, 1, 2 ... copies side by side, all of it in view, and how long one frame takes.
+// Every format draws the same points at the same places. Frames are not tied to the refresh rate of the screen: each is drawn at once and waited for
+import { SrpSource, japanPlane } from './cesium/vendor/lib/cesium/srp-cesium.mjs';
+import { CopcSource } from './cesium/vendor/lib/cesium/copc-cesium.mjs';
+import { TilesSource } from './cesium/demo-tiles.mjs';
+const C = Cesium, Q = new URLSearchParams(location.search), key = Q.get('key'), steps = Q.get('copies').split(',').map(Number), common = { Cesium, project: japanPlane(8), geoid: -19 }, tick = () => new Promise(ok => setTimeout(ok, 5));
+const open = { copc: () => CopcSource.open('demo-copc.bin', { ...common, lazPerf: { js: 'laz-perf.js', wasm: 'laz-perf.bin' } }), tiles: () => TilesSource.open('./', common), srp: () => SrpSource.open('demo-srp.bin', common) };
+try {
+  const viewer = new C.Viewer('v', { baseLayer: false, baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false, navigationHelpButton: false, timeline: false, animation: false, infoBox: false, selectionIndicator: false, fullscreenButton: false, environmentMapOptions: { enabled: false }, msaaSamples: 1, useDefaultRenderLoop: false }), { scene, camera } = viewer, gl = scene.canvas.getContext('webgl2'), px = new Uint8Array(4);
+  let broken = null; scene.renderError.addEventListener((_, e) => { broken = String(e?.message || e); });
+  const s = await open[key](), sets = [], out = [], frame = () => { viewer.resize(); scene.render(viewer.clock.currentTime); if (broken) throw new Error(`render error: ${broken}`); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }; // reading a pixel waits until the frame is drawn
+  const add = async () => { const t = await s.tileset({ maximumScreenSpaceError: 1e-4, cacheBytes: 8e9, preloadWhenHidden: true, show: false }); let failed = null; t.tileFailed.addEventListener(e => { failed = e.message; }); t.oops = () => failed; const { center, radius } = t.boundingSphere, E = C.Transforms.eastNorthUpToFixedFrame(center), n = sets.length, w = Math.ceil(Math.sqrt(Math.max(...steps)));
+    // a grid to the east and north of the first copy
+    const d = C.Matrix4.multiplyByPointAsVector(E, new C.Cartesian3(n % w * radius * 1.5, (n / w | 0) * radius * 1.5, 0), new C.Cartesian3()); t.modelMatrix = C.Matrix4.fromTranslation(d); sets.push(t); scene.primitives.add(t); };
+  const first = await s.tileset(), sphere = first.boundingSphere.clone(); first.destroy();
+  for (const n of steps) {
+    for (const t of sets) t.show = false; // loading is not measured, and nothing is drawn meanwhile
+    while (sets.length < n) await add();
+    const all = sets.length ? C.BoundingSphere.fromBoundingSpheres(sets.map(t => t.boundingSphere)) : sphere, look = a => camera.lookAt(all.center, new C.HeadingPitchRange(a, -.8, all.radius * 2.6)); look(0);
+    const t0 = performance.now(); for (let calm = 0; calm < 5;) { frame(); await tick(); const bad = sets.map(t => t.oops()).find(Boolean); if (bad) throw new Error(`a tile failed: ${bad}`); calm = sets.every(t => t.tilesLoaded) ? calm + 1 : 0; if (performance.now() - t0 > 240e3) throw new Error(`${n} copies: not loaded after 240 s`); }
+    for (const t of sets) t.show = true; for (let calm = 0; calm < 2;) { frame(); await tick(); calm = sets.every(t => t.tilesLoaded) ? calm + 1 : 0; }
+    const ms = [], t1 = performance.now(); for (let i = 0; i < 62 && (i < 9 || performance.now() - t1 < 10e3); i++) { look(i * .005); const t = performance.now(); frame(); if (i >= 2) ms.push(performance.now() - t); await tick(); } // the first two warm up
+    ms.sort((a, b) => a - b); out.push({ copies: n, points: sets.reduce((a, t) => a + t.statistics.numberOfPointsSelected, 0), tiles: sets.reduce((a, t) => a + t.statistics.selected, 0), mem: sets.reduce((a, t) => a + t.totalMemoryUsageInBytes, 0) / 1e6, ms: ms[ms.length >> 1], p95: ms[Math.floor(ms.length * .95)], frames: ms.length });
+  }
+  const e = gl.getExtension('WEBGL_debug_renderer_info');
+  window.__result = { key, steps: out, env: { renderer: String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER)), browser: /Chrome\/[\d.]+/.exec(navigator.userAgent)?.[0] ?? '', os: navigator.userAgentData?.platform ?? navigator.platform, cores: navigator.hardwareConcurrency, view: `${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`, cesium: C.VERSION } };
+} catch (x) { window.__result = { key, error: String(x?.message || x) }; }
+</script>

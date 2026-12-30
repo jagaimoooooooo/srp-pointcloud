@@ -34,7 +34,8 @@
     "test:viewer": "node scripts/py.mjs test/viewer.py",
     "test:cesium": "node scripts/py.mjs test/cesium.py",
     "metrics": "node bench/run.mjs",
-    "bench:decode": "node bench/decode.mjs"
+    "bench:decode": "node bench/decode.mjs",
+    "bench:load": "node scripts/py.mjs bench/load.py"
   },
   "dependencies": {
     "copc": "0.0.9"
