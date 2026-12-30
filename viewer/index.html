@@ -2,9 +2,9 @@
 <html lang="ja"><head><meta charset="utf-8">
 <title>同じ点群を3つの形式で読む | SRP</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<script>if (/[?&](compare|srp|fine)\b/.test(location.search)) location.replace('webgl.html' + location.search + location.hash); // links from before #93
-// a link to a part of the old entry (#spec, #results, #demo...): this page has no such part, webgl.html has
-addEventListener('DOMContentLoaded', () => { const h = decodeURIComponent(location.hash.slice(1)); if (h && !document.getElementById(h)) location.replace('webgl.html' + location.search + location.hash); });</script>
+<script>if (/[?&]srp=/.test(location.search)) location.replace('cesium/'); // links from before #93
+// a link to a part of the old entry (#spec, #results...): this page has no such part, webgl.html has
+addEventListener('DOMContentLoaded', () => { const h = decodeURIComponent(location.hash.slice(1)); if (h && h !== 'demo' && !document.getElementById(h)) location.replace('webgl.html' + location.search + location.hash); });</script>
 <meta name="description" content="静岡市の航空レーザー点群763万点を、SRP、COPC、3D TilesにしてCesiumJSで並べて読み、通信量を比べます。">
 <link rel="stylesheet" href="cesium/vendor/cesium/Widgets/widgets.css">
 <link rel="icon" href="data:,">
@@ -44,12 +44,12 @@ footer p{margin:.4rem 0;overflow-wrap:anywhere}
   <div class="other">
     <div class="seek"><button id="play" type="button">飛ぶ</button><input id="t" type="range" min="0" max="1000" value="0" aria-label="道のり"><output id="tv" for="t">0 %</output><button id="again" type="button" title="ブラウザーのキャッシュを空にしてから押す">測り直す</button></div>
     <p class="note">カメラは3つとも同じ道のりを動き、どれかの画面を動かすと残りもついてきます。数字は、ページを開いてから読んだバイトと要求の回数です（測り直すときは、ブラウザーのキャッシュを空にしてから）。SRPは節の点を細かさの順に分けて持ち、途中の段では粗い座標を使います。基準計測の最後の視点では、粗い座標の1軸あたりのずれの上限は画素換算で点数平均0.65画素、最大6.6画素でした。3軸の合成距離は最大で約1.73倍になります（視点や画面で変わります）。通信量の比較はSRPの既定表示です。</p>
-    <p class="note">もっと大きな範囲は、<a href="cesium/">静岡市中心部の6,218万点（559 MB、SRP）</a>で見られます。</p>
+    <p class="note">もっと大きな範囲は、<a href="cesium/">静岡市中心部の6,218万点（491 MB、SRP）</a>で見られます。</p>
   </div>
 </main>
 <footer><p>点群は<a href="https://registry.opendata.aws/virtual_shizuoka/">VIRTUAL SHIZUOKA 静岡県 3次元点群データ</a>（静岡県、<a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>）の2021年度 航空レーザー測量、図郭08ND8704（JGD2024版）を変換したものです。COPCに合わせて点の形式を7に移したので、走査角は0.006度の単位に丸めています。Virtual Shizuoka, 3D Point Cloud Data was accessed on 2026-12-25 from https://registry.opendata.aws/virtual_shizuoka.</p><p>描画は<a href="https://cesium.com/platform/cesiumjs/">CesiumJS</a>（Apache 2.0）、COPCの展開は<a href="https://github.com/hobuinc/laz-perf">laz-perf</a>（Apache 2.0）、文字はFigtree（SIL OFL 1.1、<a href="OFL.txt">OFL.txt</a>）です。</p></footer>
 <script>window.CESIUM_BASE_URL = 'cesium/vendor/cesium/';</script><script src="cesium/vendor/cesium/Cesium.js"></script>
-<script>if (!window.Cesium) for (const k of ['copc', 'tiles', 'srp']) document.getElementById('c-' + k).innerHTML = 'CesiumJSがありません（<code>npm run build:cesium</code>）。<a href="webgl.html">WebGL版</a>は動きます'; // cesium/vendor/ is not in Git</script>
+<script>if (!window.Cesium) for (const k of ['copc', 'tiles', 'srp']) document.getElementById('c-' + k).innerHTML = 'CesiumJSがありません（<code>npm run build:cesium</code>）'; // cesium/vendor/ is not in Git</script>
 <script type="module">
 import { SrpSource, japanPlane } from './cesium/vendor/lib/cesium/srp-cesium.mjs';
 import { CopcSource } from './cesium/vendor/lib/cesium/copc-cesium.mjs';

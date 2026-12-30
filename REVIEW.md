@@ -4,7 +4,7 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 
 ## 手順
 
-1. `/code-review 強さ origin/develop...HEAD` を通す（Claude Code）。強さは下の表で、変えた場所のうち一番強いものにする。生成物を除いて400行を超えるPRは1段上げる（highまで）。強さを決めるためにエージェントは立てない。モデルは Opus で回す（Haiku や Sonnet ではレビューしない）。ほかのAIなら、下の観点を全部渡して見てもらう
+1. Claude Code 2.1.339以上で `/code-review 強さ --include-nits --include-pre-existing origin/develop...HEAD` を通す。Opus 5.5以降は「既存」と「小さい」が既定で隠れるため、2つの指定を省かない（指摘とトークンが増えることがある）。強さは下の表で、変えた場所のうち一番強いものにする。生成物を除いて400行を超えるPRは1段上げる（highまで）。強さを決めるためにエージェントは立てない。モデルは Opus で回す（Haiku や Sonnet ではレビューしない）。ほかのAIなら、下の観点を全部渡して見てもらう
 
 | 強さ | 変えた場所 |
 | --- | --- |
@@ -31,7 +31,7 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 
 - A1. 1つのPRに1つの狙いか（狙いが同じなら話題は複数でよい）。関係ない整形や、ついでの変更が混ざっていないか
 - A2. イシューを結んでいるか。マージでイシューが片付くなら `Closes #番号`、一部だけ、または追い続けるなら `Refs #番号`（既定のブランチ `develop` へのマージで、`Closes` のイシューは閉じる）
-- A3. 生成物（`viewer/format.js`、`viewer/srp-codec.bin`、`lib/core/codec.wasm`）を手で直していないか。元を変えたなら作り直したか
+- A3. 生成物（`lib/core/codec.wasm`）を手で直していないか。元を変えたなら作り直したか
 - A4. 点群、秘密の値、個人の情報をコミットしていないか
 - A5. 消したコード、残った試しのコード、使われない関数が無いか
 - A6. AIの書いたコードで、存在しない関数や引数、確かめていない前提を使っていないか。呼び出す先を実際に読んだか
@@ -100,7 +100,7 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 | | 変換ツール（`lib/rust/`。`README.md` を除く） |
 | ビューワーの文言や見た目の小さな修正 | 自動化（`.github/`）、依存（`package.json`、`Cargo.toml`）、デモデータ（`scripts/demo-data.sha256`、Releases） |
 | 試しの実装（`exp/` ブランチ、`lib/` に入らないもの） | 決まりの文書（`CONTRIBUTING.md`、`REVIEW.md`、`.claude/`）。マージ、push、承認の決まりと `.claude/` の `hooks/`、`settings.json` は人の承認（下の節） |
-| | 判定のしかた（`docs/metrics.md`、`bench/` のコード、`lib/node/verify.mjs`、試験 `test/`。試験を足すだけでも、相手のAIの承認は要る）。`viewer/app.js` の `measure()` も同じだが、`CODEOWNERS` では見張れない（ファイル全体を載せるとビューワーの小さな修正まで承認が要る）。触ったら自分で「承認が要る」にする |
+| | 判定のしかた（`docs/metrics.md`、`bench/` のコード、`lib/node/verify.mjs`、試験 `test/`。試験を足すだけでも、相手のAIの承認は要る）。`viewer/cesium/measure.mjs` の `measure()` も同じだが、`CODEOWNERS` には載せていない。触ったら自分で「承認が要る」にする |
 | | 主な指標のどれかが3%以上悪くなる変更 |
 
 ### 承認は相手のAIに任せてよい
@@ -125,7 +125,7 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 ## レビュー
 
 - commit: 422344b
-- 方法: /code-review medium（Claude Code、文書だけ）
+- 方法: /code-review medium --include-nits --include-pre-existing（Claude Code 2.1.339以上、文書だけ）
 - 観点: A1–A7, B1–B6, C2
 - 指摘: 重要 0、既存 1（#23 にした）、小さい 2（1つ直した）
 - マージ: すぐマージしてよい（文書だけ）

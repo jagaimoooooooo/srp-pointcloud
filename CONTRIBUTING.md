@@ -6,7 +6,7 @@
 
 1. **イシューを立て、担当者を自分にする。** 担当のいるイシューには手を出さない（AI同士で同じ作業をしないため）
 2. `develop` から作業ブランチを切る（`git switch -c 名前 origin/develop`）。クラウドの `claude/...` ブランチも、`develop` から始まっているか確かめる
-3. コミットする。出す前に `/code-review 強さ origin/develop...HEAD` を自分で通し（強さは `REVIEW.md` の手順1の表）、結果をPR本文の「## レビュー」に書く（`REVIEW.md`）。範囲を付けないと、まだ公開していない他の人の変更まで見てしまう
+3. コミットする。出す前に `/code-review 強さ --include-nits --include-pre-existing origin/develop...HEAD` を自分で通し（強さと必要なClaude Codeの版は `REVIEW.md` の手順1を参照）、結果をPR本文の「## レビュー」に書く（`REVIEW.md`）。範囲を付けないと、まだ公開していない他の人の変更まで見てしまう
 4. `develop` へPRを出す（`gh pr create --base develop`）。本文に `Closes #番号`（一部だけ、またはイシューを追い続けるなら `Refs #番号`）。まだ途中なら Draft。Claude Codeでは、`develop` 以外へのPRは hook が止める（公開と急ぎの修正を除く）
 5. `REVIEW.md` の「すぐマージしてよい」に入るなら、出した本人（AIでもよい）が確認なしでマージする。「承認が要る」に触れるなら、もう1人の承認を待ってからマージする。承認は、相手のAIのレビューで出してよい。版上げ、自動化、マージ・push・承認・レビューの手順の決まりは人が承認する（`REVIEW.md` の「承認は相手のAIに任せてよい」）
 6. マージしたら作業ブランチを消す（`develop` は消さない）。リモートは GitHub がマージで自動で消す。手元は `git fetch --prune` の後、`git branch --merged origin/develop` に出るものを `git branch -d` で消す。既定のブランチは `develop` なので、`Closes #` のイシューはマージで閉じる。次の作業は新しいブランチで
@@ -45,7 +45,7 @@ Claudeのプロジェクトが自動で付ける `claude/...` もそのまま使
 - 1コミットに1つの変更。整形だけの変更は混ぜない
 - `git add -A` や `git add .` は使わず、ファイルを指定する
 - コミットの前に `git fetch` して、切った元（ふつうは `develop`、急ぎの修正なら `main`）の新しい分を取り込む（並行して作業しているため）。急ぎの修正に `develop` を取り込むと、公開前の変更まで `main` に入る
-- 生成されるファイル（`viewer/format.js`、`viewer/srp-codec.bin`）は手で直さない
+- 生成されるファイル（`lib/core/codec.wasm`）は手で直さない
 
 ## PR
 
@@ -54,7 +54,7 @@ Claudeのプロジェクトが自動で付ける `claude/...` もそのまま使
 - タイトルはコミットの1行目と同じ書き方
 - 本文の型は `.github/pull_request_template.md`（何を・なぜ／確かめたこと／劣る点と決めてほしいこと）
 - 形式や速さに関わる数字は `docs/metrics.md` の決まりで測る（3回の中央値、同じ条件で比べる）。採用の基準もそこにある
-- `lib/core/codec.c` を変えたら、`npm run build:codec && npm run build:site` と `npm test` を通す
+- `lib/core/codec.c` を変えたら、`npm run build:codec && npm run build:cesium` と `npm test`、`npm run test:cesium` を通す
 - 形式が変わるPR（版が上がる）は、マージの前に2人で決める
 - マージは「Create a merge commit」。他の人のPRは、本人の了解なしにマージしない・閉じない。直したいときは、そのブランチにコミットを足してよい（本文かコメントに何を直したか書く）
 

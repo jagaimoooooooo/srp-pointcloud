@@ -112,7 +112,7 @@ function table(a, b) {
   return lines.join('\n');
 }
 
-if (opt.build) { log('[after] デモデータを LAZ から作り直す'); sh('npm', ['run', 'build:site'], { cwd: root, shell: true, stdio: 'inherit' }); sh('npm', ['run', 'build:demo', '--', '--source', `"${LAZ}"`], { cwd: root, shell: true, stdio: 'inherit' }); }
+if (opt.build) { log('[after] デモデータを LAZ から作り直す'); sh('npm', ['run', 'build:demo', '--', '--source', `"${LAZ}"`], { cwd: root, shell: true, stdio: 'inherit' }); }
 // before: by default where this branch left develop, or main for a hotfix: of the two merge-bases, the one nearest HEAD. So what others merged since is not counted as this change
 function fork() {
   const has = r => { try { git('rev-parse', '--verify', '--quiet', r); return true; } catch { return false; } };

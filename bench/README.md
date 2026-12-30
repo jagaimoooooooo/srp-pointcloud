@@ -33,13 +33,13 @@ npm run setup            # npm の依存、.venv、Playwright
 
 1. `npm run metrics -- --build` を回す。比較デモの5ファイルを元のLAZから作り直し（`build:demo -- --source <LAZ>`）、そのデータのまま測る。`--source` なしの `build:demo` は `viewer/demo-copc.bin` から作り、木が少し変わるので使わない
 2. 出た表（`bench/.local/last.md`）を、すぐPR本文に貼る。後で `--only=file` などを回すと `last.md` が上書きされる。`build:demo` が端末に出す各ファイルのバイト数も貼る（`last.md` にも `.json` にも残らない）
-3. 同じ `viewer/` のまま、同じPCで `npm run bench` を3回回し、値ごとに中央値を取る。間でデータを作り直さない。5と100 Mbpsの値は `metrics` の `.json` にあるので、`bench` から取るのは 1 Gbps だけ
-4. `npm run build:center` で既定の表示の点群も作り直す。`npm run convert -- ../srp-data/shizuoka/08ND8704_org.laz viewer/shizuoka-08ND8704.srp` で、元のLAZをそのまま変換したもの（examples/cesium と、`scripts/figures.mjs` の図が使う）も作り直し、`npm run verify` で全点の一致を確かめる（`npm run verify -- viewer/shizuoka-08ND8704.srp`。ファイルの指定が要る）。図の数字が変わったら、`node scripts/figures.mjs` で数字のJSONを書き、`node scripts/py.mjs scripts/figures.py` で描き直す
+3. 比較に使うほかの形式の値も `metrics` の `.json` から取る。間でデータを作り直さない
+4. `npm run build:center` で中心部の点群も作り直す。`npm run convert -- ../srp-data/shizuoka/08ND8704_org.laz viewer/shizuoka-08ND8704.srp` で、元のLAZをそのまま変換したもの（examples/cesium と、`scripts/figures.mjs` の図が使う）も作り直し、`npm run verify` で全点の一致を確かめる（`npm run verify -- viewer/shizuoka-08ND8704.srp`。ファイルの指定が要る）。図の数字が変わったら、`node scripts/figures.mjs` で数字のJSONを書き、`node scripts/py.mjs scripts/figures.py` で描き直す
 5. 作り直したデータを置く：
    - Releasesに新しいタグで、比較デモの5ファイルと `shizuoka-08ND8704.srp` の6つを上げる（前のタグは消さない。上げるのは本人の承認のあと）。説明には、作ったcommit、命令、各ファイルのバイト数とB/ptを書く。前のタグのデータは、後のコードで作り直しても合わないことがある（#65）
    - `scripts/demo-data.sha256`（5ファイルと `shizuoka-center.srp`）、`.github/workflows/pages.yml` の `DATA_TAG`、`.claude/CLAUDE.md`・`README.md`・`viewer/README.md`・`examples/README.md` のタグ名と大きさ、`viewer/tiles-*.json` をコミットする
-   - ページの読む範囲の図の数字を `node scripts/py.mjs research/v0.7/ranges.py --write` で測り直す（`.venv` の Python を使う）
-6. 基準の値を書き換える：`docs/metrics.md`（判定に使う）、`docs/benchmarks.md`、`README.md`、`viewer/webgl.html` の `self.REFERENCE`、`output.md` の「残っている制限」。全部そろえ、値には表を貼ったPRの番号を添える。PCの構成（CPU、GPU、OS、Node、Rust）をPRに書く
+   - ページの読む範囲の図と数字を `node scripts/py.mjs scripts/shots.py --write` で作り直す（`.venv` の Python を使う）
+6. 基準の値を書き換える：`docs/metrics.md`（判定に使う）、`docs/benchmarks.md`、`README.md`、`viewer/webgl.html` の「待ち時間と通信量」、`output.md` の「残っている制限」。全部そろえ、値には表を貼ったPRの番号を添える。PCの構成（CPU、GPU、OS、Node、Rust）をPRに書く
 
 ## 置き場所
 
@@ -47,7 +47,6 @@ npm run setup            # npm の依存、.venv、Playwright
 bench/
   run.mjs        npm run metrics の本体。前後を測って表と判定を出す
   file.mjs       変換の指標（1つの checkout の変換ツールで静岡を変換する）
-  viewer.py      前の表示の指標（WebGL の webgl.html?compare）。npm run metrics には使わない（#102）
   cesium.py      表示の指標。CesiumJS の入口を1形式ずつ（?measure=<形式>）、このPCの GPU で描く。bench/h2.mjs が HTTP/2 で配り、回線は Chrome の回線のまね（CDP。要求ごとの遅れと、全体で1本の速さ）。--net、--cpu、--site、--cpu-draw（CPU で描く）
   decode.mjs     展開だけの速さ（npm run bench:decode）
   results/       2026-12-25までの古い計測の記録。もう足さない。新しい結果は .local/ に残り、PR本文に貼る
@@ -59,4 +58,4 @@ bench/
 
 ## 測るもの
 
-表示は、CesiumJS の入口（`viewer/index.html?measure=<形式>`）で1形式ずつ、経路の始めを開いてから5か所へ移動する（2026-12-28、#102。前は WebGL の `webgl.html?compare`）。既定はこのPCの GPU で描き、GPUを使えない環境では `--cpu-draw` でSwiftShader（CPU描画）を選べる。結果の条件にはGPUかCPU描画かも出るため、別の描き方の結果を混ぜない。SRP は既定の描き方（途中の段は粗い座標、最後の段は精密、#104）の `srp` と、全部精密の `srp-exact` の両方を測り、最後の視点で精密に描いた点の割合と、粗い座標のずれ（画素）も出す。表の判定は `srp` で決める。条件は3つ：5 Mbps・往復100 ms、100 Mbps・往復20 ms、100 Mbpsで画面の処理を4分の1に落としたもの（展開のWorkerは遅くならない。スマホの再現はまだ）。指標の一覧と採用の基準は `docs/metrics.md`。
+表示は、CesiumJS の入口（`viewer/index.html?measure=<形式>`）で1形式ずつ、経路の始めを開いてから5か所へ移動する。既定はこのPCの GPU で描き、GPUを使えない環境では `--cpu-draw` でSwiftShader（CPU描画）を選べる。結果の条件にはGPUかCPU描画かも出るため、別の描き方の結果を混ぜない。SRP は既定の描き方（途中の段は粗い座標、最後の段は精密、#104）の `srp` と、全部精密の `srp-exact` の両方を測り、最後の視点で精密に描いた点の割合と、粗い座標のずれ（画素）も出す。表の判定は `srp` で決める。条件は3つ：5 Mbps・往復100 ms、100 Mbps・往復20 ms、100 Mbpsで画面の処理を4分の1に落としたもの（展開のWorkerは遅くならない。スマホの再現はまだ）。指標の一覧と採用の基準は `docs/metrics.md`。
