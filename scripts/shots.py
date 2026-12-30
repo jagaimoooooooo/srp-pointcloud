@@ -1,4 +1,4 @@
-"""The file maps of viewer/webgl.html (the hero and "近づくほど、後ろまで読む"): which bytes of viewer/demo-srp.bin CesiumJS asks for in each view,
+"""The file maps of viewer/webgl.html (the hero and "全部ダウンロードしなくても見られる"): which bytes of viewer/demo-srp.bin CesiumJS asks for in each view,
 from opening the file until the view is complete, and the pictures of the same views. Every view starts on a new page.
 With --write it puts the numbers into viewer/webgl.html (const F, S, R and edge) and the pictures into viewer/img/ (hero.webp at 1440 x 900, d1 to d4 at
 1152 x 720, encoded by the browser). Without a GPU: about two minutes. usage: python3 scripts/shots.py [--write] (first: npm run build:cesium)
