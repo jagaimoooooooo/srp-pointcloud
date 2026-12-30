@@ -322,6 +322,13 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         error = q.communicate(timeout=120)[1]
         check('an append waits for the one that is writing, then adds', waited and q.returncode == 0 and 'waiting' in error and len(load(p('two.srp'))) > len(before), error[-300:])
 
+    if os.name != 'nt' and os.geteuid():  # root may write every file
+        with open(p('locked.srp'), 'wb') as f:
+            f.write(before)
+        os.chmod(p('locked.srp'), 0o444)
+        r = run('append', p('locked.srp'), p('no-input.las'))
+        check('a file that cannot be written is refused before the conversion', r.returncode != 0 and 'nothing was added' in r.stderr, r.stderr[-300:])
+
     with open(p('rest.srp'), 'wb') as f:  # an append that was killed leaves something behind the last part
         f.write(before + b'x' * 100001)
     run('append', p('rest.srp'), p('e4.las'))

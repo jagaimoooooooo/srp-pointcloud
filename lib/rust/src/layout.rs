@@ -384,6 +384,10 @@ fn open_alone(path: &std::path::Path) -> std::io::Result<File> {
 pub fn last_part(path: &std::path::Path) -> Res<(u64, u64)> {
     let bad = |e: &str| format!("{}: {e}, nothing was added", path.display());
     // fails here, before the conversion, if the file cannot be written
+    #[cfg(not(windows))]
+    File::options().write(true).open(path).map_err(|e| bad(&e.to_string()))?;
+    // Windows: opening to write fails while another append writes, so only the read-only mark is looked at
+    #[cfg(windows)]
     if std::fs::metadata(path).is_ok_and(|m| m.permissions().readonly()) {
         return Err(bad("the file is read-only").into());
     }
