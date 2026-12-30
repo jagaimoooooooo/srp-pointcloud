@@ -13,6 +13,7 @@ test('fineShare counts only points whose rough error exceeds one pixel', () => {
 test('ratio changes from zero use percentage points for benchmark decisions', () => {
   assert.deepEqual(metricChange(0, .02, true), { value: 2, unit: 'ポイント' });
   assert.deepEqual(metricChange(0, .04, true), { value: 4, unit: 'ポイント' });
+  assert.equal(metricChange(0, .09).value, Infinity); // jank: any rise from zero is worse, however few points
   const change = metricChange(.5, .515, true);
   assert.equal(change.unit, '%');
   assert.equal(change.value.toFixed(1), '3.0');

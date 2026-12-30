@@ -77,11 +77,11 @@ function before(ref) {
   const r = measure(dir, `before ${sha.slice(0, 7)}`); fs.writeFileSync(file, JSON.stringify(r, null, 1)); return r;
 }
 
-// the rows of docs/metrics.md: [group, key, name, main?, larger is better?]. NOISE: a change smaller than this is not a change (one frame, one request ...)
+// the rows of docs/metrics.md: [group, key, name, main?, larger is better?, from 0 count in points?]. NOISE: a change smaller than this is not a change (one frame, one request ...)
 const ROWS = [['file', 'bpp', 'ファイルの大きさ B/点', 1], ['file', 'sec', '変換 秒', 0], ['file', 'mem', '変換の最大メモリ MB', 0],
   ...LINES.map(l => l[0]).flatMap(g => [[g, 'first', '最初の点が出るまで 秒', 1], [g, 'first_base', '初めて全体が見えるまで 秒', 1], [g, 'first_full', '開いた視点が細部までそろうまで 秒', 1], [g, 'first_mb', 'そこまでの通信 MB', 0], [g, 'first_req', 'そこまでのリクエスト', 0],
     [g, 'base', '動いた後、全体が見えるまで 秒', 1], [g, 'full', '動いた後、細部まで 秒', 1], [g, 'full_max', '一番遅い移動の細部まで 秒', 0], [g, 'timeouts', '時間切れになった視点', 0], [g, 'cover', '飛んでいる間にそろっている割合', 0, 1, 1], [g, 'fine', '精密座標の割合', 1, 1, 1],
-    [g, 'mb', '通信 MB', 1], [g, 'req', 'リクエスト', 0], [g, 'ms', '展開 秒', 0], [g, 'mem', 'メモリ MB', 0], [g, 'fps', '描画 fps', 0, 1], [g, 'exact_share', '最後の視点で精密に描いた点の割合', 0, 1, 1], [g, 'rough_mean_px', '粗い座標のずれ（平均）画素', 0], [g, 'p95', '遅いフレーム（95%点）ms', 0], [g, 'jank', '50 msを超えたフレームの割合', 0, 0, 1], [g, 'block', '画面が固まった時間 秒', 0]])];
+    [g, 'mb', '通信 MB', 1], [g, 'req', 'リクエスト', 0], [g, 'ms', '展開 秒', 0], [g, 'mem', 'メモリ MB', 0], [g, 'fps', '描画 fps', 0, 1], [g, 'exact_share', '最後の視点で精密に描いた点の割合', 0, 1, 1], [g, 'rough_mean_px', '粗い座標のずれ（平均）画素', 0], [g, 'p95', '遅いフレーム（95%点）ms', 0], [g, 'jank', '50 msを超えたフレームの割合', 0], [g, 'block', '画面が固まった時間 秒', 0]])];
 const NOISE = { bpp: .005, sec: .2, first: .05, first_base: .05, first_full: .05, timeouts: 1, first_mb: .05, first_req: 3, base: .03, full: .05, full_max: .1, cover: .02, fine: .01, mb: .05, req: 5, ms: .03, mem: .3, fps: 2, exact_share: .01, rough_mean_px: .02, p95: 5, jank: .02, block: .05 };
 const GROUP = Object.fromEntries([['file', '変換'], ...LINES.map(l => [l[0], `${cpuDraw ? 'CPU（SwiftShader）' : 'GPU'}・${l[3]}`])]);
 function table(a, b) {
