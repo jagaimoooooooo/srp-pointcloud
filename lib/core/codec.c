@@ -231,7 +231,8 @@ typedef struct { int x, y, z; } P3; typedef struct { int x, y, z, st; } PS;
 void EX(orderTile)(int n, const P3 *P, int J, int b, u32 *e, u32 *key, u32 *out) { const u32 m = (1u << b) - 1, nc = 1u << 3 * b; int bits = 1; while (bits < 31 && (1u << bits) < (u32)n) bits++; const u32 mask = (1u << bits) - 1; for (u32 i = 0; i <= nc; i++) e[i] = 0;
   for (int i = 0; i < n; i++) e[(key[i] = S3[(u32)P[i].x >> J & m] | S3[(u32)P[i].y >> J & m] << 1 | S3[(u32)P[i].z >> J & m] << 2) + 1]++; for (u32 i = 0; i < nc; i++) e[i + 1] += e[i];
   for (u32 q = 0; q <= mask; q++) { u32 x = q * 0x2c1b3c6du & mask; x ^= x >> (bits / 2 + 1); x = x * 0x297a2d39u & mask; x ^= x >> (bits / 2 + 1); if (x < (u32)n) out[e[key[x]]++] = x; } }
-// neighbours in x land next to each other in the table. The hash only picks the chain: it does not change which points are chosen
+// neighbours in x land next to each other in the table. The hash only picks the chain: for the step0 values the converter uses, it does not change which
+// points are chosen
 IN u32 cellHash(int a, int b, int c, u32 m) { return ((((u32)b * 19349663u ^ (u32)c * 83492791u) * 2654435761u >> 7) + (u32)a) & m; }
 static const i8 AROUND[27][3] = {{0,0,0},{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1},{1,1,0},{1,-1,0},{-1,1,0},{-1,-1,0},{1,0,1},{1,0,-1},{-1,0,1},{-1,0,-1},{0,1,1},{0,1,-1},{0,-1,1},{0,-1,-1},{1,1,1},{1,1,-1},{1,-1,1},{1,-1,-1},{-1,1,1},{-1,1,-1},{-1,-1,1},{-1,-1,-1}};
 // steps k0 to k1 - 1 of one tile. st: 255 = not chosen yet. D: distance to a chosen point, squared. F: nf chosen points of the tiles around it.
