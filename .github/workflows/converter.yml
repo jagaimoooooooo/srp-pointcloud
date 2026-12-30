@@ -83,7 +83,7 @@ jobs:
         working-directory: lib/rust
         run: |
           mkdir "$NAME"
-          cp target/"$TARGET"/release/srp-convert"$([[ $TARGET = *windows* ]] && echo .exe)" release/README.txt "$NAME"
+          cp target/"$TARGET"/release/srp-convert"$([[ $TARGET = *windows* ]] && echo .exe)" release/README.txt ../../LICENSE "$NAME"
           node licenses.mjs "$TARGET" > "$NAME/THIRD-PARTY-LICENSES.txt"
           if [[ $TARGET = *windows* ]]; then zip -r "$NAME.zip" "$NAME"; else tar czf "$NAME.tar.gz" "$NAME"; fi
       - uses: actions/upload-artifact@v4
