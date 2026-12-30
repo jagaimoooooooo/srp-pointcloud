@@ -27,7 +27,9 @@ npm run setup            # npm の依存、.venv、Playwright
 
 ## 負荷テスト（点を増やすと、描画がどれだけ遅くなるか）
 
-`npm run bench:load` は、比較デモの763万点を細部まで全部読み、同じものを0、1、2、4個と並べて、1フレームを描く時間を測る。SRP、3D Tiles、COPCで、同じ点数を同じ場所に描く。画面の更新の速さ（60 Hzなど）では頭打ちにならない。先に `npm run build:cesium` が要る。4個で約3,050万点になる。
+`npm run bench:load` は、比較デモの763万点を細部まで全部読み、同じものを0、1、2、4個と並べて、1フレームを描く時間を測る。SRP、3D Tiles、COPCで、同じ点数を同じ場所に描く。画面の更新の速さ（60 Hzなど）では頭打ちにならない。4個で約3,050万点になる。比較デモの5ファイル（`gh release download shizuoka-data-v0.8.1 --dir viewer --pattern '*.bin'`）が要る。
+
+形式の差だけを見るため、陰影（eye dome lighting）と、3D Tilesの色を直すシェーダーは外す。実際のページより軽い。
 
 | 指定 | 意味 |
 | --- | --- |
@@ -69,7 +71,7 @@ bench/
   file.mjs       変換の指標（1つの checkout の変換ツールで静岡を変換する）
   cesium.py      表示の指標。CesiumJS の入口を1形式ずつ（?measure=<形式>）、このPCの GPU で描く。bench/h2.mjs が HTTP/2 で配り、回線は Chrome の回線のまね（CDP。要求ごとの遅れと、全体で1本の速さ）。--net、--cpu、--site、--cpu-draw（CPU で描く）
   decode.mjs     展開だけの速さ（npm run bench:decode）
-  load.py        負荷テスト（npm run bench:load）。load.html はそのページで、サイトには載せない
+  load.py        負荷テスト（npm run bench:load）。load.mjs はそのページの中身で、サイトには載せない
   results/       2026-12-25までの古い計測の記録。もう足さない。新しい結果は .local/ に残り、PR本文に貼る
   .local/        手元の結果（Gitに入れない）
     commits/     前（分かれた時点など）の結果。commit ごと
