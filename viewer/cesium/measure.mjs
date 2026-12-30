@@ -9,7 +9,7 @@ export function trackFine(viewer, tileset, source) {
   const cache = new Map(), seen = new Set(), tiles = []; let sum = 0, frames = 0;
   const visible = tile => { const url = tile.content?.url || ''; if (!url) return; let stat = cache.get(url); if (!stat) { const m = /(\d+)\/([^/]+)\/(\d+|all)\.glb/.exec(url); if (!m) return;
     const [, p, id, i] = m, H = source.parts[+p], nd = H.known[+id]; if (!nd) return;
-    stat = { points: 0, roughPx: 0, factor: (2 ** nd.lb - 1) / 2 * Math.max(...H.scale) * 1e3, exact: source.exact || (!nd.kids.length && !nd.page && (i === 'all' || +i === nd.seg.length - 1)) }; cache.set(url, stat); }
+    stat = { points: 0, roughPx: 0, factor: (2 ** nd.lb - 1) / 2 * Math.max(...H.scale) * 1e3, get exact() { return source.exact || source.sharp?.has(url.match(/\d+\/\d+\/\w+(?=\.glb)/)[0]) || (!nd.kids.length && !nd.page && (i === 'all' || +i === nd.seg.length - 1)); } }; cache.set(url, stat); }
     stat.points = tile.content.pointsLength || 0; stat.roughPx = tile.geometricError > 0 ? stat.factor * tile.getScreenSpaceError(viewer.scene.frameState, false) / (tile.geometricError * 1e3) : 0; seen.add(url); };
   const frame = () => { tiles.length = 0; for (const url of seen) tiles.push(cache.get(url)); const share = fineShare(tiles); if (share !== null) { sum += share; frames++; } seen.clear(); };
   tileset.tileVisible.addEventListener(visible); viewer.scene.postRender.addEventListener(frame);
