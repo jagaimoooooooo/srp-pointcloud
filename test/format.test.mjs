@@ -1,11 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import * as SRP from '../lib/core/format.mjs';
 
-// format.js はブラウザとWorkerで使う普通のスクリプトなので、self を用意して読み込む
-globalThis.self = globalThis;
-(0, eval)(await readFile(new URL('../viewer/format.js', import.meta.url), 'utf8'));
-const { SRP } = globalThis;
 
 test('CRC32は標準の検査値と一致する', () => {
   assert.equal(SRP.crc32(new TextEncoder().encode('123456789')), 0xcbf43926);
@@ -70,7 +67,7 @@ test('SRPでないファイルと、対応していない版は読まない', ()
 });
 
 test('WebAssemblyの復号器を初期化できる', async () => {
-  const K = await SRP.createCodec(await readFile(new URL('../viewer/srp-codec.bin', import.meta.url)));
+  const K = await SRP.createCodec(await readFile(new URL('../lib/core/codec.wasm', import.meta.url)));
   assert.equal(typeof K.decode, 'function');
 });
 

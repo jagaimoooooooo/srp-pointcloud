@@ -21,7 +21,6 @@
     "restore": "node scripts/srp.mjs restore",
     "build:codec": "sh lib/core/build.sh",
     "build:convert": "cargo build --locked --release --manifest-path lib/rust/Cargo.toml --target-dir lib/rust/target",
-    "build:site": "node scripts/build.mjs",
     "build:cesium": "node scripts/build_cesium.mjs",
     "build:center": "node scripts/build_center.mjs",
     "build:demo": "node scripts/py.mjs scripts/build_demo.py",
@@ -33,7 +32,6 @@
     "test:node": "node --test test/format.test.mjs test/japan-plane.test.mjs && node test/demo.mjs",
     "test:viewer": "node scripts/py.mjs test/viewer.py",
     "test:cesium": "node scripts/py.mjs test/cesium.py",
-    "bench": "node scripts/py.mjs bench/viewer.py",
     "metrics": "node bench/run.mjs",
     "bench:decode": "node bench/decode.mjs"
   },

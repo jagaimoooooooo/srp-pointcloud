@@ -1,4 +1,4 @@
-"""Shared by test/viewer.py and bench/viewer.py: a local server and a Chrome window without a GPU.
+"""Shared by test/, bench/cesium.py and scripts/shots.py: a local server and a Chrome without a GPU.
 
 Set CHROME to the path of the browser if Playwright has not installed one.
 """
@@ -9,7 +9,7 @@ PUBLIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'viewer'
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
-    ranged = True  # False: like a host without Range support, the page then loads whole files and simulates the line
+    ranged = True  # False: like a host without Range support
 
     def log_message(self, *a):
         pass
@@ -34,16 +34,9 @@ def serve(directory=PUBLIC, ranged=True):
     kind = type('H', (Handler,), {'ranged': ranged})
     s = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(kind, directory=directory))
     threading.Thread(target=s.serve_forever, daemon=True).start()
-    page = 'webgl.html' if os.path.isfile(os.path.join(directory, 'webgl.html')) else 'index.html'  # the WebGL page; index.html until #93 (older sites in bench/run.mjs)
-    return f'http://127.0.0.1:{s.server_address[1]}/{page}'
+    return f'http://127.0.0.1:{s.server_address[1]}/'
 
 
-async def open_demo(p, url, width, height, errors):
+async def launch(p):
     path = os.environ.get('CHROME') or shutil.which('google-chrome') or shutil.which('chromium') or next((c for c in WINDOWS_CHROME if os.path.isfile(c)), None)
-    browser = await p.chromium.launch(executable_path=path, args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
-    page = await browser.new_page(viewport={'width': width, 'height': height})
-    page.on('pageerror', lambda e: errors.append(str(e)))
-    await page.goto(url)
-    await page.evaluate("document.getElementById('demo').scrollIntoView()")  # the demo starts when it comes into view
-    await page.wait_for_function('window.eng', timeout=60000)
-    return browser, page
+    return await p.chromium.launch(executable_path=path, args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
