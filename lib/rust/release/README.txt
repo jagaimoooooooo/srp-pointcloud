@@ -18,4 +18,4 @@ Windows：署名をしていないので、警告が出ることがあります�
 
 https://github.com/jagaimoooooooo/srp-pointcloud
 
-使っているライブラリのライセンスは THIRD-PARTY-LICENSES.txt にあります。srp-convert 自体のライセンスは未定です。
+使っているライブラリのライセンスは THIRD-PARTY-LICENSES.txt にあります。srp-convert 自体は MIT License です（LICENSE）。
