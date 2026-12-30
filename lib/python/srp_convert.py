@@ -65,6 +65,7 @@ def _surveys(inputs):
     if isinstance(inputs, Mapping):
         out = []
         for name, item in inputs.items():
+            name = str(name)  # 年などの数もレイヤー名にできる
             if not name or name.startswith('-') or re.search(r'[/\\=]', name):
                 raise ValueError(f'レイヤー名に使えない: {name!r}')
             out.append(f'{name}={_files(item)}')

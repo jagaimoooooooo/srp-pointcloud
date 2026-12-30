@@ -36,6 +36,8 @@ with tempfile.TemporaryDirectory() as d:
     assert srp.restore('x.srp', 'back.las', 1) == 7000 and same('back.las', b)
     srp.convert({'old': 'a=1.las', 'new': ['--b.las']}, 'y.srp')
     assert srp.verify('y.srp').points == 16000 and srp.restore('y.srp', 'back.las', 1) == 7000 and same('back.las', b)
+    srp.convert({2019: 'a=1.las'}, 'n.srp')
+    assert srp.verify('n.srp').points == 9000
     srp.convert([['a=1.las', '--b.las']], 'z.srp')
     assert srp.restore('z.srp', 'back.las') + srp.restore('z.srp', 'back2.las', 1) == 16000
     srp.convert('a=1.las', 'c.srp', box=(0, 0, 200, 400), dump='nodes')
