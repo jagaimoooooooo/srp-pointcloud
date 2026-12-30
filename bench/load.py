@@ -6,9 +6,9 @@ tiles. Not a metric for adopting a change (docs/metrics.md): npm run metrics dec
 
 usage: python bench/load.py [--copies 0 1 2 4] [--runs 3] [--keys srp tiles copc] [--cpu-draw] [--size 900 700]
 """
-import argparse, asyncio, hashlib, json, os, statistics, subprocess, sys
+import argparse, asyncio, hashlib, json, os, statistics, subprocess, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'test'))
-from playwright.async_api import async_playwright
+from playwright.async_api import async_playwright, Error as PlaywrightError
 from browser import WINDOWS_CHROME, PUBLIC
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -22,6 +22,7 @@ async def one(p, port, spki, key, a):
     angle = ['--use-angle=d3d11' if os.name == 'nt' else '--use-angle=default', '--enable-gpu'] if a.gpu else ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']  # as in bench/cesium.py
     browser = await p.chromium.launch(executable_path=path, args=[*angle, '--ignore-gpu-blocklist', f'--ignore-certificate-errors-spki-list={spki}'])
     try:
+        r = {'key': key, 'steps': [], 'env': None}
         page = await browser.new_page(viewport={'width': a.size[0], 'height': a.size[1]})
         errors = []
         page.on('pageerror', lambda e: errors.append(str(e)))
@@ -29,72 +30,96 @@ async def one(p, port, spki, key, a):
         await page.route('**/load.html*', lambda r: r.fulfill(body=PAGE, content_type='text/html'))
         await page.route('**/load.mjs', lambda r: r.fulfill(path=os.path.join(HERE, 'load.mjs'), content_type='text/javascript'))
         await page.goto(f'https://127.0.0.1:{port}/load.html?key={key}&copies={",".join(map(str, a.copies))}{"&gpu=1" if a.gpu else ""}')
-        while not await page.evaluate('!!window.__result'):
-            if errors:
-                sys.exit(f'{key}: {errors[0]}')
+        seen = time.time()
+        while not r.get('error'):
+            # the steps are taken over one by one: what was measured is kept when a bigger step fails, even if the tab dies
+            now = await page.evaluate('({ steps: window.__steps ?? [], env: window.__env ?? null, error: window.__result?.error, done: !!window.__result })')
+            seen = time.time() if len(now['steps']) > len(r['steps']) else seen
+            r.update(steps=now['steps'], env=now['env'], error=now['error'] or (errors[0] if errors else 'no new step in 600 s' if time.time() - seen > 600 else None))
+            if now['done']:
+                break
             await asyncio.sleep(1)
-        r = await page.evaluate('window.__result')
+    except PlaywrightError as e:
+        r['error'] = str(e).splitlines()[0]
     finally:
         await browser.close()
-    if r.get('error'):
-        print(f'{NAME[key]}: {r["error"]}', file=sys.stderr, flush=True)
-        if not r['steps']:
-            sys.exit(1)
-        a.copies = a.copies[:len(r['steps'])]  # the steps that were measured still count; the bigger ones are left out from here on
     return r
 
 
-def table(got, a):
-    """got: key -> runs. Medians, and the line ms = base + slope * points through the steps"""
-    med = {k: [{f: statistics.median(r['steps'][i][f] for r in v) for f in ('points', 'tiles', 'mem', 'ms', 'p95')} for i in range(len(a.copies))] for k, v in got.items()}
-    for i, n in enumerate(a.copies):
-        if len({m[i]['points'] for m in med.values()}) > 1:
-            sys.exit(f'{n} copies: the formats did not draw the same points: ' + ', '.join(f'{k} {m[i]["points"]:.0f}' for k, m in med.items()))
-    env = next(iter(got.values()))[0]['env']
+def table(got, a, notes=()):
+    """got: key -> runs, each with the steps it finished. Medians, the ratio to 3D Tiles of the same run, and the line ms = base + slope * points"""
+    runs = range(max(len(v) for v in got.values()))
+    step = lambda k, i, n: next((s for s in (got[k][i]['steps'] if i < len(got[k]) else []) if s['copies'] == n), None)
+    line = lambda k, i: (lambda m: statistics.linear_regression([s['points'] / 1e6 for s in m], [s['ms'] for s in m]) if len(m) > 1 else None)(got[k][i]['steps'] if i < len(got[k]) else [])
+    ratio = lambda pairs: f'{statistics.median(x / y for x, y in pairs):.2f}' if pairs else '—'
+    env = next(r['env'] for v in got.values() for r in v if r['env'])
     commit = subprocess.run(['git', 'describe', '--always', '--dirty', '--exclude=*'], cwd=HERE, capture_output=True, text=True).stdout.strip()
-    out = [f'環境：{env["renderer"]}、{env["os"]}、{env["cores"]}スレッド、{env["browser"]}、CesiumJS {env["cesium"]}、{env["view"]}画素、commit {commit}、{a.runs}回の中央値', '',
+    out = [f'環境：{env["renderer"]}、{env["os"]}、{env["cores"]}スレッド、{env["browser"]}、CesiumJS {env["cesium"]}、{env["view"]}画素、commit {commit}、{a.runs}回の中央値', *(f'注意：{x}' for x in notes), '',
            '| 点数 | 形式 | 1フレーム ms | 遅いフレーム（95%点）ms | fps換算 | 3D Tilesとの比 | タイル | メモリ MB |', '| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |']
-    ratio = lambda k, f: f'{f(med[k]) / f(med["tiles"]):.2f}' if 'tiles' in med else '—'
-    for i in range(len(a.copies)):
-        for k, m in med.items():
-            s = m[i]
-            out.append(f'| {s["points"] / 1e4:,.0f}万 | {NAME[k]} | {s["ms"]:.1f} | {s["p95"]:.1f} | {1000 / s["ms"]:.{0 if s["ms"] <= 100 else 1}f} | {ratio(k, lambda m: m[i]["ms"])} | {s["tiles"]:.0f} | {s["mem"]:.0f} |')
-    if len(a.copies) > 1:
-        fit = {k: statistics.linear_regression([s['points'] / 1e6 for s in m], [s['ms'] for s in m]) for k, m in med.items()}
+    for n in a.copies:
+        at = {k: [s for i in runs if (s := step(k, i, n))] for k in got}
+        if len({s['points'] for v in at.values() for s in v}) > 1:
+            sys.exit(f'{n} copies: the formats did not draw the same points: ' + ', '.join(f'{k} {[s["points"] for s in v]}' for k, v in at.items()))
+        for k, v in at.items():
+            if v:
+                s = {f: statistics.median(x[f] for x in v) for f in ('points', 'tiles', 'mem', 'ms', 'p95')}
+                r = ratio([(x['ms'], y['ms']) for i in runs if (x := step(k, i, n)) and 'tiles' in got and (y := step('tiles', i, n))])
+                out.append(f'| {s["points"] / 1e4:,.0f}万 | {NAME[k]} | {s["ms"]:.1f} | {s["p95"]:.1f} | {1000 / s["ms"]:.{0 if s["ms"] <= 100 else 1}f} | {r} | {s["tiles"]:.0f} | {s["mem"]:.0f} |')
+    fit = {k: [line(k, i) for i in runs] for k in got}
+    if any(x for v in fit.values() for x in v):
         out += ['', '| 形式 | 100万点ごとに増える ms | 3D Tilesとの比 | 30 fpsで描ける点数の目安 |', '| --- | ---: | ---: | ---: |']
-        for k, (slope, base) in fit.items():
-            most = (1000 / 30 - base) / slope if slope > 0 else None
-            out.append(f'| {NAME[k]} | {slope:.2f} | {slope / fit["tiles"][0]:.2f} | ' if 'tiles' in fit else f'| {NAME[k]} | {slope:.2f} | — | ')
-            out[-1] += '— |' if most is None or most <= 0 else f'{most * 100:,.0f}万{"（測った範囲の外）" if most > max(s["points"] for s in med[k]) / 1e6 else ""} |'
+    for k, v in fit.items():
+        if any(v):
+            slope, base = statistics.median(x.slope for x in v if x), statistics.median(x.intercept for x in v if x)
+            r = ratio([(x.slope, y.slope) for x, y in zip(v, fit.get('tiles', [])) if x and y and y.slope > 0])
+            most = (1000 / 30 - base) / slope if slope > 0 else 0
+            out.append(f'| {NAME[k]} | {slope:.2f} | {r} | ' + ('— |' if most <= 0 else f'{most * 100:,.0f}万{"（測った範囲の外）" if most > max(s["points"] for r in got[k] for s in r["steps"]) / 1e6 else ""} |'))
     return '\n'.join(out)
 
 
 def check_data():
-    # another release of the data may have other tiles: the table would not say so
+    """The files that are not the published ones: a rebuilt file may be measured, but the table has to say so"""
+    other = []
     for line in open(os.path.join(HERE, '..', 'scripts', 'demo-data.sha256'), encoding='utf-8'):
         want, name = line.split()
         path = os.path.join(PUBLIC, name)
-        if name.endswith('.bin') and not (os.path.isfile(path) and hashlib.sha256(open(path, 'rb').read()).hexdigest() == want):
-            sys.exit(f'viewer/{name} is missing or not the one of scripts/demo-data.sha256: gh release download shizuoka-data-v0.8.1 --dir viewer --pattern "*.bin" --clobber')
+        if not name.endswith('.bin'):
+            continue
+        if not os.path.isfile(path):
+            sys.exit(f'viewer/{name} is missing: gh release download shizuoka-data-v0.8.1 --dir viewer --pattern "*.bin" --skip-existing')
+        with open(path, 'rb') as h:
+            if hashlib.sha256(h.read()).hexdigest() != want:
+                other.append(name)
+    return [f'公開しているデータと違うファイルで測った（{"、".join(other)}）'] if other else []
 
 
 async def main(a):
     if not os.path.isfile(os.path.join(PUBLIC, 'cesium', 'vendor', 'cesium', 'Cesium.js')):
         sys.exit('viewer/cesium/vendor/ is missing: run npm run build:cesium first')
-    check_data()
+    notes, bad = check_data(), False
     server = subprocess.Popen(['node', os.path.join(HERE, 'h2.mjs'), PUBLIC], stdout=subprocess.PIPE, text=True)
-    got = {k: [] for k in a.keys}
+    got, steps = {k: [] for k in a.keys}, a.copies
     try:
         port, spki = server.stdout.readline().strip(), server.stdout.readline().strip()
         async with async_playwright() as p:
-            for i in range(a.runs):
-                for k in a.keys[i % len(a.keys):] + a.keys[:i % len(a.keys)]:  # another one first in every run: a PC gets slower as it warms up
-                    got[k].append(await one(p, port, spki, k, a))
-                    print(json.dumps(got[k][-1], ensure_ascii=False), file=sys.stderr, flush=True)
+            # another one first in every run: a PC gets slower as it warms up
+            for i, k in ((i, k) for i in range(a.runs) for k in a.keys[i % len(a.keys):] + a.keys[:i % len(a.keys)]):
+                if a.copies:
+                    r = await one(p, port, spki, k, a)
+                    print(json.dumps(r, ensure_ascii=False), file=sys.stderr, flush=True)
+                    got[k].append(r)
+                    if r['error']:
+                        if not any(x['steps'] for v in got.values() for x in v):
+                            sys.exit(f'{NAME[k]}: {r["error"]}')
+                        n, bad = a.copies[len(r['steps'])], True
+                        notes.append(f'{NAME[k]} は{i + 1}回目の{n}個で失敗した（{r["error"]}）。後の回は{n}個以上を測っていない')
+                        a.copies = a.copies[:len(r['steps'])]
     finally:
         server.terminate()
     sys.stdout.reconfigure(encoding='utf-8')  # the console of Windows cannot write all of the table otherwise
-    print(table(got, a))
+    a.copies = steps
+    print(table(got, a, notes))
+    sys.exit(1 if bad else 0)
 
 
 if __name__ == '__main__':
