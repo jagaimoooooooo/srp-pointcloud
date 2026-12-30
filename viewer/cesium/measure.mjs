@@ -38,7 +38,7 @@ export async function measure({ viewer, source, tileset, put, jumps, t0: start =
   if (broken) { offFail(); offError(); return { error: `render error: ${broken}` }; }
   const f = frames.slice(2).sort((a, b) => a - b), avg = a => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
   const result = { ...r, first: r.first ?? limit, full: avg(full), full_max: Math.max(...full), mb: (source.io.bytes - b0) / 1e6, req: source.io.reqs - q0, ...(source.ms != null ? { ms: (source.ms - m0) / 1e3 } : {}), mem: mem / 1e6, fps: 1e3 / avg(f), p95: f[Math.floor(f.length * .95)] || 0, jank: f.filter(x => x > 50).length / Math.max(1, f.length), ...(lt ? { block: block / 1e3 } : {}), timeouts: full.filter(x => x >= limit).length + (r.first_full >= limit), failed };
-  if (sharp) result.exact = avg(exact);
+  if (sharp) { result.exact = avg(exact); result.failed = failed += source.unsharp; result.timeouts += [r.first_exact, ...exact].filter(x => x >= limit).length; } // sharpen() goes on without what it could not read
   let fineError = null;
   if (measureFine) { const stopFine = trackFine(viewer, tileset, source); for (const j of jumps) { if (broken) break; put(j); const before = failed, time = await loaded(); if (time == null) { fineError = failed > before ? 'tile failed during fine measurement' : 'fine measurement timed out'; break; } } result.fine = stopFine(); result.failed = failed; }
   done(); if (broken) return { error: `render error: ${broken}` };
