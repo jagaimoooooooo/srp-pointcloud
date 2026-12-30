@@ -1,0 +1,26 @@
+# イシューが立ったとき、「種類」と「場所」のラベル（CONTRIBUTING.md の「イシュー」）が足りなければ、1回だけコメントする。
+# gh やAPIで立てるとテンプレートのラベルが付かず、付け忘れに気づけないため（#151）。ラベルは付けない（中身を読んで人かAIが決める）
+name: labels
+on:
+  issues:
+    types: [opened]
+permissions:
+  issues: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: ラベルが足りなければコメントする
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: |
+          names=$(gh api "repos/$REPO/issues/$NUMBER/labels" --jq '.[].name')
+          missing=()
+          grep -qxE 'bug|enhancement|idea|documentation' <<<"$names" || missing+=('- 種類：`bug`、`enhancement`、`idea`、`documentation` のどれか')
+          grep -qxE 'format|converter|viewer|bench' <<<"$names" || missing+=('- 場所：`format`、`converter`、`viewer`、`bench` のどれか（当てはまるものが無ければ、そのままで大丈夫です）')
+          if [ ${#missing[@]} -gt 0 ]; then
+            body=$(printf '%s\n' 'ラベルが足りません（`CONTRIBUTING.md` の「イシュー」）。' '' "${missing[@]}")
+            gh api -X POST "repos/$REPO/issues/$NUMBER/comments" -f body="$body"
+          fi
