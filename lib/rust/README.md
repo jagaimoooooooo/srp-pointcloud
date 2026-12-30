@@ -55,7 +55,7 @@ target/release/srp-convert restore output.srp back.las [番号]   # 1つの元�
 ## 劣る点と、まだのこと
 
 - 変換を試すには Rust（cargo）が要る。`npm run setup` が作る
-- OSごとにビルドと配布が要る。`.github/workflows/converter.yml` が作って試験し、手動で動かすとReleasesに載せる。署名はしていない
+- OSごとにビルドと配布が要る。`.github/workflows/converter.yml` が作って試験し、`main` に新しい版が入るとReleasesに自動で載せる。署名はしていない
 - wasmでは、追記と `--dump` は使えない
 - 1ファイル2,292万点より大きい点群では試していない
 
