@@ -75,6 +75,7 @@ JSONの主な項目：
 | `layers`、`trees` | レイヤーの名前。八分木ごとのレイヤー、種別（primary / overlap）、点数、塊数 |
 | `steps` | 刻みの粗い軸があるときだけ。粗い刻みの一覧 `[k, r]`（最大31組。kは2以上、2^30未満、rは0以上k未満） |
 | `wkt` | 座標系 |
+| `extra` | 追加バイトの定義（省略可）。`name`、`type`（u8〜f64）、`offset`（レコード内の位置。列 `extra_i` の i は `offset` から基本の長さを引いた値）、あれば `scale` と `add`（値 × scale + add）。LASのExtra Bytesの記録（VLRかEVLR）があり、全部の入力で同じときだけ。型の無いバイト、非推奨の配列型、名前がUTF-8でない項目は載せない |
 
 ### ページ
 
