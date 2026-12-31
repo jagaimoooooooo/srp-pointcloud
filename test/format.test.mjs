@@ -65,6 +65,14 @@ test('SRPでないファイルと、対応していない版は読まない', ()
   assert.throws(() => SRP.readHeader(b), /not supported/);
 });
 
+test('次の部分が今の部分より後ろに無いファイルは読まない', () => { // 同じ所や手前を指すと、読み手が同じ部分を読み続ける
+  const b = new Uint8Array(256), v = new DataView(b.buffer), next = n => v.setBigUint64(216, BigInt(n), true);
+  b.set([0x53, 0x52, 0x50, 0x1a, 0, 9]); v.setBigUint64(152, 9000n, true);
+  for (const [base, n] of [[0, 0], [0, 9000], [9000, 0], [9000, 18000]]) { next(n); assert.equal(SRP.readHeader(b, base).next, n); }
+  for (const [base, n] of [[0, 1], [0, 8999], [9000, 9000], [9000, 100]]) { next(n); assert.throws(() => SRP.readHeader(b, base), /next part/); }
+  v.setBigUint64(152, 0n, true); next(9000); assert.throws(() => SRP.readHeader(b, 9000), /next part/); // 長さも壊れて、自分を指す
+});
+
 test('WebAssemblyの復号器を初期化できる', async () => {
   const K = await SRP.createCodec(await readFile(new URL('../lib/core/codec.wasm', import.meta.url)));
   assert.equal(typeof K.decode, 'function');
