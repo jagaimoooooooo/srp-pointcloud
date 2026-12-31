@@ -1,4 +1,4 @@
-//! LAS / LAZ / COPC -> SRP 0.8 or 0.9 draft, with codec.c. It never holds all points: they go through files next to the output, sorted by place.
+//! LAS / LAZ / COPC -> SRP 0.8 to 0.10 draft, with codec.c. It never holds all points: they go through files next to the output, sorted by place.
 //! Until #65 a Node.js converter made the same tree and the same codes (only the deflate library differed); this is the one converter now.
 use crate::codec::{self, Codec, Model};
 use crate::crew::{each, me, sum};
@@ -256,6 +256,7 @@ async fn convert(o: Options) -> Res<()> {
         for (k, n) in ["red_rest", "green_rest", "blue_rest"].into_iter().enumerate() {
             add(Cold, n, Some(c + 2 * k + 1 - high), 1);
         }
+        add(Cold, "color_low", None, 1);
     }
     if pf == 8 || pf == 10 {
         add(Cold, "nir", Some(36), 2);

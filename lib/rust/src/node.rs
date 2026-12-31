@@ -9,6 +9,8 @@ use libdeflater::{CompressionLvl, Compressor};
 /// bits per axis of the display points, points a segment should have
 const HI: u32 = 10;
 const MINSEG: u32 = 1000;
+/// lower bits of every RGB value that go to the column color_low instead of core
+pub const LOW: u32 = 2;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Region {
@@ -17,7 +19,7 @@ pub enum Region {
 }
 pub struct Field {
     pub name: String,
-    /// inside the record; the number of the input file has none
+    /// inside the record; the number of the input file and the low colour bits have none
     pub offset: Option<usize>,
     pub width: usize,
     pub region: Region,
@@ -257,7 +259,7 @@ impl Coder {
             for (q, &t) in pt.iter_mut().zip(p) {
                 let t = t as usize;
                 let (r, g, b) = match c.color {
-                    Color::Rgb(at) => (row(t)[at[0]], row(t)[at[1]], row(t)[at[2]]),
+                    Color::Rgb(at) => (row(t)[at[0]] >> LOW, row(t)[at[1]] >> LOW, row(t)[at[2]] >> LOW),
                     Color::Intensity { shift, .. } => { let v = (u16_at(row(t), 12) >> shift) as u8; (v, v, v) }
                 };
                 let color = u32::from_le_bytes([g, r.wrapping_sub(g), b.wrapping_sub(g), 0]);
@@ -426,7 +428,10 @@ impl Coder {
         for f in list {
             let (w, at) = (f.width, f.offset.unwrap_or(c.rl));
             let mut col = Vec::with_capacity(n * w);
-            rows.iter().for_each(|&i| col.extend_from_slice(&row(i as usize)[at..at + w]));
+            match c.color {
+                Color::Rgb(b) if f.name == "color_low" => col.extend(rows.iter().map(|&i| b.iter().rev().fold(0, |v, &k| v << LOW | row(i as usize)[k] & ((1 << LOW) - 1)))),
+                _ => rows.iter().for_each(|&i| col.extend_from_slice(&row(i as usize)[at..at + w])),
+            }
             let (mut kind, mut method, mut best) = (0u8, 0u8, col[..w].to_vec());
             if col[w..] != col[..(n - 1) * w] {
                 let mut low = usize::MAX;

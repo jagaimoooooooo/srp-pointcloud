@@ -199,8 +199,8 @@ fn head(b: &[u8], base: u64) -> Res<Head> {
     if u32_at(b, 0) != 0x1a505253 {
         return Err("not an SRP file".into());
     }
-    if b[4] != 0 || !(8..=9).contains(&b[5]) {
-        return Err(format!("SRP {}.{} is not supported by this 0.9 reader", b[4], b[5]).into());
+    if b[4] != 0 || !(8..=10).contains(&b[5]) {
+        return Err(format!("SRP {}.{} is not supported by this 0.10 reader", b[4], b[5]).into());
     }
     if b[84] > 32 {
         return Err(damaged());
@@ -490,7 +490,7 @@ impl Part {
         let bytes: Vec<usize> = color["bytes"].list().iter().map(|b| b.num() as usize).collect();
         let (exact, shift) = (color["exact"].yes(), color["shift"].num() as u32);
         // LAS records have 20 to 65535 bytes; the converter names 3 colour bytes
-        if !(20..=65535).contains(&rl) || bytes.len() > 4 || rgb && bytes.iter().any(|&b| b >= rl) {
+        if !(20..=65535).contains(&rl) || bytes.len() > 3 || rgb && bytes.iter().any(|&b| b >= rl) {
             return Err(damaged());
         }
         let mut out = vec![0u8; n * rl];
@@ -501,15 +501,26 @@ impl Part {
                 out[p + 4 * a..p + 4 * a + 4].copy_from_slice(&(v as i32).to_le_bytes());
             }
             let c = rgba[j].to_le_bytes();
-            if rgb {
-                for (k, &b) in bytes.iter().enumerate() {
-                    out[p + b] = c[k];
-                }
-            } else if exact {
+            if exact && !rgb {
                 out[p + 12..p + 14].copy_from_slice(&((c[1] as u32).checked_shl(shift).unwrap_or(0) as u16).to_le_bytes());
             }
         }
         let mut a = self.attributes(f, nd, &pos)?;
+        if rgb {
+            // version 0.10: the lower bits of the three colours are a column of their own
+            let low = color["low"].num() as usize;
+            let rest = a.iter().find(|c| c.0 == "color_low").map(|c| &c.1[..]);
+            if low > 2 || low > 0 && rest.map_or(true, |v| v.len() < n) {
+                return Err(damaged());
+            }
+            for j in 0..n {
+                let c = rgba[j].to_le_bytes();
+                for (k, &b) in bytes.iter().enumerate() {
+                    let less = if low > 0 { rest.unwrap()[j] >> (low * k) & ((1 << low) - 1) } else { 0 };
+                    out[j * rl + b] = c[k] << low | less;
+                }
+            }
+        }
         for q in self.info["fields"].list() {
             let (o, w) = (q["offset"].num(), q["width"].num() as usize);
             if let Some(v) = a.iter().find(|c| c.0 == q["name"].text()).map(|c| &c.1) {

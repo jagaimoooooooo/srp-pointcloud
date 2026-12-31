@@ -2,7 +2,7 @@
 use crate::clock::Clock;
 use crate::codec::Model;
 use crate::input::{Input, RECORD};
-use crate::node::{compressor, squeeze, Coded, Color, Field, Region, LEVEL};
+use crate::node::{compressor, squeeze, Coded, Color, Field, Region, LEVEL, LOW};
 use crate::tree::{Leaf, Tree, GRID, PER};
 use crate::util::*;
 use libdeflater::Compressor;
@@ -183,18 +183,19 @@ impl Survey<'_> {
         b
     }
 
-    /// Does any node have a coarse axis? If not, the file is one of version 0.8
+    /// Does any node have a coarse axis?
     fn coarse(&self) -> bool {
         self.coded.iter().any(|c| c.grid > 0)
     }
     fn version(&self) -> u8 {
-        8 + self.coarse() as u8
+        // each file has the lowest version that can hold it: 0.10 for colours in two places, 0.9 for coarse axes
+        if matches!(self.color, Color::Rgb(_)) { 10 } else { 8 + self.coarse() as u8 }
     }
 
     fn info(&self) -> String {
         let q = &self.inputs[0];
         let color = match self.color {
-            Color::Rgb(b) => format!(r#"{{"from":"rgb","bytes":[{},{},{}]}}"#, b[0], b[1], b[2]),
+            Color::Rgb(b) => format!(r#"{{"from":"rgb","bytes":[{},{},{}],"low":{LOW}}}"#, b[0], b[1], b[2]),
             Color::Intensity { shift, exact } => format!(r#"{{"from":"intensity","shift":{shift},"exact":{exact}}}"#),
         };
         let join = |v: Vec<String>| v.join(",");
@@ -464,7 +465,7 @@ fn last_part_of(f: &File, path: &std::path::Path) -> Res<(u64, u64)> {
             return Err(bad("the file is incomplete").into());
         }
         let h = slice(f, at, at + HEADER)?;
-        if &h[..4] != b"SRP\x1a" || h[4] != 0 || !(8..=9).contains(&h[5]) {
+        if &h[..4] != b"SRP\x1a" || h[4] != 0 || !(8..=10).contains(&h[5]) {
             return Err(bad("not an SRP file of the version that this converter writes").into());
         }
         let (length, next) = (u64_at(&h, 152), u64_at(&h, 216));

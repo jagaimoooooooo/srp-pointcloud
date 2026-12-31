@@ -53,6 +53,15 @@ test('ヘッダーの位置は仕様書どおり', () => {
   assert.deepEqual([h.points, h.nodes, h.scale[0], h.root[0], h.rootLog2, h.gridLog2, h.hiBits, h.levels, h.dirOff, h.firstRead, h.regions.core, h.fileLen, h.step0, h.next], [1000, 3, 0.01, -5, 17, 7, 10, 4, 256, 4096, 5000, 9000, 300, 9000]);
 });
 
+test('色の下位ビットを分けた版0.10で、元の色に戻り、表示のずれは2まで', () => {
+  const color = { from: 'rgb', low: 2 }, old = { from: 'rgb' };
+  for (let v = 0; v < 256; v++) {
+    for (let k = 0; k < 3; k++) assert.equal(SRP.fullColor(color, v >> 2, (v & 3) << 2 * k | 0x3f & ~(3 << 2 * k), k), v);
+    assert.ok(Math.abs(SRP.roughColor(color, v >> 2) - v) <= 2);
+    assert.equal(SRP.fullColor(old, v, undefined, 0), v); assert.equal(SRP.roughColor(old, v), v);
+  }
+});
+
 test('SRPでないファイルと、対応していない版は読まない', () => {
   assert.throws(() => SRP.readHeader(new Uint8Array(256)), /not an SRP file/);
   const b = new Uint8Array(256); b.set([0x53, 0x52, 0x50, 0x1a, 0, 5]);
@@ -61,7 +70,7 @@ test('SRPでないファイルと、対応していない版は読まない', ()
   assert.throws(() => SRP.readHeader(b), /not supported/);
   b[5] = 7; // 版0.7は取得順の時刻の文脈が少ない
   assert.throws(() => SRP.readHeader(b), /not supported/);
-  b[5] = 10;
+  b[5] = 11;
   assert.throws(() => SRP.readHeader(b), /not supported/);
 });
 

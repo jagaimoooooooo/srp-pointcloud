@@ -60,6 +60,8 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
             check(f'format {pf} has split index pages', ' 0 index pages' not in note)
         r = subprocess.run(['node', os.path.join(os.path.dirname(SRC), '..', 'test', 'point.mjs'), p('a.srp')], capture_output=True, text=True)
         check(f'format {pf} single points', r.returncode == 0, (r.stdout + r.stderr[-300:]).strip())
+        rgb = pf in (2, 3, 5, 7, 8, 10)
+        check(f'format {pf} version', load(p('a.srp'))[4:6] == (b'\0\x0a' if rgb else b'\0\x08'))
         run('restore', p('a.srp'), p('b.las'))
         a, b = load(p('a.las')), load(p('b.las'))
         check(f'format {pf} restore', same(rec, body(b)))
@@ -294,7 +296,7 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
 
     # files with steps of 1 mm, 1 cm and 2.5 cm in one: the low bits that the coarser ones leave out are not written (#70)
     fine = lambda b: struct.unpack_from('<Q', b, 128)[0] - struct.unpack_from('<Q', b, 120)[0]
-    R = [make(p('g0.las'), 7, 0, 41, 30000), make(p('g1.las'), 7, 0, 42, 60000, 1000000, step=10, offset=-.003), make(p('g2.las'), 7, 0, 43, 40000, -3000000, step=25, offset=.007)]
+    R = [make(p('g0.las'), 6, 0, 41, 30000), make(p('g1.las'), 6, 0, 42, 60000, 1000000, step=10, offset=-.003), make(p('g2.las'), 6, 0, 43, 40000, -3000000, step=25, offset=.007)]
     run('convert', ','.join(p(f'g{i}.las') for i in range(3)), p('g.srp'), '--page=1')
     check('coarse steps verify', *intact(p('g.srp')))
     b = load(p('g.srp'))
@@ -302,7 +304,7 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     for i, rec in enumerate(R):
         run('restore', p('g.srp'), p('b.las'), str(i))
         check(f'coarse steps restore source {i}', same(rec, body(load(p('b.las')))))
-    make(p('g3.las'), 7, 0, 42, 60000, 1000000)
+    make(p('g3.las'), 6, 0, 42, 60000, 1000000)
     run('convert', p('g0.las') + ',' + p('g3.las'), p('h.srp'))
     run('convert', p('g0.las') + ',' + p('g1.las'), p('g.srp'))
     b, c = load(p('g.srp')), load(p('h.srp'))
@@ -312,6 +314,17 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     r = run('append', p('h.srp'), p('g0.las') + ',' + p('g1.las'))
     ok, note = intact(p('h.srp'))
     check('a part of version 0.9 behind one of version 0.8', r.returncode == 0 and ok and ' 2 parts' in note, r.stderr[-300:] + note)
+
+    make(p('g4.las'), 7, 0, 44, 40000, 1000000, step=10)  # RGB and coarse steps: version 0.10 has both
+    make(p('g5.las'), 7, 0, 45, 40000)
+    run('convert', p('g5.las') + ',' + p('g4.las'), p('g.srp'))
+    b = load(p('g.srp'))
+    ok, note = intact(p('g.srp'))
+    at, size = struct.unpack_from('<QI', b, 88)
+    check('coarse steps with colours', ok and b[4:6] == b'\0\x0a' and b'"steps":' in zlib.decompressobj(-15).decompress(b[at:at + size]), note)
+    r = run('append', p('h.srp'), p('g4.las'))  # h.srp: parts of version 0.8 and 0.9, without RGB
+    ok, note = intact(p('h.srp'))
+    check('a part of version 0.10 behind older ones', r.returncode == 0 and ok and ' 3 parts' in note, r.stderr[-300:] + note)
 
     make(p('s.las'), 3, 0, 9, 3)
     run('convert', p('s.las'), p('s.srp'))
