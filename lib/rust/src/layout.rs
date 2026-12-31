@@ -1,7 +1,7 @@
 //! Step 7: header | directory | core | fine | attribute model + style | cold | index pages | metadata. See format/SPEC.md
 use crate::clock::Clock;
 use crate::codec::Model;
-use crate::input::Input;
+use crate::input::{Input, RECORD};
 use crate::node::{compressor, squeeze, Coded, Color, Field, Region, LEVEL};
 use crate::tree::{Leaf, Tree, GRID, PER};
 use crate::util::*;
@@ -11,6 +11,50 @@ use std::io::{BufWriter, Seek, SeekFrom, Write};
 
 const HEADER: u64 = 256;
 const HI: u8 = 10;
+
+/// The names and types of the extra bytes, from the Extra Bytes VLR (LASF_Spec 4), for the directory: a JSON list, or None without one.
+/// An entry of an unknown type, or one that does not fit into the record, ends the list, because the places of the later ones are unknown
+fn extra_bytes(q: &Input) -> Option<String> {
+    const TYPES: [(&str, usize); 10] = [("u8", 1), ("i8", 1), ("u16", 2), ("i16", 2), ("u32", 4), ("i32", 4), ("u64", 8), ("i64", 8), ("f32", 4), ("f64", 8)];
+    let h = &q.head;
+    let mut o = u16_at(h, 94) as usize;
+    for _ in 0..u32_at(h, 100) {
+        if o + 54 > h.len() {
+            break;
+        }
+        let (user, id, len) = (&h[o + 2..o + 18], u16_at(h, o + 18), u16_at(h, o + 20) as usize);
+        if user.starts_with(b"LASF_Spec\0") && id == 4 {
+            let mut at = RECORD[q.pf as usize];
+            let mut list = vec![];
+            for d in h[o + 54..(o + 54 + len).min(h.len())].chunks_exact(192) {
+                // type 0: bytes without a type, their number is in the options
+                let (kind, size) = match d[2] {
+                    0 => (None, d[3] as usize),
+                    t @ 1..=10 => (Some(TYPES[t as usize - 1].0), TYPES[t as usize - 1].1),
+                    _ => break,
+                };
+                if size == 0 || at + size > q.rl {
+                    break;
+                }
+                if let Some(kind) = kind {
+                    let name = String::from_utf8_lossy(d[4..36].split(|&c| c == 0).next().unwrap()).into_owned();
+                    let mut e = format!(r#"{{"name":{},"type":"{kind}","offset":{at}"#, quote(&name));
+                    if d[3] & 8 != 0 {
+                        e += &format!(r#","scale":{}"#, js(f64_at(d, 112)));
+                    }
+                    if d[3] & 16 != 0 {
+                        e += &format!(r#","add":{}"#, js(f64_at(d, 136)));
+                    }
+                    list.push(e + "}");
+                }
+                at += size;
+            }
+            return (!list.is_empty()).then(|| format!("[{}]", list.join(",")));
+        }
+        o += 54 + len;
+    }
+    None
+}
 
 pub struct Survey<'a> {
     pub inputs: &'a [Input],
@@ -150,8 +194,10 @@ impl Survey<'_> {
         }).collect());
         let wkt = self.inputs.iter().find_map(|q| q.wkt.as_ref().filter(|w| !w.is_empty())).map_or("null".into(), |w| quote(w));
         let steps = if self.coarse() { format!(r#","steps":[{}]"#, join(self.steps.iter().map(|(k, r)| format!("[{k},{r}]")).collect())) } else { String::new() };
+        // only when all inputs describe their extra bytes alike
+        let extra = extra_bytes(q).filter(|e| self.inputs.iter().all(|i| extra_bytes(i).as_ref() == Some(e))).map_or(String::new(), |e| format!(r#","extra":{e}"#));
         format!(
-            r#"{{"format":"SRP","version":"0.{}","pointFormat":{},"recordLength":{},"color":{color},"fields":[{fields}],"time":{{"unit":{},"periods":[{periods}]}},"layers":[{layers}],"trees":[{trees}]{steps},"wkt":{wkt}}}"#,
+            r#"{{"format":"SRP","version":"0.{}","pointFormat":{},"recordLength":{},"color":{color},"fields":[{fields}],"time":{{"unit":{},"periods":[{periods}]}},"layers":[{layers}],"trees":[{trees}]{steps},"wkt":{wkt}{extra}}}"#,
             self.version(), q.pf, q.rl, js(self.clock.unit)
         )
     }

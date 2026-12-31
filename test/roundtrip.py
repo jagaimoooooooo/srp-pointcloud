@@ -3,7 +3,7 @@
 Covers extra bytes, waveform packets, exact duplicates, dense spots, tiny files, layers, split index pages,
 appended surveys, a flipped byte and a file that is cut off. usage: python3 test/roundtrip.py
 """
-import json, os, pathlib, struct, subprocess, sys, tempfile
+import json, os, pathlib, struct, subprocess, sys, tempfile, zlib
 import lazrs
 import numpy as np
 from las import LEN, NATIVE, PROG, body, load, make, pack
@@ -135,6 +135,24 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
             if good:
                 run('restore', p('rest.srp'), p('b.las'))
             check(f'LAZ format {pf}, {n} points, behind them {name}: {"read" if good else "refused"}', (c.returncode == 0 and same(rec, body(load(p('b.las'))))) if good else c.returncode != 0 and not os.path.exists(p('rest.srp')), c.stderr[-300:])
+    rec = make(p('a.las'), 7, 3, 86)  # names and types of extra bytes (#183)
+    one = lambda kind, opt, name, scale: struct.pack('<2xBB32s76x3d3d32x', kind, opt, name, scale, 0, 0, 5.0, 0, 0)
+    d = one(3, 8 | 16, b'Reflectance', 0.01) + one(1, 0, b'flag', 0)
+    v = struct.pack('<H16sHH32s', 0, b'LASF_Spec', 4, len(d), b'') + d
+    b = bytearray(load(p('a.las')))
+    b[375:375] = v
+    struct.pack_into('<II', b, 96, 375 + len(v), 1)
+    with open(p('eb.las'), 'wb') as f:
+        f.write(b)
+    c = run('convert', p('eb.las'), p('eb.srp'))
+    got = None
+    if c.returncode == 0:
+        s = load(p('eb.srp'))
+        off, size = struct.unpack_from('<QI', s, 88)
+        x = zlib.decompressobj(-15).decompress(s[off:off + size])
+        got = json.loads(x[4:4 + struct.unpack_from('<I', x)[0]]).get('extra')
+    check('the names of extra bytes are in the index', got == [{'name': 'Reflectance', 'type': 'u16', 'offset': 36, 'scale': 0.01, 'add': 5}, {'name': 'flag', 'type': 'u8', 'offset': 38}], c.stderr[-300:])
+
     for pf in (4, 5, 9, 10):
         rec = make(p('a.las'), pf, 0, 90 + pf)
         whole_las, end = load(p('a.las')), (375 if pf > 5 else 235) + rec.size
