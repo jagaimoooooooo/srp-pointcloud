@@ -514,7 +514,16 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
             q.send_signal(signal.SIGINT)
             q.wait(60)
             check('restore.mjs stopped by Ctrl+C: the older file stays', q.returncode == 130 and load(k('old.las')) == las and not any(n.startswith('.srp-tmp-') for n in names()), str(q.returncode))
-            for n in ('many.las', 'many.srp', 'old.las'):
+            make(k('flat.las'), 3, 0, 65, 20000)  # LAS 1.2: written from front to back, the points last
+            prog(k('flat.las'), k('flat.srp'))
+            size = os.path.getsize(k('flat.las'))
+            flat = lambda out, **o: subprocess.run(['node', os.path.join(SRC, 'restore.mjs'), k('flat.srp'), out], capture_output=True, timeout=120, **o)
+            r = flat('/dev/stdout')
+            check('restore.mjs into a pipe', r.returncode == 0 and r.stdout[:4] == b'LASF' and len(r.stdout) > size, r.stderr.decode()[-300:])
+            import resource
+            r = flat(k('old.las'), preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (size - 10, size - 10)), restore_signals=False)
+            check('restore.mjs, no room for the last bytes: the older file stays', r.returncode != 0 and load(k('old.las')) == las and not any(n.startswith('.srp-tmp-') for n in names()), r.stderr.decode()[-300:])
+            for n in ('many.las', 'many.srp', 'old.las', 'flat.las', 'flat.srp'):
                 os.remove(k(n))
         now = load(k('old.srp'))  # not srp: the part above that would put it back does not run on Windows
         r = node('old.srp')
