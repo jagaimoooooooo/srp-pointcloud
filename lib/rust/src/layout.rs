@@ -88,8 +88,8 @@ pub struct Survey<'a> {
     pub max: [i64; 3],
     pub root: u32,
     pub step0: f64,
-    /// nodes per index page
-    pub page: usize,
+    /// nodes per index page. None: a small file keeps each tree in one page, a large one is split so that opening it reads little
+    pub page: Option<usize>,
 }
 
 /// Consecutive levels of one subtree. Inside a page, every run and region follows the Hilbert order of the nodes
@@ -130,11 +130,11 @@ pub(crate) fn curve(x: u64, y: u64, d: u32) -> u64 {
 }
 
 impl Survey<'_> {
-    fn plan(&self, first: Vec<usize>, pages: &mut Vec<Page>) -> usize {
+    fn plan(&self, size: usize, first: Vec<usize>, pages: &mut Vec<Page>) -> usize {
         let (mut n, mut levels) = (first.len(), vec![first]);
         loop {
             let next: Vec<usize> = levels.last().unwrap().iter().flat_map(|&q| self.nodes[q].kids.iter().copied()).collect();
-            if next.is_empty() || n + next.len() > self.page {
+            if next.is_empty() || n + next.len() > size {
                 break;
             }
             n += next.len();
@@ -224,13 +224,14 @@ impl Survey<'_> {
         let le = |v: &[u16]| v.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
         let attrs = squeeze(&mut z, &le(&self.attrs.freq));
         // which node is in which page, breadth first
+        let size = self.page.unwrap_or(if self.nodes.len() > 4096 { 1024 } else { 4096 });
         let mut pages = vec![];
-        let mut now: Vec<usize> = self.trees.iter().map(|t| self.plan(vec![t.first], &mut pages)).collect();
+        let mut now: Vec<usize> = self.trees.iter().map(|t| self.plan(size, vec![t.first], &mut pages)).collect();
         while !now.is_empty() {
             let mut next = vec![];
             for p in now {
                 for q in pages[p].cut.clone() {
-                    let k = self.plan(self.nodes[q].kids.clone(), &mut pages);
+                    let k = self.plan(size, self.nodes[q].kids.clone(), &mut pages);
                     pages[p].below.push(k);
                     next.push(k);
                 }
