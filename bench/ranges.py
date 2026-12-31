@@ -1,7 +1,8 @@
 """Writes down which byte ranges a visitor of the comparison page reads from demo-srp.bin, for bench/server.mjs (#172): the opening and the fixed
 views of the measurement (viewer/index.html?measure=srp), in the order in which CesiumJS asks for them. A view for which nothing more has to be read is left
 out at the end. `sent`: the requests as srp-cesium.mjs sends them; the first `alone` of them went out one after the other, before the first tile.
-`wanted`: the pieces they were joined from, to measure what the joining is worth. Drawn on the CPU; how fast this PC is does not get into the file.
+`wanted`: the pieces they were joined from, to measure what the joining is worth. Drawn on the CPU. Which pieces are joined depends a little on how
+fast this PC is: copy the file to compare two of them.
 
 usage: python bench/ranges.py out.json
 """
