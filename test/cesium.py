@@ -32,6 +32,14 @@ CLASS = """async file => { const o = { Cesium, project: M.japanPlane(8) }, open 
   for (const [p, H] of whole.parts.entries()) for (const [i, t] of H.trees.entries()) await load(p, t[0], alone.parts[p].trees[i][0]);
   whole.destroy(); alone.destroy(); return { points, wrong, lit, hist, light }; }"""
 
+# test only, in the copy of worker.mjs: a message with `die` ends or blocks the worker when its turn comes. DIE sets it on the messages that `which` picks and counts the workers that start
+AT = 'const r = await jobs[m.job](m);'
+HOOK = "if (m.die === 'hang') for (;;); if (m.die) { setTimeout(() => { throw new Error('killed by the test'); }); await new Promise(() => {}); } " + AT
+DIE = """(() => { const post = Worker.prototype.postMessage; window.started = 0; window.which = () => null; Worker.prototype.postMessage = function (m, ...a) { if (m?.job === 'init') started++; const die = m?.job && which(m); return post.call(this, die ? { ...m, die } : m, ...a); }; })()"""
+# n tiles at once while the messages picked by `which` are deadly: how each ended, how many workers started meanwhile, how many are left, and whether a tile comes afterwards
+TILES = """async ([which, n, patience = 6e4]) => { const s = await open_(), H = s.parts[0]; for (let i = 0; i < H.known.length; i++) if (H.known[i].page) await s.page(0, H.known[i]); const list = H.known.filter(q => q.seg.length).slice(0, n), get = nd => s.tile(0, nd, '0').then(g => SRP.crc32(new Uint8Array(g)), x => x.message), want = []; for (const nd of list) want.push(await get(nd));
+  M.SrpSource.patience = patience; window.started = 0; window.ids = list.map(q => q.id); window.which = eval(which); const got = await Promise.all(list.map(get)); window.which = () => null; const after = await get(list[0]), out = { same: got.filter((v, i) => v === want[i]).length, bad: [...new Set(got.filter(v => typeof v === 'string'))], started, pool: s.pool.length, after: after === want[0] ? 'ok' : after, waiting: s.wait.size }; M.SrpSource.patience = 6e4; s.destroy(); return out; }"""
+
 PICK = """async () => { const out = []; for (const [p, H] of s.parts.entries()) for (const nd of H.known.filter(q => q.used).slice(0, 3)) { const wasm = await (await fetch('lib/core/codec.wasm')).arrayBuffer(), K = await SRP.createCodec(wasm); K.setModel(H.model); const file = new Uint8Array(await (await fetch('a.srp')).arrayBuffer()), r = K.decode(nd.seg.map((o, q) => file.subarray(o, o + nd.segLen[q])), nd.count, nd), low = SRP.decodeFine(file.subarray(nd.fine, nd.fine + nd.fineLen), nd.n, nd.lb, nd.grid, r.pos), j = nd.count[0] >> 1, raw = [0, 1, 2].map(c => SRP.nodeOrigin(H, nd, c) + (r.pos[j] >>> 10 * c & 1023) * 2 ** nd.lb + low[3 * j + c]), to = s.place(H, ...raw), up = Cesium.Cartesian3.normalize(to, new Cesium.Cartesian3()), from = Cesium.Cartesian3.add(to, Cesium.Cartesian3.multiplyByScalar(up, 100, new Cesium.Cartesian3()), new Cesium.Cartesian3()), ray = new Cesium.Ray(from, Cesium.Cartesian3.negate(up, up)), h = await s.pick(ray, { angle: 1e-6 }); out.push({ want: raw, part: p, got: h && { raw: h.raw, part: h.part, a: { intensity: h.attributes.intensity, class: h.attributes.class, source: h.attributes.source, user: h.attributes.user }, off: Cesium.Cartesian3.distance(h.position, to) } }); }
  const away = await s.pick(new Cesium.Ray(s.place(s.parts[0], 0, 0, 1e6), Cesium.Cartesian3.normalize(s.place(s.parts[0], 0, 0, 1e6), new Cesium.Cartesian3()))); return { out, away }; }"""
 
@@ -120,6 +128,11 @@ async def main():
             f.write(grey.tobytes())
         tool('convert', p('grey.las'), p('grey.srp'))
         shutil.copytree(os.path.join(ROOT, 'lib'), p('lib'))
+        with open(p('lib/cesium/worker.mjs'), 'r+', encoding='utf-8') as f:
+            code = f.read()
+            f.seek(0)
+            assert AT in code
+            f.write(code.replace(AT, HOOK))
         shutil.copytree(os.path.join(ROOT, 'node_modules', 'cesium', 'Build', 'Cesium'), p('cesium'))
         with open(p('index.html'), 'w', encoding='utf-8') as f:
             f.write(HTML)
@@ -165,6 +178,32 @@ async def main():
                         ok |= g['a'] == {'intensity': struct.unpack_from('<H', b, 12)[0], 'class': int(b[16]) if v7 else int(b[15]) & 31, 'source': struct.unpack_from('<H', b, 20 if v7 else 18)[0], 'user': int(b[17])}
                 check('click', ok, q)
             check('click beside the points', r['away'] is None)
+            page = await view()
+            await page.evaluate(DIE)
+            r = await page.evaluate(TILES, ['() => null', 12])
+            check('workers: nothing fails, no new worker', r == {'same': 12, 'bad': [], 'started': 0, 'pool': r['pool'], 'after': 'ok', 'waiting': 0} and r['pool'] > 1, r)
+            size = r['pool']
+            r = await page.evaluate(TILES, ["(n => () => n++ ? null : 'throw')(0)", 12])
+            check('a worker dies once: its jobs go to a new one', r['same'] == 12 and r['started'] == 1 and r['pool'] == size and r['waiting'] == 0, r)
+            r = await page.evaluate(TILES, ["m => m.job === 'tile' && m.key === ids[0] && 'throw'", 12])
+            check('a deadly job is given up, the others come', r['same'] == 11 and len(r['bad']) == 1 and 'killed by the test' in r['bad'][0] and r['started'] == 2 and r['pool'] == size and r['after'] == 'ok' and r['waiting'] == 0, r)
+            r = await page.evaluate(TILES, ["(n => () => n++ ? null : 'hang')(0)", 12, 4000])
+            check('a worker that hangs is replaced', r['same'] == 12 and r['started'] == 1 and r['pool'] == size and r['waiting'] == 0, r)
+            r = await page.evaluate(TILES, ["(n => m => m.job === 'init' || !n++ ? 'throw' : null)(0)", 12])
+            check('no new worker starts: the others do the work', r['same'] == 12 and r['started'] == 3 and r['pool'] == size - 1 and r['after'] == 'ok' and r['waiting'] == 0, r)
+            r = await page.evaluate(TILES, ["() => 'throw'", 12])
+            check('no worker is left: every job ends with an error', r['same'] == 0 and r['pool'] == 0 and 'no decoder worker is left' in r['after'] and r['waiting'] == 0, r)
+            r = await page.evaluate("async () => { window.which = m => m.job === 'init' && 'throw'; const x = await open_().then(() => 'opened', e => e.message); window.which = (n => m => m.job === 'init' && !n++ && 'throw')(0); const s = await open_(), v = s.pool.length; s.destroy(); window.which = () => null; return [x, v]; }")
+            check('workers that do not start: open() says so, and gets over one', 'no decoder worker is left' in r[0] and r[1] == size, r)
+            r = await page.evaluate("""async () => { const s = await open_(), H = s.parts[0], nd = H.known.find(q => q.seg.length), get = () => s.tile(0, nd, '0').then(() => 'read', x => x.message); window.which = () => 'throw'; while (s.pool.length) await get(); const a = await get(); window.which = () => null; const b = await get(); s.again = 0; const c = await get(), n = s.pool.length;
+              const d = get(); await new Promise(ok => setTimeout(ok)); s.pool[nd.id % n].at.onmessageerror(); const e = await d; s.destroy(); return [a, b, c, n, e, await s.give(0, { job: 'tile' }).catch(x => x.message)]; }""")
+            check('workers come back later, an unreadable answer is asked for again, and nothing waits after destroy()', all('no decoder worker is left' in x for x in r[:2]) and r[2:] == ['read', size, 'read', 'closed'], r)
+            r = await page.evaluate("async sse => { const x = await (" + SHOW + ")([{}, sse]); window.which = (n => m => m.job === 'pick' && !n++ && 'throw')(0); return [x.done, started]; }", .0001)
+            q = await page.evaluate(PICK)
+            check('a click gets over a worker that dies', bool(r[0] and q['out'] and all(x['got'] and x['got']['raw'] == x['want'] for x in q['out']) and await page.evaluate('started') == r[1] + 1), len(q['out']))
+            await page.evaluate("which = () => null")
+            check('no errors in the page but those of the workers', all('killed by the test' in e for e in errors), errors)
+            errors.clear()
             page = await view(ranged=False)
             r = await page.evaluate("open_().then(() => 'opened', x => x.message)")
             check('a server without byte ranges is reported', 'byte ranges' in r, r)
