@@ -1,4 +1,4 @@
-srp-convert：LAS / LAZ / COPC を .srp に変換する。形式の仕様は草案で、ツールの版の最初の2つの数字が形式の版と同じ
+srp-convert：LAS / LAZ / COPC を .srp に変換する。形式の仕様は草案で、ツールの版の最初の2つの数字は、書き出す形式のいちばん新しい版（刻みの違うファイルをまとめると0.9、それ以外は0.8）
 
   srp-convert input.laz output.srp                 1つを変換
   srp-convert a.laz,b.laz merged.srp               1つの計測としてまとめる
@@ -18,4 +18,4 @@ Windows：署名をしていないので、警告が出ることがあります�
 
 https://github.com/jagaimoooooooo/srp-pointcloud
 
-使っているライブラリのライセンスは THIRD-PARTY-LICENSES.txt にあります。srp-convert 自体のライセンスは未定です。
+使っているライブラリのライセンスは THIRD-PARTY-LICENSES.txt にあります。srp-convert 自体は MIT License です（LICENSE）。

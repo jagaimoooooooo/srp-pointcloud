@@ -1,6 +1,7 @@
 //! Reads an .srp file again, the same way as lib/core/format.mjs. `verify` compares every node with the checksum of its original records,
 //! `restore` writes the LAS file of one source. The file is read node by node, never as a whole.
 use crate::codec::{self, Tables, ACTX, NCTX};
+use crate::node::Coarse;
 use crate::util::*;
 use libdeflater::{DecompressionError, Decompressor};
 use std::fs::File;
@@ -198,8 +199,8 @@ fn head(b: &[u8], base: u64) -> Res<Head> {
     if u32_at(b, 0) != 0x1a505253 {
         return Err("not an SRP file".into());
     }
-    if b[4] != 0 || b[5] != 8 {
-        return Err(format!("SRP {}.{} is not supported by this 0.8 reader", b[4], b[5]).into());
+    if b[4] != 0 || !(8..=9).contains(&b[5]) {
+        return Err(format!("SRP {}.{} is not supported by this 0.9 reader", b[4], b[5]).into());
     }
     if b[84] > 32 {
         return Err(damaged());
@@ -228,6 +229,8 @@ struct Nd {
     z: i64,
     n: usize,
     lb: u32,
+    /// per axis, if it is coarse
+    grid: [Option<Coarse>; 3],
     cubic: bool,
     axis: u8,
     step: Vec<u8>,
@@ -392,7 +395,24 @@ impl Part {
                 if nd.n > 1 << 27 || self.counted > self.h.points {
                     return Err(damaged());
                 }
-                nd.fine.1 = (3 * nd.lb as usize * nd.n).div_ceil(8);
+                let by = u16_at(b, o + 6);
+                if nd.lb > 0 && by > 0 {
+                    let side = 1i64 << self.h.root_log2.checked_sub(d).ok_or_else(damaged)?;
+                    for (a, at) in [x, y, z].into_iter().enumerate() {
+                        let i = (by >> (5 * a) & 31) as usize;
+                        if i > 0 {
+                            let s = self.info["steps"].list().get(i - 1).ok_or_else(damaged)?.list();
+                            let [k, r] = s else { return Err(damaged()) };
+                            let (k, r) = (k.num() as i64, r.num() as i64);
+                            if !(2..1 << 30).contains(&k) || !(0..k).contains(&r) {
+                                return Err(damaged());
+                            }
+                            nd.grid[a] = Some(Coarse::new(self.h.root[a] + at * side, nd.lb, (k, r)));
+                        }
+                    }
+                }
+                let bits: usize = nd.grid.iter().map(|g| g.as_ref().map_or(nd.lb, |g| g.bits) as usize).sum();
+                nd.fine.1 = (bits * nd.n).div_ceil(8);
                 nd.style.1 = u32_at(b, o + 8) as usize;
                 nd.cold.1 = u32_at(b, o + 12) as usize;
                 o += 16 + 8 * s;
@@ -447,16 +467,19 @@ impl Part {
         let fine = read(f, self.size, nd.fine.0, nd.fine.1 as u64)?;
         let mut low = vec![0u32; 3 * n];
         if lb > 0 {
-            let (k, mut acc, mut have, mut p) = ((1u64 << lb) - 1, 0u64, 0, 0);
-            for v in low.iter_mut() {
-                while have < lb {
+            let (mut acc, mut have, mut p) = (0u64, 0, 0);
+            for (i, v) in low.iter_mut().enumerate() {
+                let g = nd.grid[i % 3].as_ref();
+                let w = g.map_or(lb, |g| g.bits);
+                while have < w {
                     acc |= (get(&fine, p) as u64) << have;
                     p += 1;
                     have += 8;
                 }
-                *v = (acc & k) as u32;
-                acc >>= lb;
-                have -= lb;
+                let stored = (acc & ((1u64 << w) - 1)) as u32;
+                *v = g.map_or(stored, |g| g.unfold(stored, pos[i / 3] >> (10 * (i % 3)) & 1023) as u32);
+                acc >>= w;
+                have -= w;
             }
         }
         let xyz = [nd.x, nd.y, nd.z];
@@ -763,9 +786,13 @@ fn restore(inp: &str, outp: &str, which: &str) -> Res<()> {
     // what the header says about the points
     let (mut rets, mut lo, mut hi, mut n) = ([0u64; 16], [i64::MAX; 3], [i64::MIN; 3], 0u64);
     let few = if head[104] & 63 < 6 { 7 } else { 15 };
-    for &q in &s.order {
+    for (at, &q) in s.order.iter().enumerate() {
         let nd = &s.nodes[q];
         let (mut rec, which) = s.records(&f, nd)?;
+        // damaged data decodes to wrong points without an error, so every node is compared before it is written
+        if Some(&crc32fast::hash(&rec)) != s.crcs.get(at) {
+            return Err(format!("the file is damaged: level {} node {},{},{} does not match its checksum, nothing was restored", nd.d, nd.x, nd.y, nd.z).into());
+        }
         for i in 0..nd.n {
             if which.as_ref().is_some_and(|c| c.get(i) != Some(&(w as u8))) {
                 continue;

@@ -6,10 +6,10 @@
 | `node/` | Node.jsで読む、ファイルを開く `tools.mjs`、検査 `verify.mjs`、復元 `restore.mjs`。試験で `srp-convert` の結果と比べる | `core/` とNode.js |
 | `rust/` | 変換ツール `srp-convert`（変換、追記、検査、復元。[説明](rust/README.md)）。`npm run build:convert` で作る | Rust、Cコンパイラー、`core/codec.c` |
 | `cesium/` | CesiumJSで表示する部品 `srp-cesium.mjs`（[説明](cesium/README.md)） | `core/`。CesiumJSは使う側が渡す |
+| `python/` | `srp-convert` を Python から呼ぶ [SDK](python/README.md) | Python 3.9以上、`srp-convert` |
 
 - `core/` から `node/` や `viewer/` を読み込まない。ブラウザで動かなくなるため
 - Three.jsなど、ほかの表示先の部品を作るときは、`lib/three/` のように隣へ足し、`core/` だけを使う
-- `core/` を変えたら `npm run build:site`。`viewer/format.js` と `viewer/srp-codec.bin` を作り直す
 
 ほかのコードからは、`package.json` の `exports` にある名前で読み込みます。
 

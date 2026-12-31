@@ -21,3 +21,7 @@ bench/.local/
 .taste-skill/
 viewer/cesium/vendor.tmp*/
 viewer/cesium/vendor.old-*/
+
+# pip install lib/python が作るもの
+*.egg-info/
+lib/python/build/

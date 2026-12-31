@@ -21,6 +21,7 @@ pub struct Survey<'a> {
     pub color: &'a Color,
     pub fields: &'a [Field],
     pub clock: &'a Clock,
+    pub steps: &'a [(i64, i64)],
     pub model: &'a Model,
     pub attrs: &'a Model,
     pub points: usize,
@@ -103,7 +104,7 @@ impl Survey<'_> {
         }
         for &q in p.levels.iter().flatten() {
             let c = &self.coded[q];
-            b.extend_from_slice(&[self.nodes[q].mask, c.segs.len() as u8, c.zlo, c.zhi, c.spacing, c.cubic as u8 | c.axis << 1, 0, 0]);
+            b.extend_from_slice(&[self.nodes[q].mask, c.segs.len() as u8, c.zlo, c.zhi, c.spacing, c.cubic as u8 | c.axis << 1, c.grid as u8, (c.grid >> 8) as u8]);
             b.extend_from_slice(&(c.style.1 as u32).to_le_bytes());
             b.extend_from_slice(&(c.cold.1 as u32).to_le_bytes());
             for g in &c.segs {
@@ -123,6 +124,14 @@ impl Survey<'_> {
         b
     }
 
+    /// Does any node have a coarse axis? If not, the file is one of version 0.8
+    fn coarse(&self) -> bool {
+        self.coded.iter().any(|c| c.grid > 0)
+    }
+    fn version(&self) -> u8 {
+        8 + self.coarse() as u8
+    }
+
     fn info(&self) -> String {
         let q = &self.inputs[0];
         let color = match self.color {
@@ -140,9 +149,10 @@ impl Survey<'_> {
             format!(r#"{{"layer":{},"kind":"{}","points":{},"nodes":{}}}"#, t.survey, if t.overlap { "overlap" } else { "primary" }, t.points, t.count)
         }).collect());
         let wkt = self.inputs.iter().find_map(|q| q.wkt.as_ref().filter(|w| !w.is_empty())).map_or("null".into(), |w| quote(w));
+        let steps = if self.coarse() { format!(r#","steps":[{}]"#, join(self.steps.iter().map(|(k, r)| format!("[{k},{r}]")).collect())) } else { String::new() };
         format!(
-            r#"{{"format":"SRP","version":"0.8","pointFormat":{},"recordLength":{},"color":{color},"fields":[{fields}],"time":{{"unit":{},"periods":[{periods}]}},"layers":[{layers}],"trees":[{trees}],"wkt":{wkt}}}"#,
-            q.pf, q.rl, js(self.clock.unit)
+            r#"{{"format":"SRP","version":"0.{}","pointFormat":{},"recordLength":{},"color":{color},"fields":[{fields}],"time":{{"unit":{},"periods":[{periods}]}},"layers":[{layers}],"trees":[{trees}]{steps},"wkt":{wkt}}}"#,
+            self.version(), q.pf, q.rl, js(self.clock.unit)
         )
     }
 
@@ -260,7 +270,7 @@ impl Survey<'_> {
         let mut h = [0u8; HEADER as usize];
         let mut put = |o: usize, b: &[u8]| h[o..o + b.len()].copy_from_slice(b);
         put(0, b"SRP\x1a");
-        put(4, &VERSION);
+        put(4, &[0, self.version()]);
         put(6, &[PER as u8]);
         put(8, &(self.points as u64).to_le_bytes());
         put(16, &(self.nodes.len() as u64).to_le_bytes());
@@ -331,8 +341,9 @@ impl Survey<'_> {
             return Ok(done);
         }
         // a complete part behind the old end. The pointer to it is written last: until then readers see the old file
-        let (pointer, old) = last_part(path)?;
-        let mut f = File::options().read(true).write(true).open(path).map_err(named)?;
+        // one append at a time: a second one would cut off what the first is writing. It waits, then adds behind the first
+        let mut f = open_alone(path).map_err(named)?;
+        let (pointer, old) = last_part_of(&f, path)?;
         let at = old.next_multiple_of(16);
         f.set_len(old).map_err(named)?;
         f.seek(SeekFrom::Start(at))?;
@@ -350,21 +361,67 @@ impl Survey<'_> {
     }
 }
 
-/// of the format
-const VERSION: [u8; 2] = [0, 8];
+/// The file, opened to write while no other srp-convert writes to it. Readers are not stopped. The lock goes when the file is closed
+fn open_alone(path: &std::path::Path) -> std::io::Result<File> {
+    let mut how = File::options();
+    how.read(true).write(true);
+    // Windows: a lock would stop readers too, so others may only not open the file to write
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        how.share_mode(1); // FILE_SHARE_READ
+        const SHARING_VIOLATION: i32 = 32;
+        let since = std::time::Instant::now();
+        loop {
+            match how.open(path) {
+                Err(e) if e.raw_os_error() == Some(SHARING_VIOLATION) && since.elapsed().as_secs() < 600 => std::thread::sleep(std::time::Duration::from_millis(200)),
+                done => return done,
+            }
+        }
+    }
+    #[cfg(unix)]
+    loop {
+        use std::os::unix::fs::MetadataExt;
+        let f = how.open(path)?;
+        // some drives have no locks: append as before there
+        if let Err(std::fs::TryLockError::WouldBlock) = f.try_lock() {
+            eprintln!("{}: another srp-convert is adding to this file, waiting", path.display());
+            f.lock()?;
+        }
+        // a conversion may have put a new file under this name while we waited: add to that one
+        let (ours, now) = (f.metadata()?, std::fs::metadata(path)?);
+        if (ours.dev(), ours.ino()) == (now.dev(), now.ino()) {
+            return Ok(f);
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    how.open(path)
+}
 
 /// Where the last part of a file has its pointer to the next one, and where it ends. What follows is left from an append that was interrupted
 pub fn last_part(path: &std::path::Path) -> Res<(u64, u64)> {
     let bad = |e: &str| format!("{}: {e}, nothing was added", path.display());
-    let f = File::options().read(true).write(true).open(path).map_err(|e| bad(&e.to_string()))?;
+    // fails here, before the conversion, if the file cannot be written
+    #[cfg(not(windows))]
+    File::options().write(true).open(path).map_err(|e| bad(&e.to_string()))?;
+    // Windows: opening to write fails while another append writes, so only the read-only mark is looked at
+    #[cfg(windows)]
+    if std::fs::metadata(path).is_ok_and(|m| m.permissions().readonly()) {
+        return Err(bad("the file is read-only").into());
+    }
+    last_part_of(&File::open(path).map_err(|e| bad(&e.to_string()))?, path)
+}
+/// the same for a file that is open already; path: for messages
+fn last_part_of(f: &File, path: &std::path::Path) -> Res<(u64, u64)> {
+    let bad = |e: &str| format!("{}: {e}, nothing was added", path.display());
     let size = f.metadata()?.len();
     let mut at = 0;
     loop {
         if size.saturating_sub(at) < HEADER {
             return Err(bad("the file is incomplete").into());
         }
-        let h = slice(&f, at, at + HEADER)?;
-        if &h[..4] != b"SRP\x1a" || h[4..6] != VERSION {
+        let h = slice(f, at, at + HEADER)?;
+        if &h[..4] != b"SRP\x1a" || h[4] != 0 || !(8..=9).contains(&h[5]) {
             return Err(bad("not an SRP file of the version that this converter writes").into());
         }
         let (length, next) = (u64_at(&h, 152), u64_at(&h, 216));
@@ -374,7 +431,7 @@ pub fn last_part(path: &std::path::Path) -> Res<(u64, u64)> {
         if size - at < length {
             return Err(bad("the file is incomplete").into());
         }
-        if needs(&f, at, length, &h)?.is_none_or(|n| n > length) {
+        if needs(f, at, length, &h)?.is_none_or(|n| n > length) {
             return Err(bad("the length of a part does not fit what is in it").into());
         }
         if next == 0 {

@@ -278,9 +278,32 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         f.write(raw)
     r = run('verify', p('x.srp'))
     check('one flipped bit is found in one node', r.returncode == 1 and '1 damaged nodes' in r.stdout)
+    r = run('restore', p('x.srp'), p('x.las'))  # without the check it wrote wrong points and said nothing
+    check('a damaged file is not restored', r.returncode != 0 and 'checksum' in r.stderr and not os.path.exists(p('x.las')) and not os.path.exists(p('x.las.rs.las')), r.stderr[-300:])
 
     r = subprocess.run(['node', os.path.join(os.path.dirname(SRC), '..', 'test', 'damaged.mjs'), p('l.srp')], capture_output=True, text=True)
     check('a node with keys outside of it is stopped, the others still decode', r.returncode == 0, (r.stdout + r.stderr[-300:]).strip())
+
+    # files with steps of 1 mm, 1 cm and 2.5 cm in one: the low bits that the coarser ones leave out are not written (#70)
+    fine = lambda b: struct.unpack_from('<Q', b, 128)[0] - struct.unpack_from('<Q', b, 120)[0]
+    R = [make(p('g0.las'), 7, 0, 41, 30000), make(p('g1.las'), 7, 0, 42, 60000, 1000000, step=10, offset=-.003), make(p('g2.las'), 7, 0, 43, 40000, -3000000, step=25, offset=.007)]
+    run('convert', ','.join(p(f'g{i}.las') for i in range(3)), p('g.srp'), '--page=1')
+    check('coarse steps verify', *intact(p('g.srp')))
+    b = load(p('g.srp'))
+    check('coarse steps make a file of version 0.9', b[4:6] == b'\0\x09')
+    for i, rec in enumerate(R):
+        run('restore', p('g.srp'), p('b.las'), str(i))
+        check(f'coarse steps restore source {i}', same(rec, body(load(p('b.las')))))
+    make(p('g3.las'), 7, 0, 42, 60000, 1000000)
+    run('convert', p('g0.las') + ',' + p('g3.las'), p('h.srp'))
+    run('convert', p('g0.las') + ',' + p('g1.las'), p('g.srp'))
+    b, c = load(p('g.srp')), load(p('h.srp'))
+    check('coarse steps make the exact low bits smaller, one step keeps version 0.8', fine(b) < .8 * fine(c) and c[4:6] == b'\0\x08', f'{fine(b)} {fine(c)}')
+    r = subprocess.run(['node', os.path.join(os.path.dirname(SRC), '..', 'test', 'point.mjs'), p('g.srp')], capture_output=True, text=True)
+    check('coarse steps single points', r.returncode == 0, (r.stdout + r.stderr[-300:]).strip())
+    r = run('append', p('h.srp'), p('g0.las') + ',' + p('g1.las'))
+    ok, note = intact(p('h.srp'))
+    check('a part of version 0.9 behind one of version 0.8', r.returncode == 0 and ok and ' 2 parts' in note, r.stderr[-300:] + note)
 
     make(p('s.las'), 3, 0, 9, 3)
     run('convert', p('s.las'), p('s.srp'))
@@ -323,6 +346,28 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     check('cut file is refused', run('verify', p('cut.srp')).returncode != 0)
     r = run('append', p('cut.srp'), p('e4.las'))
     check('nothing is appended to a cut file', r.returncode != 0 and load(p('cut.srp')) == after[:-9], r.stderr[-300:])
+
+    if os.name != 'nt':  # an append waits while another one writes. Without that, one of two at once was lost
+        import fcntl
+        with open(p('two.srp'), 'wb') as f:
+            f.write(before)
+        with open(p('two.srp'), 'rb') as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            q = subprocess.Popen([NATIVE, 'append', p('two.srp'), p('e4.las')], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+            try:
+                q.wait(5)
+            except subprocess.TimeoutExpired:
+                pass
+            waited = q.poll() is None and load(p('two.srp')) == before
+        error = q.communicate(timeout=120)[1]
+        check('an append waits for the one that is writing, then adds', waited and q.returncode == 0 and 'waiting' in error and len(load(p('two.srp'))) > len(before), error[-300:])
+
+    if os.name != 'nt' and os.geteuid():  # root may write every file
+        with open(p('locked.srp'), 'wb') as f:
+            f.write(before)
+        os.chmod(p('locked.srp'), 0o444)
+        r = run('append', p('locked.srp'), p('no-input.las'))
+        check('a file that cannot be written is refused before the conversion', r.returncode != 0 and 'nothing was added' in r.stderr, r.stderr[-300:])
 
     with open(p('rest.srp'), 'wb') as f:  # an append that was killed leaves something behind the last part
         f.write(before + b'x' * 100001)
