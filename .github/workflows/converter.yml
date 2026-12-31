@@ -2,7 +2,7 @@
 # 公開：main に入った Cargo.toml の版が タグ srp-convert-v版 として無ければ、試験に全部通った後で Releases に自動で載る。
 # 版を上げずに直しただけでは載らない（main で手で動かしても、何も作らずに終わる）。失敗したときは、その実行の「Re-run failed jobs」か、Actions → converter → Run workflow（main）でやり直す
 # release だけが権限で失敗する場合（main が先へ進んだ後のやり直しで、対象の commit がワークフローを変えていると起こりうる。試していない）は、手元で作り直す。
-# その実行の成果物を取ってきて、gh auth refresh -s workflow の後、release ジョブの run と同じ2つの命令を、TAG と GITHUB_SHA（試験した commit）を入れて打つ
+# その実行の成果物を取ってきて（gh run download は成果物ごとのフォルダに分けるので、files/ の直下に集める）、gh auth refresh -s workflow の後、release ジョブの run と同じ2つの命令を、TAG と GITHUB_SHA（試験した commit）を入れて打つ
 name: converter
 
 on:
