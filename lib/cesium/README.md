@@ -16,7 +16,7 @@ const hit = await srp.pick(viewer.camera.getPickRay(position)); // hit.xyz、hit
 
 - 範囲取得（Range）に対応し、頼んだ範囲を206で返す。`.srp` を圧縮し直して返さない
 - ページと別のオリジンから配信するときは、CORSで `Access-Control-Allow-Origin` を返し、`Access-Control-Allow-Headers` に `Range` を入れる
-- 別のオリジンでは、`Access-Control-Expose-Headers: Content-Range` も返すのがよい。頼んだ範囲と違うデータが届いたときに、部品が気づいて3回まで頼み直し、だめならエラーにできる。このヘッダーが見えないときは、データの長さだけを確かめる
+- 別のオリジンでは、`Access-Control-Expose-Headers: Content-Range` も返すのがよい。頼んだ範囲と違うデータが届いたときに、部品が気づいて3回まで頼み直し、だめならエラーにできる。このヘッダーが無いか見えないときは（同じオリジンでも）、データの長さだけを確かめる
 
 ## SrpSource.open(url, 指定)
 

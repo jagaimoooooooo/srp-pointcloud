@@ -10,7 +10,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 HTML = """<!doctype html><div id="map" style="width:640px;height:400px"></div><script>window.CESIUM_BASE_URL='cesium/'</script><script src="cesium/Cesium.js"></script>
 <script type="module">import * as M from './lib/cesium/srp-cesium.mjs'; import * as SRP from './lib/core/format.mjs'; Object.assign(window, { M, SRP });
 window.viewer = new Cesium.Viewer('map', { baseLayer: false, baseLayerPicker: false, geocoder: false, timeline: false, animation: false, infoBox: false, selectionIndicator: false }); viewer.useDefaultRenderLoop = false;
-window.open_ = (o = {}) => M.SrpSource.open('a.srp', { Cesium, project: M.japanPlane(8), geoid: 42, exact: true, ...o }); /* places are checked with the exact bits, off by default since #104 */ window.ready = true;</script>"""
+window.open_ = (o = {}, file = 'a.srp') => M.SrpSource.open(file, { Cesium, project: M.japanPlane(8), geoid: 42, exact: true, ...o }); /* places are checked with the exact bits, off by default since #104 */ window.ready = true;</script>"""
 
 # makes every tile and compares it with the decoder of lib/core: whole numbers must be equal, places within 1 mm of the exact projection
 PLACES = """async opt => { const s = await open_(opt), wasm = await (await fetch('lib/core/codec.wasm')).arrayBuffer(), file = new Uint8Array(await (await fetch('a.srp')).arrayBuffer()), out = { points: 0, wrong: 0, worst: 0, pages: 0, curved: 0, coarse: 0 };
@@ -39,7 +39,7 @@ PICK = """async () => { const out = []; for (const [p, H] of s.parts.entries()) 
 class Odd(Handler):
     """a server or a proxy that answers some requests for a byte range of the .srp file with other bytes"""
     after = wrong = asked = 0  # the requests after+1 to after+wrong get the bytes 16 further on, as many as asked for
-    header = True  # False: hidden, as from another origin without Access-Control-Expose-Headers
+    header = True  # False: hidden, as from another origin without Access-Control-Expose-Headers. '*': the size of the file is not told
 
     def do_GET(self):
         m = re.match(r'bytes=(\d+)-(\d+)', self.headers.get('Range') or '')
@@ -50,8 +50,10 @@ class Odd(Handler):
         super().do_GET()
 
     def send_header(self, k, v):
-        if Odd.header or k != 'Content-Range':
+        if k != 'Content-Range':
             super().send_header(k, v)
+        elif Odd.header:
+            super().send_header(k, re.sub(r'\d+$', '*', v) if Odd.header == '*' else v)
 
 
 async def main():
@@ -71,6 +73,8 @@ async def main():
         recs[0][10:, :12] = (recs[0][10:, :12].copy().view('<i4') * 10).view('u1').reshape(-1, 12)
         tool('convert', 'old=' + p('few.las') + ',' + p('a.las'), p('a.srp'), '--page=1')
         tool('append', p('a.srp'), 'new=' + p('b.las'))
+        make(p('small.las'), 3, 0, 4, n=1000)
+        tool('convert', p('small.las'), p('small.srp'))
         shutil.copytree(os.path.join(ROOT, 'lib'), p('lib'))
         shutil.copytree(os.path.join(ROOT, 'node_modules', 'cesium', 'Build', 'Cesium'), p('cesium'))
         with open(p('index.html'), 'w', encoding='utf-8') as f:
@@ -123,6 +127,9 @@ async def main():
                 Odd.after, Odd.wrong, Odd.header, Odd.asked = after, wrong, header, 0
                 r = await page.evaluate(*all_of_it)
                 check(name, r['done'] and not r['bad'] and r['shown'] == r['total'] == 100000 and Odd.asked > after + wrong, r)
+            Odd.header = '*'
+            r = await page.evaluate("open_({}, 'small.srp').then(s => s.parts[0].points, x => x.message)")
+            check('a file below 64 KB, its size not told', r == 1000 and os.path.getsize(p('small.srp')) < 65536, r)
             Odd.after, Odd.wrong, Odd.header, Odd.asked = 0, 99, True, 0
             r = await page.evaluate("open_().then(() => 'opened', x => x.message)")
             check('other bytes than those asked for are reported', 'other bytes' in r and Odd.asked == 4, r)
