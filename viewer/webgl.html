@@ -80,7 +80,7 @@ figure{margin:0}.shot{background:var(--deep);border-radius:4px;overflow:clip}.sh
 </style>
 <section id="overlap"><div class="w two"><div><h2><span>別々の計測を、</span><span>1つにまとめる</span></h2><p>時期や方法の違う計測を、1つのファイルに入れられます。重なった所では主に使う点を選び、残りは消さずに別のレイヤーに分けるので、境目が目立ちにくくなります。</p></div><div><table><thead><tr><th scope="col">表示の粗さ</th><th scope="col">別々に重ねる</th><th scope="col">SRPにまとめる</th></tr></thead><tbody><tr><td>3.12 m</td><td class="n">1.42倍</td><td class="n">0.82倍</td></tr><tr><td>1.56 m</td><td class="n">1.78倍</td><td class="n">1.20倍</td></tr><tr><td>0.78 m</td><td class="n">2.79倍</td><td class="n">2.50倍</td></tr></tbody></table><figcaption>数字は、重なった場所の点の密度が周りの何倍かを表します。1倍に近いほど境目が目立ちません。広い範囲を測った方を8分の1に間引いた実験の値です。</figcaption></div></div></section>
 <style>#use{padding-block:var(--s9) var(--s8)}.codes{display:grid;gap:var(--s4);margin-top:var(--s2)}.codes div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s3);align-items:center;border-top:1px solid var(--rule);padding-block:var(--s4)}.codes h3{grid-column:1/-1}.codes pre{margin:0;overflow-x:auto;font:500 15px/1.6 var(--code)}.codes .btn{min-height:44px}#dl[hidden]{display:none}#dl{margin-top:var(--s5)}@media(max-width:560px){.codes pre{white-space:pre-wrap;overflow-wrap:anywhere}}</style>
-<section id="use"><div class="w two"><div><h2><span>自分の点群で</span><span>試す</span></h2><p>LAS、LAZ、COPCを変換できます。静岡市中心部の6,218万点（LAZ 8ファイル）を1つにまとめる変換は、57.5秒でした（GPUのない4コアのクラウド環境、3回の中央値）。</p><p>変換ツールはRustで書いてあります。zipを開き、<code>npm run build:convert</code>で作ってから使います。作るにはRustとCコンパイラーが要ります。表示には、CesiumJS用の部品を使います。</p><p id="dl" hidden><a class="btn" href="srp-tools.zip" download>試作ツールを入手する</a></p></div><div class="codes">
+<section id="use"><div class="w two"><div><h2><span>自分の点群で</span><span>試す</span></h2><p>LAS、LAZ、COPCを変換できます。静岡市中心部の6,218万点（LAZ 8ファイル）を1つにまとめる変換は、55.3秒でした（GPUのない4コアのクラウド環境、3回の中央値）。</p><p>変換ツールはRustで書いてあります。zipを開き、<code>npm run build:convert</code>で作ってから使います。作るにはRustとCコンパイラーが要ります。表示には、CesiumJS用の部品を使います。</p><p id="dl" hidden><a class="btn" href="srp-tools.zip" download>試作ツールを入手する</a></p></div><div class="codes">
 <div><h3>1つの計測を変換する</h3><pre>npm run convert -- survey.laz survey.srp</pre><button class="btn" type="button">コピー</button></div>
 <div><h3>時期の違う計測をまとめる</h3><pre>npm run convert -- 2019=old.laz 2024=new.laz city.srp</pre><button class="btn" type="button">コピー</button></div>
 <div><h3>後から計測を足す</h3><pre>npm run append -- city.srp 2026.laz</pre><button class="btn" type="button">コピー</button></div>
@@ -89,15 +89,15 @@ figure{margin:0}.shot{background:var(--deep);border-radius:4px;overflow:clip}.sh
 <style>#spec{background:var(--sheet);padding-block:var(--s8)}#spec h2{margin-bottom:var(--s6)}#spec td:first-child{font-weight:700}#spec .note{margin-top:var(--s5)}@media(max-width:700px){#spec table,#spec tbody,#spec tr,#spec td{display:block}#spec thead{display:none}#spec tr{border-top:1px solid var(--rule);padding-block:var(--s3)}#spec td{border:0;padding:0}#spec td:nth-child(3){color:var(--mute);font-size:15px}#spec td:nth-child(3)::before{content:"読むとき："}}</style>
 <section id="spec"><div class="w"><h2>ファイルの中身</h2><table><thead><tr><th scope="col">先頭からの順番</th><th scope="col">入っているもの</th><th scope="col">読むとき</th></tr></thead><tbody>
 <tr><td>ヘッダーと索引</td><td>座標の刻み、塊と段の一覧、高さの範囲、点の間隔、圧縮の確率表</td><td>最初に1回</td></tr>
-<tr><td>表示用の点</td><td>位置の上位10ビットと色。粗い段から順に並び、段の中では近い場所が続く</td><td>距離に応じて</td></tr>
+<tr><td>表示用の点</td><td>位置の上位10ビットと、色の上位6ビット（赤、緑、青ごと）。粗い段から順に並び、段の中では近い場所が続く</td><td>距離に応じて</td></tr>
 <tr><td>精密座標</td><td>位置の残りのビット</td><td>至近、測定</td></tr>
 <tr><td>分類</td><td>点ごとの分類番号</td><td>分類での色分け、選択</td></tr>
 <tr><td>強度</td><td>点ごとの反射の強さ</td><td>強度での色分け、選択</td></tr>
-<tr><td>GPS時刻など</td><td>コース番号や拡張属性など、残りすべて。取得した順に並ぶ</td><td>選択した塊だけ</td></tr>
+<tr><td>GPS時刻など</td><td>コース番号や拡張属性、色の残りの2ビットなど、残りすべて。取得した順に並ぶ</td><td>選択した塊だけ</td></tr>
 <tr><td>索引の続き</td><td>大きなデータの深い階層。部分木ごとに分割</td><td>近づいたとき</td></tr>
 <tr><td>検査と復元</td><td>塊ごとのCRC32、元のヘッダーとVLR</td><td>検査、LASへの復元</td></tr>
 <tr><td>追記した計測</td><td>後から足した計測。同じ構造をもう1組つなげる</td><td>その計測を表示するとき</td></tr></tbody></table>
-<p class="note">時期の違う計測も1ファイルに入ります。追記しても、すでにある点は書き換えません。LASの点形式0から10のすべてで、変換して復元した結果が元と一致しました。</p></div></section>
+<p class="note">時期の違う計測も1ファイルに入ります。追記しても、すでにある点は書き換えません。LASの点形式0から10のすべてで、変換して復元した結果が元と一致しました。画面に描く色は上位6ビットから作るので、元の色から255段階で最大2ずれます。点を選ぶと元の色が出ます。</p></div></section>
 <style>#limits{border-top:1px solid var(--rule);padding-block:var(--s8) var(--s9)}#limits ul{list-style:none;margin:0;padding:0}#limits li{padding-block:var(--s4);border-top:1px solid var(--rule)}#limits li:first-child{border-top:0;padding-top:0}#limits b{display:block;font-size:19px}footer{background:var(--deep);color:var(--on-deep);padding-block:var(--s7);font-size:15px}footer .w{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:var(--s5)}footer strong{font-size:40px;font-weight:900;line-height:1}footer p+p{margin-top:var(--s2)}@media(max-width:700px){footer .w{grid-template-columns:minmax(0,1fr)}}</style>
 <section id="limits"><div class="w two"><h2><span>使う前に</span><span>知っておくこと</span></h2><ul><li><b>開けるソフトは限られる</b>対応しているのは、このサイトの読み取り処理だけです。原本はLAZかCOPCで残してください。</li><li><b>大きさはCOPCと同じくらい</b>4つのデータで試すと、5%小さい場合から10%大きい場合までありました。</li><li><b>属性の集計には向かない</b>全点の属性を読む処理は、COPCの方が向いています。</li><li><b>仕様はまだ草案</b>版1.0までに互換性が切れることがあります。</li></ul></div></section>
 </main>

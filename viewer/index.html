@@ -46,7 +46,7 @@ footer p{margin:.4rem 0;overflow-wrap:anywhere}
     <p class="note">3つの画面は、静岡駅の北、400×300 mの航空レーザー点群763万点を、同じ区切り方で3つの形式にしたものです。どれもCesiumJSが、同じ細かさの指定で描きます（3D Tilesはmeshopt圧縮）。</p>
     <p class="note">「飛ぶ」を押すと、3つのカメラが同じ道のりを動きます。画面の下の数字は、ページを開いてから読んだ量と要求の回数です。測り直すときは、先にブラウザーのキャッシュを空にしてください。</p>
     <p class="note">SRPは表示の途中で、粗い位置を使います。基準の計測の最後の視点では、1軸あたりのずれの上限は、点数で平均すると0.65画素、最大で6.6画素でした。3軸を合わせた距離は、最大でその約1.73倍です（視点や画面で変わります）。</p>
-    <p class="note">もっと大きな範囲は<a href="cesium/">静岡市中心部の6,218万点（502 MB、SRP）</a>で見られます。この6,218万点の変換は57.5秒でした（GPUのない4コアのクラウド環境、3回の中央値）。</p>
+    <p class="note">もっと大きな範囲は<a href="cesium/">静岡市中心部の6,218万点（502 MB、SRP）</a>で見られます。この6,218万点の変換は55.3秒でした（GPUのない4コアのクラウド環境、3回の中央値）。</p>
   </div>
 </main>
 <footer><p>点群は<a href="https://registry.opendata.aws/virtual_shizuoka/">VIRTUAL SHIZUOKA 静岡県 3次元点群データ</a>（静岡県、<a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>）の2021年度 航空レーザー測量、図郭08ND8704（JGD2024版）を変換したものです。COPCに合わせて点の形式を7に移したので、走査角は0.006度の単位に丸めています。Virtual Shizuoka, 3D Point Cloud Data was accessed on 2026-12-25 from https://registry.opendata.aws/virtual_shizuoka.</p><p>描画は<a href="https://cesium.com/platform/cesiumjs/">CesiumJS</a>（Apache 2.0）、COPCの展開は<a href="https://github.com/hobuinc/laz-perf">laz-perf</a>（Apache 2.0）、文字はFigtree（SIL OFL 1.1、<a href="OFL.txt">OFL.txt</a>）です。</p></footer>
