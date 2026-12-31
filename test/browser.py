@@ -30,8 +30,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(f.read(b - a + 1))
 
 
-def serve(directory=PUBLIC, ranged=True):
-    kind = type('H', (Handler,), {'ranged': ranged})
+def serve(directory=PUBLIC, ranged=True, kind=Handler):
+    kind = type('H', (kind,), {'ranged': ranged})
     s = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(kind, directory=directory))
     threading.Thread(target=s.serve_forever, daemon=True).start()
     return f'http://127.0.0.1:{s.server_address[1]}/'
