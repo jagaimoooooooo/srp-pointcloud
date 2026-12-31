@@ -57,12 +57,16 @@ class Odd(Handler):
     """a server or a proxy that answers some requests for a byte range of the .srp file with other bytes"""
     after = wrong = asked = 0  # the requests after+1 to after+wrong get the bytes 16 further on, as many as asked for
     silent = 0  # the requests after+1 to after+silent stay without an answer, or with a part of it
+    code = 0  # as many requests for codec.wasm stay without an answer
     part = slow = False  # slow: the answers come in pieces, over a longer time than `stall`
     over = threading.Event()
     header = True  # False: hidden, as from another origin without Access-Control-Expose-Headers. '*': the size of the file is not told
 
     def do_GET(self):
         m = re.match(r'bytes=(\d+)-(\d+)', self.headers.get('Range') or '')
+        if Odd.code and 'codec.wasm?' in self.path:
+            Odd.code -= 1
+            return Odd.over.wait(60)
         if m:
             Odd.asked += 1
             if Odd.after < Odd.asked <= Odd.after + Odd.silent:
@@ -181,10 +185,17 @@ async def main():
                 Odd.after, Odd.silent, Odd.asked = 0, 99, 0
                 r = await page.evaluate("open_({ stall: .7 }).then(() => 'opened', x => x.message)")
                 check(f'{what} again and again is reported', 'sent nothing' in r and Odd.asked == 4, r)
-                r = await page.evaluate("""async () => { const io = new s.io.constructor(s.url, 6e4), t = performance.now(), x = io.raw(0, 60000).then(() => 'read', e => e.name); setTimeout(() => io.stop.abort(), 200); return [await x, performance.now() - t]; }""")
+                r = await page.evaluate("""async () => { const io = new s.io.constructor(s.url, 60), t = performance.now(), x = io.raw(0, 60000).then(() => 'read', e => e.name); setTimeout(() => io.stop.abort(), 200); return [await x, performance.now() - t]; }""")
                 check(f'{what}: destroy() ends it at once, and no request follows', r[0] == 'AbortError' and r[1] < 2000 and Odd.asked == 5, r)
-            Odd.silent, Odd.part, Odd.slow, Odd.asked = 0, False, True, 0
-            r = await page.evaluate("async () => { const io = new s.io.constructor(s.url, 700), t = performance.now(); return [(await io.raw(0, 60000)).length, performance.now() - t]; }")
+            Odd.silent, Odd.part, Odd.asked = 1, False, 0
+            r = await page.evaluate("""async () => { const io = new s.io.constructor(s.url, .5), other = new s.io.constructor(s.url + '?other', 0) /* the browser queues requests for one address */, t = performance.now(); let on = true; const x = io.raw(0, 9).then(() => { on = false; return performance.now() - t; });
+              await new Promise(ok => setTimeout(ok, 50)); while (on) { await other.raw(0, 9); await new Promise(ok => setTimeout(ok, 50)); } return x; }""")
+            check('while other bytes come, a silent request waits longer, but not for ever', 4900 < r < 9000, r)
+            Odd.code = 1
+            r = await page.evaluate("new s.io.constructor(s.url, .7).load(new URL('lib/core/codec.wasm?once', location.href).href).then(b => b.length, x => x.message)")
+            check('no answer once for codec.wasm', r == os.path.getsize(p('lib/core/codec.wasm')) and Odd.code == 0, r)
+            Odd.silent, Odd.slow, Odd.asked = 0, True, 0
+            r = await page.evaluate("async () => { const io = new s.io.constructor(s.url, .7), t = performance.now(); return [(await io.raw(0, 60000)).length, performance.now() - t]; }")
             check('a slow answer that goes on is not given up', r[0] == 60000 and r[1] > 1000 and Odd.asked == 1, r)
             Odd.slow = False
             Odd.over.set()
