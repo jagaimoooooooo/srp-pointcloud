@@ -142,7 +142,7 @@ impl Input {
             for &s in &starts {
                 let b = &tail[(s - evlrs) as usize..];
                 if b[2..18].starts_with(b"LASF_Projection") && u16_at(b, 18) == 34735 {
-                    epsg = geotiff_epsg(&b[60..60 + u64_at(b, 20) as usize]);
+                    epsg = geotiff_epsg(&b[60..60 + u64_at(b, 20) as usize]).or(epsg); // as for the VLRs
                 }
             }
         }
