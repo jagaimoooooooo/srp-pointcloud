@@ -135,6 +135,39 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
             if good:
                 run('restore', p('rest.srp'), p('b.las'))
             check(f'LAZ format {pf}, {n} points, behind them {name}: {"read" if good else "refused"}', (c.returncode == 0 and same(rec, body(load(p('b.las'))))) if good else c.returncode != 0 and not os.path.exists(p('rest.srp')), c.stderr[-300:])
+    rec = make(p('a.las'), 7, 3, 86)  # names and types of extra bytes (#183)
+    one = lambda kind, opt, name, scale: struct.pack('<2xBB32s76x3d3d32x', kind, opt, name, scale, 0, 0, 5.0, 0, 0)
+    d = one(3, 8 | 16, b'Reflectance', 0.01) + one(1, 0, b'flag', 0)
+    v = struct.pack('<H16sHH32s', 0, b'LASF_Spec', 4, len(d), b'') + d
+    b = bytearray(load(p('a.las')))
+    b[375:375] = v
+    struct.pack_into('<II', b, 96, 375 + len(v), 1)
+    with open(p('eb.las'), 'wb') as f:
+        f.write(b)
+    c = run('convert', p('eb.las'), p('eb.srp'))
+    got = None
+    if c.returncode == 0:
+        s = load(p('eb.srp'))
+        off, size = struct.unpack_from('<QI', s, 88)
+        x = zlib.decompressobj(-15).decompress(s[off:off + size])
+        got = json.loads(x[4:4 + struct.unpack_from('<I', x)[0]]).get('extra')
+    check('the names of extra bytes are in the index', got == [{'name': 'Reflectance', 'type': 'u16', 'offset': 36, 'scale': 0.01, 'add': 5}, {'name': 'flag', 'type': 'u8', 'offset': 38}], c.stderr[-300:])
+    rec = make(p('a.las'), 7, 5, 85)  # in an EVLR; an array of 2 bytes is passed over, and a scale that is not a number is left out
+    d = one(11, 0, b'pair', 0) + one(3, 8, b'Amplitude', float('nan'))
+    b = bytearray(load(p('a.las')))
+    struct.pack_into('<QI', b, 235, len(b), 1)
+    b += struct.pack('<H16sHQ32s', 0, b'LASF_Spec', 4, len(d), b'') + d
+    with open(p('eb.las'), 'wb') as f:
+        f.write(b)
+    c = run('convert', p('eb.las'), p('eb.srp'))
+    got = None
+    if c.returncode == 0:
+        s = load(p('eb.srp'))
+        off, size = struct.unpack_from('<QI', s, 88)
+        x = zlib.decompressobj(-15).decompress(s[off:off + size])
+        got = json.loads(x[4:4 + struct.unpack_from('<I', x)[0]]).get('extra')
+    check('extra bytes described in an EVLR are in the index', got == [{'name': 'Amplitude', 'type': 'u16', 'offset': 38}], c.stderr[-300:])
+
     make(p('a.las'), 7, 0, 87)  # the coordinate system in an EVLR, as LAS 1.4 allows (#184)
     text = b'PROJCS["test"]\0'
     b = bytearray(load(p('a.las')))
