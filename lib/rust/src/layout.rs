@@ -1,7 +1,7 @@
 //! Step 7: header | directory | core | fine | attribute model + style | cold | index pages | metadata. See format/SPEC.md
 use crate::clock::Clock;
 use crate::codec::Model;
-use crate::input::Input;
+use crate::input::{Input, RECORD};
 use crate::node::{compressor, squeeze, Coded, Color, Field, Region, LEVEL};
 use crate::tree::{Leaf, Tree, GRID, PER};
 use crate::util::*;
@@ -11,6 +11,65 @@ use std::io::{BufWriter, Seek, SeekFrom, Write};
 
 const HEADER: u64 = 256;
 const HI: u8 = 10;
+
+/// The data of the Extra Bytes record (LASF_Spec 4): a VLR, or in LAS 1.4 an EVLR
+fn extra_record(q: &Input) -> Option<&[u8]> {
+    let is = |b: &[u8]| b[2..18].starts_with(b"LASF_Spec\0") && u16_at(b, 18) == 4;
+    let h = &q.head;
+    let mut o = u16_at(h, 94) as usize;
+    for _ in 0..u32_at(h, 100) {
+        if o + 54 > h.len() {
+            break;
+        }
+        let len = u16_at(h, o + 20) as usize;
+        if is(&h[o..]) {
+            return Some(&h[o + 54..(o + 54 + len).min(h.len())]);
+        }
+        o += 54 + len;
+    }
+    let mut t = &q.tail[..];
+    while t.len() >= 60 {
+        let end = 60usize.saturating_add(u64_at(t, 20) as usize).min(t.len());
+        if is(t) {
+            return Some(&t[60..end]);
+        }
+        t = &t[end..];
+    }
+    None
+}
+
+/// The names and types of the extra bytes for the directory: a JSON list, or None without any.
+/// An entry of an unknown type, or one that does not fit into the record, ends the list, because the places of the later ones are unknown
+fn extra_bytes(q: &Input) -> Option<String> {
+    const TYPES: [(&str, usize); 10] = [("u8", 1), ("i8", 1), ("u16", 2), ("i16", 2), ("u32", 4), ("i32", 4), ("u64", 8), ("i64", 8), ("f32", 4), ("f64", 8)];
+    let mut at = RECORD[q.pf as usize];
+    let mut list = vec![];
+    for d in extra_record(q)?.chunks_exact(192) {
+        // type 0: bytes without a type, their number is in the options. 11 to 30: the arrays of 2 or 3 that later revisions dropped, passed over
+        let (kind, size) = match d[2] as usize {
+            0 => (None, d[3] as usize),
+            t @ 1..=10 => (Some(TYPES[t - 1].0), TYPES[t - 1].1),
+            t @ 11..=30 => (None, TYPES[(t - 11) % 10].1 * (2 + (t - 11) / 10)),
+            _ => break,
+        };
+        if size == 0 || at + size > q.rl {
+            break;
+        }
+        // a name that is not UTF-8 is left out rather than changed
+        if let (Some(kind), Ok(name)) = (kind, std::str::from_utf8(d[4..36].split(|&c| c == 0).next().unwrap())) {
+            let mut e = format!(r#"{{"name":{},"type":"{kind}","offset":{at}"#, quote(name));
+            for (bit, key, from) in [(8, "scale", 112), (16, "add", 136)] {
+                let v = f64_at(d, from);
+                if d[3] & bit != 0 && v.is_finite() {
+                    e += &format!(r#","{key}":{}"#, js(v));
+                }
+            }
+            list.push(e + "}");
+        }
+        at += size;
+    }
+    (!list.is_empty()).then(|| format!("[{}]", list.join(",")))
+}
 
 pub struct Survey<'a> {
     pub inputs: &'a [Input],
@@ -152,8 +211,10 @@ impl Survey<'_> {
         // only without a WKT: two descriptions of the system could disagree
         let epsg = self.inputs.iter().find_map(|q| q.epsg).filter(|_| wkt == "null").map_or(String::new(), |c| format!(r#","epsg":{c}"#));
         let steps = if self.coarse() { format!(r#","steps":[{}]"#, join(self.steps.iter().map(|(k, r)| format!("[{k},{r}]")).collect())) } else { String::new() };
+        // only when all inputs describe their extra bytes alike
+        let extra = extra_bytes(q).filter(|e| self.inputs.iter().all(|i| extra_bytes(i).as_ref() == Some(e))).map_or(String::new(), |e| format!(r#","extra":{e}"#));
         format!(
-            r#"{{"format":"SRP","version":"0.{}","pointFormat":{},"recordLength":{},"color":{color},"fields":[{fields}],"time":{{"unit":{},"periods":[{periods}]}},"layers":[{layers}],"trees":[{trees}]{steps},"wkt":{wkt}{epsg}}}"#,
+            r#"{{"format":"SRP","version":"0.{}","pointFormat":{},"recordLength":{},"color":{color},"fields":[{fields}],"time":{{"unit":{},"periods":[{periods}]}},"layers":[{layers}],"trees":[{trees}]{steps},"wkt":{wkt}{epsg}{extra}}}"#,
             self.version(), q.pf, q.rl, js(self.clock.unit)
         )
     }
