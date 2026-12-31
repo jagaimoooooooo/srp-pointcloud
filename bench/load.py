@@ -54,7 +54,7 @@ def table(got, a, commit, notes=()):
     """got: key -> runs, each with the steps it finished. Medians, the ratio to 3D Tiles of the same run, and the line ms = base + slope * points"""
     runs = range(max(len(v) for v in got.values()))
     step = lambda k, i, n: next((s for s in (got[k][i]['steps'] if i < len(got[k]) else []) if s['copies'] == n), None)
-    both = lambda i: [n for n in a.copies if all(step(k, i, n) for k in got if i < len(got[k]))]  # the steps every format of a run finished: their lines are compared
+    both = lambda i: [n for n in a.copies if all(step(k, i, n) for k in got if i < len(got[k]) and len(got[k][i]['steps']) > 1)]  # the steps every format of a run finished: their lines are compared. One with fewer than two steps has no line
     line = lambda k, i: (lambda m: statistics.linear_regression([s['points'] / 1e6 for s in m], [s['ms'] for s in m]) if len(m) > 1 else None)([s for n in both(i) if (s := step(k, i, n))])
     ratio = lambda pairs: f'{statistics.median(x / y for x, y in pairs):.2f}' if pairs else '—'
     env = next(r['env'] for v in got.values() for r in v if r['env'])
@@ -124,7 +124,7 @@ async def main(a):
                 print(json.dumps(r, ensure_ascii=False), file=sys.stderr, flush=True)
                 got[k].append(r)
                 if any(s['points'] != t['points'] for v in got.values() for x in v for s in x['steps'] for t in r['steps'] if s['copies'] == t['copies']):
-                    r['error'] = 'ほかの形式と点数が違う。viewer/ のデータの組み合わせを確かめる'
+                    r['error'], r['steps'] = 'ほかの形式と点数が違うので、この回の値は表に入れない。viewer/ のデータの組み合わせを確かめる', []
                 if r['error']:  # stop, and show what was measured
                     if not any(x['steps'] for v in got.values() for x in v):
                         sys.exit(f'{NAME[k]}: {r["error"]}')
