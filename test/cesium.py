@@ -152,6 +152,9 @@ async def main():
             for name, opt in (('steps', {}), ('whole nodes with attributes', {'attributes': True}), ('steps with the class', {'attributes': 'class'})):
                 r = await page.evaluate(PLACES, opt)
                 check(f'{name}: every point in its place', r['points'] == 100000 and not r['wrong'] and r['worst'] < .001 and r['pages'] > 0 and r['coarse'] > 0, r)
+            r = await page.evaluate("""async () => { const s = await open_(), H = s.parts[0], io = s.io, page = H.known.filter(q => q.page), nd = H.known.find(q => q.seg.length && q.kids.some(k => k.page)) || H.known.find(q => q.seg.length && q.page); io.heads = [];
+              await s.tile(0, nd, 0); const n = io.reqs; await Promise.all(page.map(q => q.ahead)); const m = io.reqs; for (const q of page) await s.page(0, q); s.destroy(); return [page.length, m - n, io.reqs - m]; }""")
+            check('index pages near a tile are read ahead, all in one request (#67)', r[0] > 1 and r[1:] == [1, 0], r)
             r = await page.evaluate(CLASS, 'a.srp')
             want = {f'{i}/{c}': int(k) for i, (rec, at, low) in enumerate(((recs[0], 15, 31), (recs[1], 16, 255))) for c, k in zip(*np.unique(rec[:, at] & low, return_counts=True))}
             check('the class alone, step by step', r['points'] == 100000 and not r['wrong'] and not r['lit'] and r['hist'] == want, {k: r[k] for k in ('points', 'wrong', 'lit')})
