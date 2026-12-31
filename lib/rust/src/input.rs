@@ -122,6 +122,15 @@ impl Input {
             }
             o += 54 + len;
         }
+        // LAS 1.4 may also keep the coordinate system in an EVLR. The lengths were checked above
+        if evlrs > 0 && wkt.as_ref().is_none_or(|w| w.is_empty()) {
+            for &s in &starts {
+                let b = &tail[(s - evlrs) as usize..];
+                if b[2..18].starts_with(b"LASF_Projection") && u16_at(b, 18) == 2112 {
+                    wkt = Some(String::from_utf8_lossy(&b[60..60 + u64_at(b, 20) as usize]).trim_end_matches('\0').to_string());
+                }
+            }
+        }
         if h[104] & 128 == 0 {
             laz = None;
         } else if laz.is_none() {
