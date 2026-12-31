@@ -3,7 +3,7 @@
 Covers extra bytes, waveform packets, exact duplicates, dense spots, tiny files, layers, split index pages,
 appended surveys, a flipped byte and a file that is cut off. usage: python3 test/roundtrip.py
 """
-import json, os, pathlib, struct, subprocess, sys, tempfile, zlib
+import base64, json, os, pathlib, struct, subprocess, sys, tempfile, zlib
 import lazrs
 import numpy as np
 from las import LEN, NATIVE, PROG, body, load, make, pack
@@ -60,8 +60,6 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
             check(f'format {pf} has split index pages', ' 0 index pages' not in note)
         r = subprocess.run(['node', os.path.join(os.path.dirname(SRC), '..', 'test', 'point.mjs'), p('a.srp')], capture_output=True, text=True)
         check(f'format {pf} single points', r.returncode == 0, (r.stdout + r.stderr[-300:]).strip())
-        rgb = pf in (2, 3, 5, 7, 8, 10)
-        check(f'format {pf} version', load(p('a.srp'))[4:6] == (b'\0\x0a' if rgb else b'\0\x08'))
         run('restore', p('a.srp'), p('b.las'))
         a, b = load(p('a.las')), load(p('b.las'))
         check(f'format {pf} restore', same(rec, body(b)))
@@ -295,36 +293,59 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     check('a node with keys outside of it is stopped, the others still decode', r.returncode == 0, (r.stdout + r.stderr[-300:]).strip())
 
     # files with steps of 1 mm, 1 cm and 2.5 cm in one: the low bits that the coarser ones leave out are not written (#70)
-    fine = lambda b: struct.unpack_from('<Q', b, 128)[0] - struct.unpack_from('<Q', b, 120)[0]
-    R = [make(p('g0.las'), 6, 0, 41, 30000), make(p('g1.las'), 6, 0, 42, 60000, 1000000, step=10, offset=-.003), make(p('g2.las'), 6, 0, 43, 40000, -3000000, step=25, offset=.007)]
+    fine = lambda b: struct.unpack_from('<Q', b, 224)[0] - struct.unpack_from('<Q', b, 120)[0]
+    R = [make(p('g0.las'), 7, 0, 41, 30000), make(p('g1.las'), 7, 0, 42, 60000, 1000000, step=10, offset=-.003), make(p('g2.las'), 7, 0, 43, 40000, -3000000, step=25, offset=.007)]
     run('convert', ','.join(p(f'g{i}.las') for i in range(3)), p('g.srp'), '--page=1')
     check('coarse steps verify', *intact(p('g.srp')))
     b = load(p('g.srp'))
-    check('coarse steps make a file of version 0.9', b[4:6] == b'\0\x09')
+    check('the file is of version 0.10', b[4:6] == b'\0\x0a')
     for i, rec in enumerate(R):
         run('restore', p('g.srp'), p('b.las'), str(i))
         check(f'coarse steps restore source {i}', same(rec, body(load(p('b.las')))))
-    make(p('g3.las'), 6, 0, 42, 60000, 1000000)
+    make(p('g3.las'), 7, 0, 42, 60000, 1000000)
     run('convert', p('g0.las') + ',' + p('g3.las'), p('h.srp'))
     run('convert', p('g0.las') + ',' + p('g1.las'), p('g.srp'))
     b, c = load(p('g.srp')), load(p('h.srp'))
-    check('coarse steps make the exact low bits smaller, one step keeps version 0.8', fine(b) < .8 * fine(c) and c[4:6] == b'\0\x08', f'{fine(b)} {fine(c)}')
+    check('coarse steps make the exact low bits smaller, one step does not', fine(b) < .8 * fine(c), f'{fine(b)} {fine(c)}')
     r = subprocess.run(['node', os.path.join(os.path.dirname(SRC), '..', 'test', 'point.mjs'), p('g.srp')], capture_output=True, text=True)
     check('coarse steps single points', r.returncode == 0, (r.stdout + r.stderr[-300:]).strip())
     r = run('append', p('h.srp'), p('g0.las') + ',' + p('g1.las'))
     ok, note = intact(p('h.srp'))
-    check('a part of version 0.9 behind one of version 0.8', r.returncode == 0 and ok and ' 2 parts' in note, r.stderr[-300:] + note)
+    check('a part with coarse steps behind one without', r.returncode == 0 and ok and ' 2 parts' in note, r.stderr[-300:] + note)
 
-    make(p('g4.las'), 7, 0, 44, 40000, 1000000, step=10)  # RGB and coarse steps: version 0.10 has both
+    # small files that the converters of versions 0.8 and 0.9 wrote from synthetic points: they still open, and a new part can follow
+    for name, data in json.loads(load(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'old.json'))).items():
+        with open(p('old.srp'), 'wb') as f:
+            f.write(base64.b64decode(data))
+        check(f'version {name} verify', *intact(p('old.srp')))
+        c, d = run('restore', p('old.srp'), p('b.las')), run('append', p('old.srp'), p('g0.las'))
+        ok, note = intact(p('old.srp'))
+        check(f'version {name} restore, and a part of version 0.10 behind it', c.returncode == 0 and d.returncode == 0 and ok and ' 2 parts' in note, c.stderr[-300:] + d.stderr[-300:] + note)
+
+    # no RGB and intensities below 256: the display colour holds them, and the intensity region is empty
+    make(p('i.las'), 6, 0, 51, 30000)
+    raw = bytearray(load(p('i.las')))
+    at = struct.unpack_from('<I', raw, 96)[0]
+    raw[at + 13::30] = bytes(len(raw[at + 13::30]))
+    with open(p('i.las'), 'wb') as f:
+        f.write(raw)
+    run('convert', p('i.las'), p('i.srp'))
+    check('no intensity region verify', *intact(p('i.srp')))
+    b = load(p('i.srp'))
+    check('no intensity region is empty', b[128:136] == b[136:144])
+    run('restore', p('i.srp'), p('b.las'))
+    check('no intensity region restore', same(body(load(p('i.las'))), body(load(p('b.las')))))
+
+    make(p('g4.las'), 7, 0, 44, 40000, 1000000, step=10)  # colours in two places and coarse steps in one file
     make(p('g5.las'), 7, 0, 45, 40000)
     run('convert', p('g5.las') + ',' + p('g4.las'), p('g.srp'))
     b = load(p('g.srp'))
     ok, note = intact(p('g.srp'))
     at, size = struct.unpack_from('<QI', b, 88)
     check('coarse steps with colours', ok and b[4:6] == b'\0\x0a' and b'"steps":' in zlib.decompressobj(-15).decompress(b[at:at + size]), note)
-    r = run('append', p('h.srp'), p('g4.las'))  # h.srp: parts of version 0.8 and 0.9, without RGB
+    r = run('append', p('h.srp'), p('g4.las'))
     ok, note = intact(p('h.srp'))
-    check('a part of version 0.10 behind older ones', r.returncode == 0 and ok and ' 3 parts' in note, r.stderr[-300:] + note)
+    check('a third part', r.returncode == 0 and ok and ' 3 parts' in note, r.stderr[-300:] + note)
 
     rec = make(p('e.las'), 2, 0, 46, 20000)  # 8-bit colours: they sit in the lower bytes
     rec[:, 21:26:2] = 0

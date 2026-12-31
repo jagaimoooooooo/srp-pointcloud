@@ -48,8 +48,9 @@ test('ヘッダーの位置は仕様書どおり', () => {
   const b = new Uint8Array(256), v = new DataView(b.buffer);
   b.set([0x53, 0x52, 0x50, 0x1a, 0, 8, 2]); v.setBigUint64(8, 1000n, true); v.setBigUint64(16, 3n, true);
   v.setFloat64(24, 0.01, true); v.setInt32(72, -5, true); b.set([17, 7, 10, 4], 84); v.setBigUint64(88, 256n, true); v.setBigUint64(104, 4096n, true);
-  v.setBigUint64(112, 5000n, true); v.setBigUint64(152, 9000n, true); v.setFloat64(192, 300, true); v.setBigUint64(216, 9000n, true);
+  v.setBigUint64(224, 7000n, true); v.setBigUint64(112, 5000n, true); v.setBigUint64(152, 9000n, true); v.setFloat64(192, 300, true); v.setBigUint64(216, 9000n, true);
   const h = SRP.readHeader(b);
+  assert.equal(h.regions.class, undefined); b[5] = 10; assert.equal(SRP.readHeader(b).regions.class, 7000); // 分類の領域は版0.10から
   assert.deepEqual([h.points, h.nodes, h.scale[0], h.root[0], h.rootLog2, h.gridLog2, h.hiBits, h.levels, h.dirOff, h.firstRead, h.regions.core, h.fileLen, h.step0, h.next], [1000, 3, 0.01, -5, 17, 7, 10, 4, 256, 4096, 5000, 9000, 300, 9000]);
 });
 
