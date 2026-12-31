@@ -88,8 +88,8 @@ pub struct Survey<'a> {
     pub max: [i64; 3],
     pub root: u32,
     pub step0: f64,
-    /// nodes per index page
-    pub page: usize,
+    /// nodes per index page. None: a small file keeps each tree in one page, a large one is split so that opening it reads little
+    pub page: Option<usize>,
 }
 
 /// Consecutive levels of one subtree. Inside a page, every run and region follows the Hilbert order of the nodes
@@ -130,11 +130,11 @@ pub(crate) fn curve(x: u64, y: u64, d: u32) -> u64 {
 }
 
 impl Survey<'_> {
-    fn plan(&self, first: Vec<usize>, pages: &mut Vec<Page>) -> usize {
+    fn plan(&self, size: usize, first: Vec<usize>, pages: &mut Vec<Page>) -> usize {
         let (mut n, mut levels) = (first.len(), vec![first]);
         loop {
             let next: Vec<usize> = levels.last().unwrap().iter().flat_map(|&q| self.nodes[q].kids.iter().copied()).collect();
-            if next.is_empty() || n + next.len() > self.page {
+            if next.is_empty() || n + next.len() > size {
                 break;
             }
             n += next.len();
@@ -208,11 +208,13 @@ impl Survey<'_> {
             format!(r#"{{"layer":{},"kind":"{}","points":{},"nodes":{}}}"#, t.survey, if t.overlap { "overlap" } else { "primary" }, t.points, t.count)
         }).collect());
         let wkt = self.inputs.iter().find_map(|q| q.wkt.as_ref().filter(|w| !w.is_empty())).map_or("null".into(), |w| quote(w));
+        // only without a WKT: two descriptions of the system could disagree
+        let epsg = self.inputs.iter().find_map(|q| q.epsg).filter(|_| wkt == "null").map_or(String::new(), |c| format!(r#","epsg":{c}"#));
         let steps = if self.coarse() { format!(r#","steps":[{}]"#, join(self.steps.iter().map(|(k, r)| format!("[{k},{r}]")).collect())) } else { String::new() };
         // only when all inputs describe their extra bytes alike
         let extra = extra_bytes(q).filter(|e| self.inputs.iter().all(|i| extra_bytes(i).as_ref() == Some(e))).map_or(String::new(), |e| format!(r#","extra":{e}"#));
         format!(
-            r#"{{"format":"SRP","version":"0.{}","pointFormat":{},"recordLength":{},"color":{color},"fields":[{fields}],"time":{{"unit":{},"periods":[{periods}]}},"layers":[{layers}],"trees":[{trees}]{steps},"wkt":{wkt}{extra}}}"#,
+            r#"{{"format":"SRP","version":"0.{}","pointFormat":{},"recordLength":{},"color":{color},"fields":[{fields}],"time":{{"unit":{},"periods":[{periods}]}},"layers":[{layers}],"trees":[{trees}]{steps},"wkt":{wkt}{epsg}{extra}}}"#,
             self.version(), q.pf, q.rl, js(self.clock.unit)
         )
     }
@@ -224,13 +226,14 @@ impl Survey<'_> {
         let le = |v: &[u16]| v.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
         let attrs = squeeze(&mut z, &le(&self.attrs.freq));
         // which node is in which page, breadth first
+        let size = self.page.unwrap_or(if self.nodes.len() > 4096 { 1024 } else { 4096 });
         let mut pages = vec![];
-        let mut now: Vec<usize> = self.trees.iter().map(|t| self.plan(vec![t.first], &mut pages)).collect();
+        let mut now: Vec<usize> = self.trees.iter().map(|t| self.plan(size, vec![t.first], &mut pages)).collect();
         while !now.is_empty() {
             let mut next = vec![];
             for p in now {
                 for q in pages[p].cut.clone() {
-                    let k = self.plan(self.nodes[q].kids.clone(), &mut pages);
+                    let k = self.plan(size, self.nodes[q].kids.clone(), &mut pages);
                     pages[p].below.push(k);
                     next.push(k);
                 }
