@@ -284,7 +284,11 @@ fn geotiff_epsg(b: &[u8]) -> Option<u16> {
     if b.len() < 8 || u16_at(b, 0) != 1 {
         return None;
     }
-    let keys: Vec<&[u8]> = b[8..].chunks_exact(8).take(u16_at(b, 6) as usize).collect();
+    let count = u16_at(b, 6) as usize;
+    let keys: Vec<&[u8]> = b[8..].chunks_exact(8).take(count).collect();
+    if keys.len() < count {
+        return None;
+    }
     // a value stands in the entry itself only if the place (second number) is 0
     let get = |id| keys.iter().find(|k| u16_at(k, 0) == id).map(|k| if u16_at(k, 2) == 0 { u16_at(k, 6) } else { 0 });
     let code = match (get(1024), get(3072)) {
