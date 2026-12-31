@@ -152,6 +152,21 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         x = zlib.decompressobj(-15).decompress(s[off:off + size])
         got = json.loads(x[4:4 + struct.unpack_from('<I', x)[0]]).get('extra')
     check('the names of extra bytes are in the index', got == [{'name': 'Reflectance', 'type': 'u16', 'offset': 36, 'scale': 0.01, 'add': 5}, {'name': 'flag', 'type': 'u8', 'offset': 38}], c.stderr[-300:])
+    rec = make(p('a.las'), 7, 5, 85)  # in an EVLR; an array of 2 bytes is passed over, and a scale that is not a number is left out
+    d = one(11, 0, b'pair', 0) + one(3, 8, b'Amplitude', float('nan'))
+    b = bytearray(load(p('a.las')))
+    struct.pack_into('<QI', b, 235, len(b), 1)
+    b += struct.pack('<H16sHQ32s', 0, b'LASF_Spec', 4, len(d), b'') + d
+    with open(p('eb.las'), 'wb') as f:
+        f.write(b)
+    c = run('convert', p('eb.las'), p('eb.srp'))
+    got = None
+    if c.returncode == 0:
+        s = load(p('eb.srp'))
+        off, size = struct.unpack_from('<QI', s, 88)
+        x = zlib.decompressobj(-15).decompress(s[off:off + size])
+        got = json.loads(x[4:4 + struct.unpack_from('<I', x)[0]]).get('extra')
+    check('extra bytes described in an EVLR are in the index', got == [{'name': 'Amplitude', 'type': 'u16', 'offset': 38}], c.stderr[-300:])
 
     for pf in (4, 5, 9, 10):
         rec = make(p('a.las'), pf, 0, 90 + pf)
