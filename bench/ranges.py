@@ -1,6 +1,7 @@
 """Writes down which byte ranges a visitor of the comparison page reads from demo-srp.bin, for bench/server.mjs (#172): the opening and the fixed
 views of the measurement (viewer/index.html?measure=srp), in the order in which CesiumJS asks for them. A view for which nothing more has to be read is left
-out at the end. `sent`: the requests as srp-cesium.mjs sends them; the first `alone` of them went out one after the other, before the first tile.
+out at the end. `sent`: the requests as srp-cesium.mjs sends them; the first `alone` of them went out before the first tile: the header, then, as soon as
+its first bytes were here, the others together (#188).
 `wanted`: the pieces they were joined from, to measure what the joining is worth. Drawn on the CPU. Which pieces are joined depends a little on how
 fast this PC is: copy the file to compare two of them.
 
@@ -53,7 +54,7 @@ async def main(out):
         if result.get('error') or result.get('failed') or result.get('timeouts'):
             sys.exit(f'the page did not load every view: {json.dumps({k: result.get(k) for k in ("error", "failed", "timeouts")})}')
         await browser.close()
-    # everything before the first view (the opening) belongs to it. What was read while opening went out one by one
+    # everything before the first view (the opening) belongs to it. `alone` counts what was read while opening
     steps = [{'sent': [r[1:] for r in sent if max(1, r[0]) == v], 'wanted': [r[1:] for r in wanted if max(1, r[0]) == v]} for v in range(1, max(r[0] for r in sent) + 1)]
     got = {tuple(r) for s in steps for r in s['wanted']}
     head = [r for r in steps[0]['sent'] if not any(r[0] <= a and b <= r[1] for a, b in got)]
