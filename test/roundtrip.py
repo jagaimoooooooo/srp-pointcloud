@@ -217,6 +217,37 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     c = run('convert', p('wkt.las'), p('wkt.srp'))
     wkt = index(load(p('wkt.srp')))['wkt'] if c.returncode == 0 else None
     check('a coordinate system in an EVLR is in the index', wkt == 'PROJCS["test"]', c.stderr[-300:])
+
+    def geotiff(keys, where, wkt=False, cut=0):
+        """an LAS with a GeoKeyDirectory in a VLR or an EVLR -> what the index says"""
+        data = struct.pack('<%dH' % (4 + 4 * len(keys)), 1, 1, 0, len(keys), *[v for k, value in keys for v in (k, 0, 1, value)])
+        data = data[:len(data) - cut]
+        make(p('g.las'), 7, 0, 88, 3000)
+        b = bytearray(load(p('g.las')))
+        records = [(34735, data)] + ([(2112, b'PROJCS["w"]\0')] if wkt else [])
+        if where == 'vlr':
+            hs, = struct.unpack_from('<H', b, 94)
+            vl = b''.join(struct.pack('<H16sHH32s', 0, b'LASF_Projection', i, len(d), b'') + d for i, d in records)
+            b[hs:hs] = vl
+            struct.pack_into('<II', b, 96, hs + len(vl), len(records))
+        else:
+            struct.pack_into('<QI', b, 235, len(b), len(records))
+            b += b''.join(struct.pack('<H16sHQ32s', 0, b'LASF_Projection', i, len(d), b'') + d for i, d in records)
+        with open(p('g.las'), 'wb') as f:
+            f.write(b)
+        c = run('convert', p('g.las'), p('g.srp'))
+        return index(load(p('g.srp'))) if c.returncode == 0 else {}
+
+    projected, geographic = [(1024, 1), (3072, 6676)], [(1024, 2), (2048, 6668)]
+    for name, keys, where, want in (('projected, in a VLR', projected, 'vlr', 6676), ('projected, in an EVLR', projected, 'evlr', 6676), ('geographic', geographic, 'vlr', 6668),
+                                    ('both keys', projected + [(2048, 6668)], 'vlr', 6676), ('geographic with a projected code left', geographic + [(3072, 6676)], 'vlr', 6668), ('a system of its own', [(1024, 1), (2048, 6668), (3072, 32767)], 'vlr', None),
+                                    ('projected without its code', [(1024, 1), (2048, 6668)], 'vlr', None)):
+        j = geotiff(keys, where)
+        check(f'GeoTIFF keys, {name}', j.get('wkt', '') is None and j.get('epsg') == want, str(j.get('epsg')))  # #184
+    j = geotiff([(2048, 6668), (3072, 6676)], 'vlr', cut=8)  # it names two keys and ends after the first
+    check('GeoTIFF keys, a directory that is cut off', j.get('wkt', '') is None and 'epsg' not in j, str(j.get('epsg')))
+    j = geotiff(projected, 'vlr', wkt=True)
+    check('GeoTIFF keys beside a WKT are left out', j.get('wkt') == 'PROJCS["w"]' and 'epsg' not in j)
     for pf in (4, 5, 9, 10):
         rec = make(p('a.las'), pf, 0, 90 + pf)
         whole_las, end = load(p('a.las')), (375 if pf > 5 else 235) + rec.size

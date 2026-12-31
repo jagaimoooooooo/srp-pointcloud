@@ -32,6 +32,8 @@ pub struct Input {
     /// everything behind them that belongs to the file (EVLRs or waveforms)
     pub tail: Vec<u8>,
     pub wkt: Option<String>,
+    /// the EPSG code of the horizontal system, from the GeoTIFF keys
+    pub epsg: Option<u16>,
     laz: Option<LazVlr>,
     chunks: Vec<Chunk>,
     /// LAZ without a usable table of chunks: only a pass from front to back can unpack it, see `unroll`
@@ -104,7 +106,7 @@ impl Input {
             vec![]
         };
         // VLRs: coordinate system, LASzip, COPC
-        let (mut wkt, mut laz, mut copc, mut one_piece) = (None, None, None, false);
+        let (mut wkt, mut epsg, mut laz, mut copc, mut one_piece) = (None, None, None, None, false);
         let mut o = u16_at(&head, 94) as usize;
         for _ in 0..u32_at(&head, 100) {
             if o + 54 > head.len() {
@@ -114,6 +116,8 @@ impl Input {
             let data = &head[(o + 54).min(head.len())..(o + 54 + len).min(head.len())];
             if user.starts_with(b"LASF_Projection") && id == 2112 {
                 wkt = Some(String::from_utf8_lossy(data).trim_end_matches('\0').to_string());
+            } else if user.starts_with(b"LASF_Projection") && id == 34735 {
+                epsg = geotiff_epsg(data).or(epsg); // a second record that cannot be read takes nothing away
             } else if user.starts_with(b"laszip encoded") && id == 22204 {
                 laz = Some(LazVlr::from_buffer(data)?);
                 one_piece = u16_at(data, 0) == 1;
@@ -131,6 +135,14 @@ impl Input {
                     if !w.is_empty() {
                         wkt = Some(w);
                     }
+                }
+            }
+        }
+        if evlrs > 0 && epsg.is_none() {
+            for &s in &starts {
+                let b = &tail[(s - evlrs) as usize..];
+                if b[2..18].starts_with(b"LASF_Projection") && u16_at(b, 18) == 34735 {
+                    epsg = geotiff_epsg(&b[60..60 + u64_at(b, 20) as usize]);
                 }
             }
         }
@@ -185,7 +197,7 @@ impl Input {
             ends.push(u64_at(&slice(&file, size - 8, size)?, 0)); // the place of a table can also be the last thing in the file
         }
         let f3 = |o: usize, step: usize| [0, 1, 2].map(|a| f64_at(&h, o + step * a));
-        Ok(Input { path: path.into(), survey, pf, rl, count, scale: f3(131, 8), offset: f3(155, 8), max: f3(179, 16), min: f3(187, 16), head, tail, wkt, laz, chunks, rolled, one_piece, ends, k: [1; 3], d: [0; 3], file })
+        Ok(Input { path: path.into(), survey, pf, rl, count, scale: f3(131, 8), offset: f3(155, 8), max: f3(179, 16), min: f3(187, 16), head, tail, wkt, epsg, laz, chunks, rolled, one_piece, ends, k: [1; 3], d: [0; 3], file })
     }
     /// Unpacks a rolled file into `to`, from `base` on. From then on it is read from there, like a plain LAS file
     pub fn unroll(&self, base: u64, to: &Store) -> Res<()> {
@@ -264,6 +276,28 @@ impl Input {
         }
         Ok(())
     }
+}
+
+/// The EPSG code in a GeoKeyDirectory: the projected system (key 3072), or the geographic one (2048) if the coordinates are not projected.
+/// None for a system of the file's own (32767), and for a directory that is cut off or says something else
+fn geotiff_epsg(b: &[u8]) -> Option<u16> {
+    if b.len() < 8 || u16_at(b, 0) != 1 {
+        return None;
+    }
+    let count = u16_at(b, 6) as usize;
+    let keys: Vec<&[u8]> = b[8..].chunks_exact(8).take(count).collect();
+    if keys.len() < count {
+        return None;
+    }
+    // a value stands in the entry itself only if the place (second number) is 0
+    let get = |id| keys.iter().find(|k| u16_at(k, 0) == id).map(|k| if u16_at(k, 2) == 0 { u16_at(k, 6) } else { 0 });
+    let code = match (get(1024), get(3072)) {
+        (Some(2), _) => get(2048)?, // geographic coordinates: a projected code left in the directory does not describe them
+        (_, Some(projected)) => projected,
+        (None, None) => get(2048)?,
+        _ => return None,
+    };
+    (code > 0 && code < 32767).then_some(code)
 }
 
 /// Chunks of the point formats from 6 on say how many points they have, behind the first one
