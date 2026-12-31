@@ -143,10 +143,13 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     with open(p('wkt.las'), 'wb') as f:
         f.write(b)
     c = run('convert', p('wkt.las'), p('wkt.srp'))
-    s = load(p('wkt.srp'))
-    off, size = struct.unpack_from('<QI', s, 88)
-    d = zlib.decompressobj(-15).decompress(s[off:off + size])
-    check('a coordinate system in an EVLR is in the index', c.returncode == 0 and json.loads(d[4:4 + struct.unpack_from('<I', d)[0]])['wkt'] == 'PROJCS["test"]', c.stderr[-300:])
+    s = load(p('wkt.srp')) if c.returncode == 0 else None
+    wkt = None
+    if s:
+        off, size = struct.unpack_from('<QI', s, 88)
+        d = zlib.decompressobj(-15).decompress(s[off:off + size])
+        wkt = json.loads(d[4:4 + struct.unpack_from('<I', d)[0]])['wkt']
+    check('a coordinate system in an EVLR is in the index', wkt == 'PROJCS["test"]', c.stderr[-300:])
     for pf in (4, 5, 9, 10):
         rec = make(p('a.las'), pf, 0, 90 + pf)
         whole_las, end = load(p('a.las')), (375 if pf > 5 else 235) + rec.size
