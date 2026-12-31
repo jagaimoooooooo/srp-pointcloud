@@ -1,6 +1,7 @@
 # Rust版の変換ツールを、OSごとに作って試験する。
 # 公開：main に入った Cargo.toml の版が タグ srp-convert-v版 として無ければ、試験に全部通った後で Releases に自動で載る。
 # 版を上げずに直しただけでは載らない（main で手で動かしても、何も作らずに終わる）。失敗したときは、その実行の「Re-run failed jobs」か、Actions → converter → Run workflow（main）でやり直す
+# release だけが権限で失敗する場合（対象の commit のワークフローが develop と違うと起こりうる。試していない）は、その実行の成果物を取ってきて、手元で release ジョブと同じ gh release create をする
 name: converter
 
 on:
@@ -92,7 +93,8 @@ jobs:
           path: lib/rust/srp-convert-*.*
           if-no-files-found: error
 
-  test:
+  # 名前を test にしない。build が落ちると、飛ばしたジョブが行列を広げる前の名前で出て、必須チェックの test を通したことになりうる
+  converter-test:
     needs: build
     strategy:
       fail-fast: false
@@ -132,7 +134,7 @@ jobs:
 
   release:
     if: needs.version.outputs.publish == 'true'
-    needs: [version, test]
+    needs: [version, converter-test]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
