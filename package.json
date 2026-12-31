@@ -30,7 +30,7 @@
     "start": "node scripts/build_cesium.mjs --optional && node scripts/serve.mjs",
     "test": "npm run build:convert && npm run test:node && node scripts/py.mjs test/roundtrip.py && node scripts/py.mjs test/python_sdk.py",
     "example:cesium": "node scripts/serve.mjs 8080 .",
-    "test:node": "node --test test/format.test.mjs test/japan-plane.test.mjs test/cesium-measure.test.mjs && node test/demo.mjs",
+    "test:node": "node --test test/format.test.mjs test/japan-plane.test.mjs test/cesium-measure.test.mjs test/docs.test.mjs && node test/demo.mjs",
     "test:viewer": "node scripts/py.mjs test/viewer.py",
     "test:cesium": "node scripts/py.mjs test/cesium.py",
     "metrics": "node bench/run.mjs",
