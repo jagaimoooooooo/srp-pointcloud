@@ -3,7 +3,7 @@
 Covers extra bytes, waveform packets, exact duplicates, dense spots, tiny files, layers, split index pages,
 appended surveys, a flipped byte and a file that is cut off. usage: python3 test/roundtrip.py
 """
-import base64, json, os, pathlib, struct, subprocess, sys, tempfile, zlib
+import base64, json, os, pathlib, signal, struct, subprocess, sys, tempfile, time, zlib
 import lazrs
 import numpy as np
 from las import LEN, NATIVE, PROG, body, load, make, pack
@@ -44,10 +44,10 @@ def run(tool, *args):
     return r
 
 
-def index(s):
-    """the JSON in the index of the first part"""
-    off, size = struct.unpack_from('<QI', s, 88)
-    d = zlib.decompressobj(-15).decompress(s[off:off + size])
+def index(s, base=0):
+    """the JSON in the index of the part that starts at base"""
+    off, size = struct.unpack_from('<QI', s, base + 88)
+    d = zlib.decompressobj(-15).decompress(s[base + off:base + off + size])
     return json.loads(d[4:4 + struct.unpack_from('<I', d)[0]])
 
 
@@ -142,6 +142,38 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
             if good:
                 run('restore', p('rest.srp'), p('b.las'))
             check(f'LAZ format {pf}, {n} points, behind them {name}: {"read" if good else "refused"}', (c.returncode == 0 and same(rec, body(load(p('b.las'))))) if good else c.returncode != 0 and not os.path.exists(p('rest.srp')), c.stderr[-300:])
+    for pf in (3, 7):  # --stats: ranges and counts in the index, over the points kept (#182)
+        rec = make(p('a.las'), pf, 0, 90 + pf)
+        old = pf < 6
+        cls = rec[:, 15] & 31 if old else rec[:, 16]
+        col = lambda at, t: rec[:, at:at + np.dtype(t).itemsize].copy().view(t).ravel()
+        run('convert', p('a.las'), p('plain.srp'))
+        for threads in ('1', '4'):
+            run('convert', p('a.las'), p('a%s.srp' % threads), '--stats', '--threads=' + threads)
+        info = lambda name: index(load(p(name)))
+        s, t = info('a1.srp')['stats'], col(20 if old else 22, '<f8')
+        t = t[np.isfinite(t)]
+        ret = rec[:, 14] & (7 if old else 15)
+        span = lambda v: [int(v.min()), int(v.max())]
+        check(f'format {pf} stats', s['classes'] == {str(c): int(n) for c, n in zip(*np.unique(cls, return_counts=True))}
+              and s['returns'] == [int((ret == i).sum()) for i in range(1, 8 if old else 16)]
+              and s['intensity'] == span(col(12, '<u2')) and s['pointSourceId'] == span(col(18 if old else 20, '<u2'))
+              and s['gpsTime'] == [float(t.min()), float(t.max())], str(s)[:300])
+        check(f'format {pf} stats: the same with 1 and 4 cores', load(p('a1.srp')) == load(p('a4.srp')))
+        check(f'format {pf} stats: only with the option', 'stats' not in info('plain.srp'))
+        run('convert', p('a.las'), p('cut.srp'), '--stats', '--box=0,0,200,200')  # over the points kept, not over the input
+        run('restore', p('cut.srp'), p('b.las'))
+        b = load(p('b.las'))
+        kept = np.frombuffer(b, np.uint8, offset=struct.unpack_from('<I', b, 96)[0]).reshape(-1, rec.shape[1])
+        s = info('cut.srp')['stats']
+        check(f'format {pf} stats with --box', 0 < len(kept) < len(rec) and sum(s['classes'].values()) == len(kept)
+              and s['intensity'] == span(kept[:, 12:14].copy().view('<u2')), str(s)[:300])
+        more = make(p('m.las'), pf, 0, 190 + pf, 5000)
+        r = run('append', p('plain.srp'), p('m.las'), '--stats')  # each part has its own
+        s = load(p('plain.srp'))
+        nxt = struct.unpack_from('<Q', s, 216)[0]
+        check(f'format {pf} stats of an appended part', r.returncode == 0 and nxt > 0 and 'stats' not in index(s)
+              and sum(index(s, nxt)['stats']['classes'].values()) == len(more), r.stderr[-300:])
     rec = make(p('a.las'), 7, 3, 86)  # names and types of extra bytes (#183)
     one = lambda kind, opt, name, scale: struct.pack('<2xBB32s76x3d3d32x', kind, opt, name, scale, 0, 0, 5.0, 0, 0)
     d = one(3, 8 | 16, b'Reflectance', 0.01) + one(1, 0, b'flag', 0)
@@ -542,6 +574,35 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         put('back.las', las)
         r = prog('restore', k('link.srp'), k('back.las'))
         check('restore fails half way: the older file stays', r.returncode != 0 and load(k('back.las')) == las and names() == before, r.stderr[-300:])
+        node = lambda out: subprocess.run(['node', os.path.join(SRC, 'restore.mjs'), k('link.srp'), k(out)], capture_output=True, text=True, timeout=120)
+        r = node('back.las')  # the Node.js tool too (#162)
+        check('restore.mjs fails half way: the older file stays', r.returncode != 0 and load(k('back.las')) == las and names() == before, r.stderr[-300:])
+        if os.name != 'nt':  # Ctrl+C in the middle: the old file stays, nothing is left over (#162)
+            make(k('many.las'), 7, 0, 64, 400000)
+            prog(k('many.las'), k('many.srp'))
+            put('old.las', las)
+            q = subprocess.Popen(['node', os.path.join(SRC, 'restore.mjs'), k('many.srp'), k('old.las')], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            for _ in range(2000):  # send it when the draft has begun
+                if q.poll() is not None or any(n.startswith('.srp-tmp-') for n in names()):
+                    break
+                time.sleep(.005)
+            q.send_signal(signal.SIGINT)
+            q.wait(60)
+            check('restore.mjs stopped by Ctrl+C: the older file stays', q.returncode == 130 and load(k('old.las')) == las and not any(n.startswith('.srp-tmp-') for n in names()), str(q.returncode))
+            make(k('flat.las'), 3, 0, 65, 20000)  # LAS 1.2: written from front to back, the points last
+            prog(k('flat.las'), k('flat.srp'))
+            size = os.path.getsize(k('flat.las'))
+            flat = lambda out, **o: subprocess.run(['node', os.path.join(SRC, 'restore.mjs'), k('flat.srp'), out], capture_output=True, timeout=120, **o)
+            r = flat('/dev/stdout')
+            check('restore.mjs into a pipe', r.returncode == 0 and r.stdout[:4] == b'LASF' and len(r.stdout) > size, r.stderr.decode()[-300:])
+            import resource
+            r = flat(k('old.las'), preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (size - 10, size - 10)), restore_signals=False)
+            check('restore.mjs, no room for the last bytes: the older file stays', r.returncode != 0 and load(k('old.las')) == las and not any(n.startswith('.srp-tmp-') for n in names()), r.stderr.decode()[-300:])
+            for n in ('many.las', 'many.srp', 'old.las', 'flat.las', 'flat.srp'):
+                os.remove(k(n))
+        now = load(k('old.srp'))  # not srp: the part above that would put it back does not run on Windows
+        r = node('old.srp')
+        check('restore.mjs onto an SRP file is refused', r.returncode != 0 and 'there is an SRP file' in r.stderr and load(k('old.srp')) == now and names() == before, r.stderr[-300:])
         if os.name != 'nt':
             import resource
             make(k('new.las'), 7, 0, 63, 20000)

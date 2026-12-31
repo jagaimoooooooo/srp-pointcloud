@@ -90,6 +90,8 @@ pub struct Survey<'a> {
     pub step0: f64,
     /// nodes per index page. None: a small file keeps each tree in one page, a large one is split so that opening it reads little
     pub page: Option<usize>,
+    /// the member of the index that --stats adds, or nothing
+    pub stats: &'a str,
 }
 
 /// The second number of the version that is written, and of the oldest one that can still be read
@@ -220,8 +222,8 @@ impl Survey<'_> {
         // only when all inputs describe their extra bytes alike
         let extra = extra_bytes(q).filter(|e| self.inputs.iter().all(|i| extra_bytes(i).as_ref() == Some(e))).map_or(String::new(), |e| format!(r#","extra":{e}"#));
         format!(
-            r#"{{"format":"SRP","version":"0.{}","pointFormat":{},"recordLength":{},"color":{color},"fields":[{fields}],"time":{{"unit":{},"periods":[{periods}]}},"layers":[{layers}],"trees":[{trees}]{steps},"wkt":{wkt}{epsg}{extra}}}"#,
-            VERSION, q.pf, q.rl, js(self.clock.unit)
+            r#"{{"format":"SRP","version":"0.{}","pointFormat":{},"recordLength":{},"color":{color},"fields":[{fields}],"time":{{"unit":{},"periods":[{periods}]}},"layers":[{layers}],"trees":[{trees}]{steps},"wkt":{wkt}{epsg}{extra}{}}}"#,
+            VERSION, q.pf, q.rl, js(self.clock.unit), self.stats
         )
     }
 

@@ -26,7 +26,7 @@ r = srp.verify('city.srp')                  # r.ok, r.points, r.nodes, r.parts, 
 srp.restore('city.srp', '2026.las', 2)      # 3つ目の入力だけを戻す。点の数が返る
 ```
 
-- `convert` と `append` の指定は、`overlap=False`、`box=(minx, miny, maxx, maxy)`、`page`、`threads`、`dump` です。意味は [docs/tools.md](../../docs/tools.md) と同じです
+- `convert` と `append` の指定は、`overlap=False`、`box=(minx, miny, maxx, maxy)`、`page`、`threads`、`dump`、`stats=True` です。意味は [docs/tools.md](../../docs/tools.md) と同じです
 - 失敗すると `srp.SrpError` になります。壊れたファイルの `verify` は、`ok=False` を返すか `SrpError` になります
 - 途中の表示は出ません。終わってから、`srp-convert` の表示を文字列で返します
 - 「,」を含むパスは、入力にできません
