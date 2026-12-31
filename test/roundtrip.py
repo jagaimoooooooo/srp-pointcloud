@@ -450,8 +450,9 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
             check('restore.mjs stopped by Ctrl+C: the older file stays', q.returncode == 130 and load(k('old.las')) == las and not any(n.startswith('.srp-tmp-') for n in names()), str(q.returncode))
             for n in ('many.las', 'many.srp', 'old.las'):
                 os.remove(k(n))
+        now = load(k('old.srp'))  # not srp: the part above that would put it back does not run on Windows
         r = node('old.srp')
-        check('restore.mjs onto an SRP file is refused', r.returncode != 0 and 'there is an SRP file' in r.stderr and load(k('old.srp')) == srp and names() == before, r.stderr[-300:])
+        check('restore.mjs onto an SRP file is refused', r.returncode != 0 and 'there is an SRP file' in r.stderr and load(k('old.srp')) == now and names() == before, r.stderr[-300:])
         if os.name != 'nt':
             import resource
             make(k('new.las'), 7, 0, 63, 20000)
