@@ -77,8 +77,10 @@ def _surveys(inputs):
     return out
 
 
-def _options(overlap=True, box=None, page=None, threads=None, dump=None):
+def _options(overlap=True, box=None, page=None, threads=None, dump=None, stats=False):
     out = [] if overlap else ['--no-overlap']
+    if stats:
+        out.append('--stats')
     if box is not None:
         out.append('--box=' + ','.join(str(float(v)) for v in box))
     if page is not None:
@@ -95,7 +97,7 @@ def convert(inputs, output, **options):
 
     inputs: パス1つ。またはリスト（要素ごとに別のレイヤー。要素をリストにすると1つの計測に統合）。
     または {レイヤー名: パスかパスのリスト}。
-    options: overlap=True, box=(minx, miny, maxx, maxy), page, threads, dump
+    options: overlap=True, box=(minx, miny, maxx, maxy), page, threads, dump, stats=False
     """
     return _checked(*_surveys(inputs), *_options(**options), _path(output))
 

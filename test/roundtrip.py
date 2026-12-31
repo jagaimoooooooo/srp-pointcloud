@@ -44,10 +44,10 @@ def run(tool, *args):
     return r
 
 
-def index(s):
-    """the JSON in the index of the first part"""
-    off, size = struct.unpack_from('<QI', s, 88)
-    d = zlib.decompressobj(-15).decompress(s[off:off + size])
+def index(s, base=0):
+    """the JSON in the index of the part that starts at base"""
+    off, size = struct.unpack_from('<QI', s, base + 88)
+    d = zlib.decompressobj(-15).decompress(s[base + off:base + off + size])
     return json.loads(d[4:4 + struct.unpack_from('<I', d)[0]])
 
 
@@ -161,6 +161,19 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
               and s['gpsTime'] == [float(t.min()), float(t.max())], str(s)[:300])
         check(f'format {pf} stats: the same with 1 and 4 cores', load(p('a1.srp')) == load(p('a4.srp')))
         check(f'format {pf} stats: only with the option', 'stats' not in info('plain.srp'))
+        run('convert', p('a.las'), p('cut.srp'), '--stats', '--box=0,0,200,200')  # over the points kept, not over the input
+        run('restore', p('cut.srp'), p('b.las'))
+        b = load(p('b.las'))
+        kept = np.frombuffer(b, np.uint8, offset=struct.unpack_from('<I', b, 96)[0]).reshape(-1, rec.shape[1])
+        s = info('cut.srp')['stats']
+        check(f'format {pf} stats with --box', 0 < len(kept) < len(rec) and sum(s['classes'].values()) == len(kept)
+              and s['intensity'] == span(kept[:, 12:14].copy().view('<u2')), str(s)[:300])
+        more = make(p('m.las'), pf, 0, 190 + pf, 5000)
+        r = run('append', p('plain.srp'), p('m.las'), '--stats')  # each part has its own
+        s = load(p('plain.srp'))
+        nxt = struct.unpack_from('<Q', s, 216)[0]
+        check(f'format {pf} stats of an appended part', r.returncode == 0 and nxt > 0 and 'stats' not in index(s)
+              and sum(index(s, nxt)['stats']['classes'].values()) == len(more), r.stderr[-300:])
     rec = make(p('a.las'), 7, 3, 86)  # names and types of extra bytes (#183)
     one = lambda kind, opt, name, scale: struct.pack('<2xBB32s76x3d3d32x', kind, opt, name, scale, 0, 0, 5.0, 0, 0)
     d = one(3, 8 | 16, b'Reflectance', 0.01) + one(1, 0, b'flag', 0)
