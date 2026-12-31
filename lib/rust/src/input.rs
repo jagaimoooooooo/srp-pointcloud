@@ -358,6 +358,8 @@ pub struct Sort<'a> {
     pub gps: Option<usize>,
     /// keep the time of every nth point
     pub every: usize,
+    /// count classes, returns and ranges for the index (--stats)
+    pub stats: bool,
     pub clip: Option<[f64; 4]>,
 }
 pub struct Job {
@@ -376,6 +378,66 @@ pub struct Bin {
     pub color_bits: u16,
     pub intensity_bits: u16,
     pub times: Vec<f64>,
+    pub stats: Stats,
+}
+
+/// What --stats puts into the index. Empty lists when it is off
+#[derive(Default)]
+pub struct Stats {
+    /// points per class code (256), and per return number (16)
+    pub classes: Vec<u64>,
+    pub returns: Vec<u64>,
+    /// lowest and highest: intensity, point source ID
+    pub intensity: [u16; 2],
+    pub source: [u16; 2],
+    /// lowest and highest finite GPS time; empty without any
+    pub gps: Vec<f64>,
+}
+crate::wire!(Stats { classes, returns, intensity, source, gps });
+impl Stats {
+    fn new(on: bool) -> Stats {
+        let list = |n| if on { vec![0; n] } else { vec![] };
+        Stats { classes: list(256), returns: list(16), intensity: [u16::MAX, 0], source: [u16::MAX, 0], gps: vec![] }
+    }
+    fn time(&mut self, lo: f64, hi: f64) {
+        match self.gps[..] {
+            [a, b] => self.gps = vec![a.min(lo), b.max(hi)],
+            _ => self.gps = vec![lo, hi],
+        }
+    }
+    /// old: point formats 0 to 5, where the upper bits of the class byte are flags
+    fn add(&mut self, r: &[u8], old: bool, gps: Option<usize>) {
+        let class = if old { r[15] & 31 } else { r[16] };
+        self.classes[class as usize] += 1;
+        self.returns[(r[14] & if old { 7 } else { 15 }) as usize] += 1;
+        for (range, v) in [(&mut self.intensity, u16_at(r, 12)), (&mut self.source, u16_at(r, if old { 18 } else { 20 }))] {
+            *range = [range[0].min(v), range[1].max(v)];
+        }
+        if let Some(t) = gps.map(|g| f64_at(r, g)).filter(|t| t.is_finite()) {
+            self.time(t, t);
+        }
+    }
+    /// The member of the index. Needs at least one point
+    pub fn json<'a>(parts: impl Iterator<Item = &'a Stats>, old: bool) -> String {
+        let mut all = Stats::new(true);
+        for p in parts {
+            all.classes.iter_mut().zip(&p.classes).for_each(|(a, b)| *a += b);
+            all.returns.iter_mut().zip(&p.returns).for_each(|(a, b)| *a += b);
+            for (a, b) in [(&mut all.intensity, p.intensity), (&mut all.source, p.source)] {
+                *a = [a[0].min(b[0]), a[1].max(b[1])];
+            }
+            if let [lo, hi] = p.gps[..] {
+                all.time(lo, hi);
+            }
+        }
+        let classes: Vec<String> = all.classes.iter().enumerate().filter(|c| *c.1 > 0).map(|(c, n)| format!(r#""{c}":{n}"#)).collect();
+        let returns: Vec<String> = all.returns[1..if old { 8 } else { 16 }].iter().map(u64::to_string).collect();
+        let gps = match all.gps[..] {
+            [lo, hi] => format!(r#","gpsTime":[{},{}]"#, js(lo), js(hi)),
+            _ => String::new(),
+        };
+        format!(r#","stats":{{"intensity":[{},{}],"pointSourceId":[{},{}]{gps},"returns":[{}],"classes":{{{}}}}}"#, all.intensity[0], all.intensity[1], all.source[0], all.source[1], returns.join(","), classes.join(","))
+    }
 }
 
 /// Groups the chunks into jobs of up to 200,000 points
@@ -428,7 +490,7 @@ impl Sort<'_> {
         let (rl, w, q) = (self.rl, self.rl + 2, &self.inputs[job.file]);
         let mut raw = self.unpack(job)?;
         let moved = q.k != [1; 3] || q.d != [0; 3];
-        let mut b = Bin { at: job.at, n: 0, runs: vec![], lo: [i64::MAX; 3], hi: [i64::MIN; 3], color_bits: 0, intensity_bits: 0, times: vec![] };
+        let mut b = Bin { at: job.at, n: 0, runs: vec![], lo: [i64::MAX; 3], hi: [i64::MIN; 3], color_bits: 0, intensity_bits: 0, times: vec![], stats: Stats::new(self.stats) };
         const OUT: u32 = u32::MAX;
         let mut tile = vec![OUT; job.n];
         let mut count: HashMap<u32, u32> = HashMap::new();
@@ -469,6 +531,9 @@ impl Sort<'_> {
                 b.color_bits |= u16_at(r, c) | u16_at(r, c + 2) | u16_at(r, c + 4);
             }
             b.intensity_bits |= u16_at(r, 12);
+            if self.stats {
+                b.stats.add(r, q.pf < 6, self.gps);
+            }
             if let Some(g) = self.gps {
                 if (job.at + i) % self.every == 0 {
                     let v = f64_at(r, g);
@@ -511,4 +576,4 @@ impl Sort<'_> {
     }
 }
 
-crate::wire!(Bin { at, n, runs, lo, hi, color_bits, intensity_bits, times });
+crate::wire!(Bin { at, n, runs, lo, hi, color_bits, intensity_bits, times, stats });
