@@ -31,6 +31,8 @@ pub struct Survey<'a> {
     pub step0: f64,
     /// nodes per index page
     pub page: usize,
+    /// the member of the index that --stats adds, or nothing
+    pub stats: &'a str,
 }
 
 /// Consecutive levels of one subtree. Inside a page, every run and region follows the Hilbert order of the nodes
@@ -151,8 +153,8 @@ impl Survey<'_> {
         let wkt = self.inputs.iter().find_map(|q| q.wkt.as_ref().filter(|w| !w.is_empty())).map_or("null".into(), |w| quote(w));
         let steps = if self.coarse() { format!(r#","steps":[{}]"#, join(self.steps.iter().map(|(k, r)| format!("[{k},{r}]")).collect())) } else { String::new() };
         format!(
-            r#"{{"format":"SRP","version":"0.{}","pointFormat":{},"recordLength":{},"color":{color},"fields":[{fields}],"time":{{"unit":{},"periods":[{periods}]}},"layers":[{layers}],"trees":[{trees}]{steps},"wkt":{wkt}}}"#,
-            self.version(), q.pf, q.rl, js(self.clock.unit)
+            r#"{{"format":"SRP","version":"0.{}","pointFormat":{},"recordLength":{},"color":{color},"fields":[{fields}],"time":{{"unit":{},"periods":[{periods}]}},"layers":[{layers}],"trees":[{trees}]{steps},"wkt":{wkt}{}}}"#,
+            self.version(), q.pf, q.rl, js(self.clock.unit), self.stats
         )
     }
 

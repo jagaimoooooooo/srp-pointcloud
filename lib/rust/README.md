@@ -10,7 +10,7 @@ target/release/srp-convert verify output.srp            # 全点を、元のレ�
 target/release/srp-convert restore output.srp back.las [番号]   # 1つの元ファイルをLASに戻す
 ```
 
-指定できるのは `--page`、`--no-overlap`、`--threads`、`--box`、`--dump` です。意味は [docs/tools.md](../../docs/tools.md) と同じです。
+指定できるのは `--page`、`--no-overlap`、`--threads`、`--box`、`--dump`、`--stats`（属性の範囲と、分類とリターン番号ごとの点数を索引に入れる。#182）です。意味は [docs/tools.md](../../docs/tools.md) と同じです。
 
 ## Node.jsの変換（#65 で消した）との比較（2026-12-25）
 

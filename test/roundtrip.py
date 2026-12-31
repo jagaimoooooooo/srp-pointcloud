@@ -44,6 +44,13 @@ def run(tool, *args):
     return r
 
 
+def index(s):
+    """the JSON in the index of the first part"""
+    off, size = struct.unpack_from('<QI', s, 88)
+    d = zlib.decompressobj(-15).decompress(s[off:off + size])
+    return json.loads(d[4:4 + struct.unpack_from('<I', d)[0]])
+
+
 def intact(path):
     r = run('verify', path)
     return r.returncode == 0 and 'all records identical' in r.stdout, (r.stdout + r.stderr[-300:]).strip()
@@ -135,6 +142,26 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
             if good:
                 run('restore', p('rest.srp'), p('b.las'))
             check(f'LAZ format {pf}, {n} points, behind them {name}: {"read" if good else "refused"}', (c.returncode == 0 and same(rec, body(load(p('b.las'))))) if good else c.returncode != 0 and not os.path.exists(p('rest.srp')), c.stderr[-300:])
+    for pf in (3, 7):  # --stats: ranges and counts in the index, over the points kept (#182)
+        rec = make(p('a.las'), pf, 0, 90 + pf)
+        old = pf < 6
+        cls = rec[:, 15] & 31 if old else rec[:, 16]
+        col = lambda at, t: rec[:, at:at + np.dtype(t).itemsize].copy().view(t).ravel()
+        run('convert', p('a.las'), p('plain.srp'))
+        for threads in ('1', '4'):
+            run('convert', p('a.las'), p('a%s.srp' % threads), '--stats', '--threads=' + threads)
+        info = lambda name: index(load(p(name)))
+        s, t = info('a1.srp')['stats'], col(20 if old else 22, '<f8')
+        t = t[np.isfinite(t)]
+        ret = rec[:, 14] & (7 if old else 15)
+        span = lambda v: [int(v.min()), int(v.max())]
+        check(f'format {pf} stats', s['classes'] == {str(c): int(n) for c, n in zip(*np.unique(cls, return_counts=True))}
+              and s['returns'] == [int((ret == i).sum()) for i in range(1, 8 if old else 16)]
+              and s['intensity'] == span(col(12, '<u2')) and s['pointSourceId'] == span(col(18 if old else 20, '<u2'))
+              and s['gpsTime'] == [float(t.min()), float(t.max())], str(s)[:300])
+        check(f'format {pf} stats: the same with 1 and 4 cores', load(p('a1.srp')) == load(p('a4.srp')))
+        check(f'format {pf} stats: only with the option', 'stats' not in info('plain.srp'))
+
     make(p('a.las'), 7, 0, 87)  # the coordinate system in an EVLR, as LAS 1.4 allows (#184)
     text = b'PROJCS["test"]\0'
     b = bytearray(load(p('a.las')))
@@ -143,12 +170,7 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     with open(p('wkt.las'), 'wb') as f:
         f.write(b)
     c = run('convert', p('wkt.las'), p('wkt.srp'))
-    s = load(p('wkt.srp')) if c.returncode == 0 else None
-    wkt = None
-    if s:
-        off, size = struct.unpack_from('<QI', s, 88)
-        d = zlib.decompressobj(-15).decompress(s[off:off + size])
-        wkt = json.loads(d[4:4 + struct.unpack_from('<I', d)[0]])['wkt']
+    wkt = index(load(p('wkt.srp')))['wkt'] if c.returncode == 0 else None
     check('a coordinate system in an EVLR is in the index', wkt == 'PROJCS["test"]', c.stderr[-300:])
     for pf in (4, 5, 9, 10):
         rec = make(p('a.las'), pf, 0, 90 + pf)
