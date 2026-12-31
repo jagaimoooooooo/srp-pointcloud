@@ -1,5 +1,6 @@
-"""Writes down which byte ranges a visitor of the comparison page reads from demo-srp.bin, for bench/server.mjs (#172): the opening and the six fixed
-views of the measurement (viewer/index.html?measure=srp), in the order in which CesiumJS asks for them. `sent`: the requests as srp-cesium.mjs sends them.
+"""Writes down which byte ranges a visitor of the comparison page reads from demo-srp.bin, for bench/server.mjs (#172): the opening and the fixed
+views of the measurement (viewer/index.html?measure=srp), in the order in which CesiumJS asks for them. A view for which nothing more has to be read is left
+out at the end. `sent`: the requests as srp-cesium.mjs sends them; the first `alone` of them went out one after the other, before the first tile.
 `wanted`: the pieces they were joined from, to measure what the joining is worth. Drawn on the CPU; how fast this PC is does not get into the file.
 
 usage: python bench/ranges.py out.json
@@ -15,6 +16,11 @@ EDITS = {'index.html': ('put, t0: T0', 'put: v => { window.__view++; put(v); }, 
 
 
 async def main(out):
+    demo = os.path.join(PUBLIC, 'demo-srp.bin')
+    if not os.path.isfile(demo):
+        sys.exit('viewer/demo-srp.bin is missing, see bench/README.md')
+    if not os.path.isfile(os.path.join(PUBLIC, 'cesium', 'vendor', 'cesium', 'Cesium.js')):
+        sys.exit('viewer/cesium/vendor/ is missing: run npm run build:cesium first')
     async with async_playwright() as p:
         browser = await launch(p)
         page = await browser.new_page(viewport={'width': 900, 'height': 700})
@@ -42,7 +48,9 @@ async def main(out):
             await asyncio.sleep(1)
         else:
             sys.exit('the page did not finish in 300 s')
-        sent, wanted = await page.evaluate('[__sent, __wanted]')
+        result, sent, wanted = await page.evaluate('[__result, __sent, __wanted]')
+        if result.get('error') or result.get('failed') or result.get('timeouts'):
+            sys.exit(f'the page did not load every view: {json.dumps({k: result.get(k) for k in ("error", "failed", "timeouts")})}')
         await browser.close()
     # everything before the first view (the opening) belongs to it. What was read while opening went out one by one
     steps = [{'sent': [r[1:] for r in sent if max(1, r[0]) == v], 'wanted': [r[1:] for r in wanted if max(1, r[0]) == v]} for v in range(1, max(r[0] for r in sent) + 1)]
@@ -50,8 +58,10 @@ async def main(out):
     head = [r for r in steps[0]['sent'] if not any(r[0] <= a and b <= r[1] for a, b in got)]
     steps[0]['wanted'] = head + steps[0]['wanted']
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-    with open(out, 'w', encoding='utf-8') as f:
-        json.dump({'file': 'demo-srp.bin', 'size': os.path.getsize(os.path.join(PUBLIC, 'demo-srp.bin')), 'steps': steps}, f)
+    text = json.dumps({'size': os.path.getsize(demo), 'alone': sum(r[0] == 0 for r in sent), 'steps': steps})
+    with open(out + '.part', 'w', encoding='utf-8') as f:
+        f.write(text)
+    os.replace(out + '.part', out)
     print(', '.join(f'{len(s["sent"])}/{len(s["wanted"])}' for s in steps), 'requests/pieces per view;', f'{sum(b - a for s in steps for a, b in s["sent"]) / 1e6:.2f} MB')
 
 
