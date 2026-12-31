@@ -35,6 +35,7 @@
     "test:cesium": "node scripts/py.mjs test/cesium.py",
     "metrics": "node bench/run.mjs",
     "bench:decode": "node bench/decode.mjs",
+    "bench:load": "node scripts/build_cesium.mjs && node scripts/py.mjs bench/load.py",
     "bench:server": "node bench/server.mjs"
   },
   "dependencies": {
