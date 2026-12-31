@@ -2,7 +2,7 @@
 //! Until #65 a Node.js converter made the same tree and the same codes (only the deflate library differed); this is the one converter now.
 use crate::codec::{self, Codec, Model};
 use crate::crew::{each, me, sum};
-use crate::input::{self, Input, Sort, RECORD};
+use crate::input::{self, Input, Sort, Stats, RECORD};
 use crate::node::{self, Coder, Coding, Color, Field, Region};
 use crate::tree::{self, Thin, Tile, GRID, KMAX, PER};
 use crate::util::*;
@@ -17,6 +17,7 @@ const USAGE: &str = "usage: srp-convert a.laz[,b.laz] [name=c.laz ...] out.srp
   files joined by \",\" form one survey; every further argument is a separate layer, e.g. 2019=old.laz 2024=new.laz
   --page=N  nodes per index page (default: 1024 when this conversion makes more than 4096 nodes, else 4096)
   --no-overlap    keep overlapping strips in one tree    --box=minx,miny,maxx,maxy
+  --stats         put ranges and counts per class and return number into the index
   --dump=dir  also write the records node by node: rec.bin and nodes.json
   --threads=N  CPU cores to use (default: all, at most 8). Fewer cores also need less memory";
 /// points in a tile, roughly
@@ -28,6 +29,7 @@ struct Options {
     page: Option<usize>,
     overlap: bool,
     clip: Option<[f64; 4]>,
+    stats: bool,
     cores: usize,
     dump: Option<PathBuf>,
     append: bool,
@@ -38,7 +40,7 @@ fn options(mut args: Vec<String>) -> Res<Option<Options>> {
         args.remove(0);
     }
     let mut dump = None;
-    let (mut list, mut page, mut overlap, mut clip) = (vec![], None, true, None);
+    let (mut list, mut page, mut overlap, mut clip, mut stats) = (vec![], None, true, None, false);
     let mut cores = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
     for a in args {
         let Some(o) = a.strip_prefix("--") else {
@@ -51,6 +53,7 @@ fn options(mut args: Vec<String>) -> Res<Option<Options>> {
             "page" => page = Some(v.parse().ok().filter(|&v| v > 0).ok_or_else(bad)?),
             "threads" => cores = v.parse().ok().filter(|&v| v > 0).ok_or_else(bad)?,
             "no-overlap" => overlap = false,
+            "stats" => stats = true,
             "dump" if !v.is_empty() => dump = Some(PathBuf::from(v)),
             "box" => {
                 let b: Vec<f64> = v.split(',').map(str::parse).collect::<Result<_, _>>().map_err(|_| bad())?;
@@ -74,7 +77,7 @@ fn options(mut args: Vec<String>) -> Res<Option<Options>> {
         };
         (name, files.split(',').map(String::from).collect())
     }).collect();
-    Ok(Some(Options { surveys, out, page, overlap, clip, cores, dump, append }))
+    Ok(Some(Options { surveys, out, page, overlap, clip, stats, cores, dump, append }))
 }
 
 /// args: as on the command line, without the name of the program
@@ -177,7 +180,7 @@ async fn convert(o: Options) -> Res<()> {
     let (grid, side, mut bins, mut tiles) = loop {
         deep = deep.min(root - 1);
         let (grid, side) = (1i64 << deep, root - deep);
-        let sort = Sort { inputs: &inputs, plain: &plain, rl, min: mn, side, grid, rgb, gps, every, clip };
+        let sort = Sort { inputs: &inputs, plain: &plain, rl, min: mn, side, grid, rgb, gps, every, stats: o.stats, clip };
         let bins = each(&mut idle, &jobs, |_, j| sort.bin(j, &runs)).await?;
         let mut by: HashMap<u32, Tile> = HashMap::new();
         for b in &bins {
@@ -363,7 +366,8 @@ async fn convert(o: Options) -> Res<()> {
         return Ok(());
     }
     let names: Vec<String> = o.surveys.iter().map(|s| s.0.clone()).collect();
-    let line = layout::Survey { inputs: &inputs, names: &names, trees: &trees, nodes: &nodes, coded: &coded, color: &coding.color, fields: &coding.fields, clock: &coding.clock, steps: &coding.steps, model: &model, attrs: &attrs, points, min: mn, max: mx, root, step0, page: o.page }.write(&place.as_ref().map_or(o.out.clone(), |p| p.draft(&temp)), o.append, &codes)?;
+    let stats = o.stats.then(|| Stats::json(bins.iter().map(|b| &b.stats), old)).unwrap_or_default();
+    let line = layout::Survey { inputs: &inputs, names: &names, trees: &trees, nodes: &nodes, coded: &coded, color: &coding.color, fields: &coding.fields, clock: &coding.clock, steps: &coding.steps, model: &model, attrs: &attrs, points, min: mn, max: mx, root, step0, page: o.page, stats: &stats }.write(&place.as_ref().map_or(o.out.clone(), |p| p.draft(&temp)), o.append, &codes)?;
     if let Some(p) = &place {
         p.finish(&temp)?;
     }

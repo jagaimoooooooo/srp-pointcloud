@@ -1,5 +1,5 @@
 """lib/python: 変換、追記、検査、復元を Python から呼び、点のレコードが戻ることと、失敗が例外になることを確かめる"""
-import os, sys, tempfile
+import os, struct, sys, tempfile, zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'lib', 'python'))
 import srp_convert as srp
@@ -42,6 +42,11 @@ with tempfile.TemporaryDirectory() as d:
     assert srp.restore('z.srp', 'back.las') + srp.restore('z.srp', 'back2.las', 1) == 16000
     srp.convert('a=1.las', 'c.srp', box=(0, 0, 200, 400), dump='nodes')
     assert 0 < srp.verify('c.srp').points < 9000 and os.path.isfile(os.path.join('nodes', 'rec.bin'))
+
+    srp.convert('a=1.las', 's.srp', stats=True)
+    s = open('s.srp', 'rb').read()
+    off, size = struct.unpack_from('<QI', s, 88)
+    assert b'"stats":{' in zlib.decompress(s[off:off + size], -15)
 
     assert 'nothing.las' in fails(srp.SrpError, srp.convert, 'nothing.las', 'n.srp')
     fails(srp.SrpError, srp.restore, 'x.srp', 'back.las', 9)
