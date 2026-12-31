@@ -97,7 +97,7 @@ figure{margin:0}.shot{background:var(--deep);border-radius:4px;overflow:clip}.sh
 <tr><td>索引の続き</td><td>大きなデータの深い階層。部分木ごとに分割</td><td>近づいたとき</td></tr>
 <tr><td>検査と復元</td><td>塊ごとのCRC32、元のヘッダーとVLR</td><td>検査、LASへの復元</td></tr>
 <tr><td>追記した計測</td><td>後から足した計測。同じ構造をもう1組つなげる</td><td>その計測を表示するとき</td></tr></tbody></table>
-<p class="note">時期の違う計測も1ファイルに入ります。追記しても、すでにある点は書き換えません。LASの点形式0から10のすべてで、変換して復元した結果が元と一致しました。画面に描く色は上位6ビットから作るので、元の色から255段階で最大2ずれます。点を選ぶと元の色が出ます。</p></div></section>
+<p class="note">時期の違う計測も1ファイルに入ります。追記しても、すでにある点は書き換えません。LASの点形式0から10のすべてで、変換して復元した結果が元と一致しました。画面に描く色は上位6ビットから作るので、元の色から255段階で最大2ずれます。ファイルには元の色が残っていて、LASに戻すと元の値になります。</p></div></section>
 <style>#limits{border-top:1px solid var(--rule);padding-block:var(--s8) var(--s9)}#limits ul{list-style:none;margin:0;padding:0}#limits li{padding-block:var(--s4);border-top:1px solid var(--rule)}#limits li:first-child{border-top:0;padding-top:0}#limits b{display:block;font-size:19px}footer{background:var(--deep);color:var(--on-deep);padding-block:var(--s7);font-size:15px}footer .w{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:var(--s5)}footer strong{font-size:40px;font-weight:900;line-height:1}footer p+p{margin-top:var(--s2)}@media(max-width:700px){footer .w{grid-template-columns:minmax(0,1fr)}}</style>
 <section id="limits"><div class="w two"><h2><span>使う前に</span><span>知っておくこと</span></h2><ul><li><b>開けるソフトは限られる</b>対応しているのは、このサイトの読み取り処理だけです。原本はLAZかCOPCで残してください。</li><li><b>大きさはCOPCと同じくらい</b>4つのデータで試すと、5%小さい場合から10%大きい場合までありました。</li><li><b>属性の集計には向かない</b>全点の属性を読む処理は、COPCの方が向いています。</li><li><b>仕様はまだ草案</b>版1.0までに互換性が切れることがあります。</li></ul></div></section>
 </main>
