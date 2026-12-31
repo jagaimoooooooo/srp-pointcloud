@@ -163,6 +163,15 @@ async def main():
             for name, opt in (('steps', {}), ('whole nodes with attributes', {'attributes': True}), ('steps with the class', {'attributes': 'class'})):
                 r = await page.evaluate(PLACES, opt)
                 check(f'{name}: every point in its place', r['points'] == 100000 and not r['wrong'] and r['worst'] < .001 and r['pages'] > 0 and r['coarse'] > 0, r)
+            r = await page.evaluate("""async () => { const s = await open_(), H = s.parts[0], io = s.io, page = H.known.filter(q => q.page), nd = H.known.find(q => q.seg.length && q.kids.some(k => k.page)) || H.known.find(q => q.seg.length && q.page); io.heads = [];
+              await s.tile(0, nd, 0); const n = io.reqs; await Promise.all(page.map(q => q.ahead)); const m = io.reqs; for (const q of page) await s.page(0, q); s.destroy();
+              const t = await open_(), G = t.parts[0], get = t.io.get, late = G.known.find(q => q.page); t.io.get = async () => { throw new Error('offline'); }; t.ahead(G, late); t.io.get = get; const again = await t.page(0, late).then(() => 'read', x => x.message); t.destroy(); return [page.length, m - n, io.reqs - m, again]; }""")
+            check('index pages near a tile are read ahead, all in one request, and asked for again after an error (#67)', r[0] > 1 and r[1:] == [1, 0, 'read'], r)
+            r = await page.evaluate("""async () => { const s = await open_(), page = len => ({ page: { off: 0, len }, kids: [], tree: 0 }), out = [];
+              for (const len of [1000, 9e5]) { const end = page(len), chain = [end]; for (let i = 0; i < 3; i++) chain.unshift({ kids: [chain[0]], tree: 0 }); const H = { ...s.parts[0], known: chain, deep: 0 }, asked = []; s.leaf = async q => { asked.push(q); }; s.ahead(H, chain[0]); const far = asked.length; s.ahead(H, chain[2]); out.push(far, asked.length); }
+              delete s.leaf; const bad = page(50), H = { ...s.parts[0], known: [bad], deep: 0 }; let n = 0; s.parts = [H]; s.io.get = async () => { n++; throw new Error('offline'); };
+              s.ahead(H, bad); await new Promise(f => setTimeout(f)); s.ahead(H, bad); await new Promise(f => setTimeout(f)); out.push(n); n = 0; await s.page(0, bad).catch(() => {}); out.push(n); s.destroy(); return out; }""")
+            check('a large index is read ahead only right below a tile, and a page that fails is asked for once, ahead and when needed', r == [1, 2, 0, 1, 1, 1], r)
             r = await page.evaluate(CLASS, 'a.srp')
             want = {f'{i}/{c}': int(k) for i, (rec, at, low) in enumerate(((recs[0], 15, 31), (recs[1], 16, 255))) for c, k in zip(*np.unique(rec[:, at] & low, return_counts=True))}
             check('the class alone, step by step', r['points'] == 100000 and not r['wrong'] and not r['lit'] and not r['read'] and r['hist'] == want, {k: r[k] for k in r if k not in ('hist', 'light')})
