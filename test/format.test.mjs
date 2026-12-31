@@ -70,6 +70,7 @@ test('次の部分が今の部分より後ろに無いファイルは読まな�
   b.set([0x53, 0x52, 0x50, 0x1a, 0, 9]); v.setBigUint64(152, 9000n, true);
   for (const [base, n] of [[0, 0], [0, 9000], [9000, 0], [9000, 18000]]) { next(n); assert.equal(SRP.readHeader(b, base).next, n); }
   for (const [base, n] of [[0, 1], [0, 8999], [9000, 9000], [9000, 100]]) { next(n); assert.throws(() => SRP.readHeader(b, base), /next part/); }
+  v.setBigUint64(152, 0n, true); next(9000); assert.throws(() => SRP.readHeader(b, 9000), /next part/); // 長さも壊れて、自分を指す
 });
 
 test('WebAssemblyの復号器を初期化できる', async () => {
