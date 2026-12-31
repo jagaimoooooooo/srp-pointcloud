@@ -99,7 +99,6 @@ bench/
   decode.mjs     展開だけの速さ（npm run bench:decode）
   load.py        負荷テスト（npm run bench:load）。load.mjs はそのページの中身で、サイトには載せない
   server.mjs     サーバーの負荷（npm run bench:server）。ranges.py は、そこで頼む範囲をブラウザで記録する
-  results/       2026-12-25までの古い計測の記録。もう足さない。新しい結果は .local/ に残り、PR本文に貼る
   .local/        手元の結果（Gitに入れない）
     commits/     前（分かれた時点など）の結果。commit ごと
     last.md      最後の表

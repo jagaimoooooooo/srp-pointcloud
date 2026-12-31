@@ -39,7 +39,7 @@ IN u32 zig(int s) { return (u32)s << 1 ^ (u32)(s >> 31); } IN int zag(u32 z) { r
 
 // ---- looking around. pt: points of a node in stored order. The points of earlier segments are kept row by row in a small grid,
 // so the cells around a point are a few short runs in memory. In the first segment of a node the last OWN points of the segment are looked at.
-// The neighbour rules are part of the format; research/v0.7/codec_knobs.c has the variants that were measured
+// The neighbour rules are part of the format; the variants that were measured: git show 44bb396:research/v0.7/codec_knobs.c
 typedef struct { short a, b, h, _; u32 c; } Pt; // c: g, r - g, b - g
 #define OWN 8
 #define CAP 4096 // points of the grid looked at, at most

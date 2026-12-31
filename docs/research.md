@@ -31,4 +31,4 @@ Schützら2022とGoelら2024は公開ページを開いて確認し、ほかは�
 
 ![割合で減らす方法と、間隔をそろえる方法の比較](images/thinning-compare.png)
 
-実験に使ったコードは `research/` にあります。
+実験に使ったコードは、コミット 44bb396 の `research/` にあります（一覧は `git show 44bb396:research/README.md`）。今のツリーには入れていません。

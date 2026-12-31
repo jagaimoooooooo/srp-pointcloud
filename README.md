@@ -51,15 +51,14 @@ SRPは途中の段を粗い座標で描くので、位置の精度は同じで�
 | 場所 | 内容 |
 | --- | --- |
 | `format/` | 形式の定義。[仕様書](format/SPEC.md) |
-| `lib/` | [共有ライブラリ](lib/README.md)。`core/` は読み書きと圧縮（ブラウザ・Node共用、依存なし）、`node/` は変換、追記、検査、復元、`cesium/` はCesiumJSで表示する部品 |
+| `lib/` | [共有ライブラリ](lib/README.md)。`core/` は読み書きと圧縮（ブラウザ・Node共用、依存なし）、`rust/` は変換ツール `srp-convert`、`node/` はNode.jsで読む検査と復元、`cesium/` はCesiumJSで表示する部品 |
 | `viewer/` | [ビューワー](viewer/README.md)。公式サイトと、COPC・3D Tiles・SRPの比較デモ。そのまま静的サーバーに置ける |
 | `examples/` | [使用例](examples/README.md)。CesiumJSでの表示 |
 | `test/` | 往復試験、デモデータの照合、ブラウザでの表示確認 |
-| `bench/` | 計測ツールと結果 |
+| `bench/` | 計測ツール |
 | `scripts/` | `viewer/` の生成物、デモデータ、配布用zipの作成と、範囲取得に対応した開発サーバー |
 | `.claude/` | Claude用の[開発の約束](.claude/CLAUDE.md) |
 | `docs/` | 設計書、計測、要件、調べた文献、開発の進め方を決めた理由 |
-| `research/` | 採用を決めるまでの実験コード（当時のまま） |
 | `output.md` | 判断が必要な点と、次の改良案 |
 | `CHANGELOG.md` | 版ごとの変更 |
 
