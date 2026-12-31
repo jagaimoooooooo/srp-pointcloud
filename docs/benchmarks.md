@@ -4,7 +4,7 @@
 
 ## 静岡08ND8704（版0.8の草案、比較デモを静岡に一本化した後）
 
-生の値は `git show 44bb396:bench/results/2026-12-25-shizuoka.jsonl`。これからの改良はこの値と比べる。
+生の値は `git show 44bb396:bench/results/2026-12-25-shizuoka.jsonl`。これからの改良は `docs/metrics.md` の CesiumJS の値と比べる。
 
 - 点群：VIRTUAL SHIZUOKA の図郭08ND8704（静岡駅周辺の400 m × 300 m、7,629,355点）を、`scripts/to_format7.py` で点の形式7に移したもの。区画は並べない（1区画）。3形式とも、同じ点、同じ八分木、同じ描画処理（`npm run build:demo -- --source 08ND8704_org.laz`）
 - 動きと設定：下のAutzenの計測と同じ。約14秒の飛行と5回の視点移動、上限200万点、目標間隔1.5画素、模擬回線
