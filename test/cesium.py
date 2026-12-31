@@ -24,7 +24,7 @@ SHOW = """async ([opt, sse]) => { const s = await open_(opt), t = await s.tilese
  const end = performance.now() + 60000; let calm = 0; while (calm < 5 && performance.now() < end) { viewer.render(); await new Promise(r => setTimeout(r, 5)); calm = t.tilesLoaded && !s.busy ? calm + 1 : 0; } Object.assign(window, { s, t }); return { shown: t.statistics.numberOfPointsSelected, total: s.parts.reduce((n, H) => n + H.points, 0), layers: s.parts.flatMap(H => H.info.layers.map(l => l.name)), done: calm >= 5, bad }; }"""
 
 # the class alone (#4): the tiles are steps without intensity, their classes are those of the whole-node tiles, which have the intensity as well
-CLASS = """async () => { const o = { Cesium, project: M.japanPlane(8) }, open = attributes => M.SrpSource.open('a.srp', { ...o, attributes }), whole = await open(true), alone = await open('class'), hist = {}, light = {}; let points = 0, wrong = 0, lit = 0;
+CLASS = """async file => { const o = { Cesium, project: M.japanPlane(8) }, open = attributes => M.SrpSource.open(file, { ...o, attributes }), whole = await open(true), alone = await open('class'), hist = {}, light = {}; let points = 0, wrong = 0, lit = 0;
   const values = g => { const l = new DataView(g).getUint32(12, true), J = JSON.parse(new TextDecoder().decode(new Uint8Array(g, 20, l))), v = J.bufferViews[2], n = J.accessors[2].count; return new Uint16Array(g, 28 + l + v.byteOffset, 2 * n); };
   const all = async (s, p, nd, part) => values(await s.tile(p, nd, part)), load = async (p, a, b) => { if (a.page) { await whole.page(p, a); await alone.page(p, b); }
     if (a.seg.length) { const w = await all(whole, p, a, 'all'); let i = 0; for (const k of b.seg.keys()) { const c = await all(alone, p, b, String(k)); for (let j = 0; j < c.length; j += 2, i += 2) { wrong += c[j] !== w[i]; lit += c[j + 1]; const h = p + '/' + c[j]; hist[h] = (hist[h] || 0) + 1; const q = p + '/' + w[i + 1]; light[q] = (light[q] || 0) + 1; } } wrong += i !== w.length; points += i / 2; }
@@ -75,6 +75,13 @@ async def main():
         tool('append', p('a.srp'), 'new=' + p('b.las'))
         make(p('small.las'), 3, 0, 4, n=1000)
         tool('convert', p('small.las'), p('small.srp'))
+        # no RGB, and an intensity that fits into 8 bits, here the upper ones: the file has no intensity column, the colour is the intensity (#139)
+        grey = make(p('grey.las'), 1, 0, 4, n=5000)
+        grey[:, 12] = 0
+        with open(p('grey.las'), 'r+b') as f:
+            f.seek(-grey.size, 2)
+            f.write(grey.tobytes())
+        tool('convert', p('grey.las'), p('grey.srp'))
         shutil.copytree(os.path.join(ROOT, 'lib'), p('lib'))
         shutil.copytree(os.path.join(ROOT, 'node_modules', 'cesium', 'Build', 'Cesium'), p('cesium'))
         with open(p('index.html'), 'w', encoding='utf-8') as f:
@@ -95,11 +102,14 @@ async def main():
             for name, opt in (('steps', {}), ('whole nodes with attributes', {'attributes': True}), ('steps with the class', {'attributes': 'class'})):
                 r = await page.evaluate(PLACES, opt)
                 check(f'{name}: every point in its place', r['points'] == 100000 and not r['wrong'] and r['worst'] < .001 and r['pages'] > 0 and r['coarse'] > 0, r)
-            r = await page.evaluate(CLASS)
+            r = await page.evaluate(CLASS, 'a.srp')
             want = {f'{i}/{c}': int(k) for i, (rec, at, low) in enumerate(((recs[0], 15, 31), (recs[1], 16, 255))) for c, k in zip(*np.unique(rec[:, at] & low, return_counts=True))}
             check('the class alone, step by step', r['points'] == 100000 and not r['wrong'] and not r['lit'] and r['hist'] == want, {k: r[k] for k in ('points', 'wrong', 'lit')})
             want = {f'{i}/{c}': int(k) for i, rec in enumerate(recs) for c, k in zip(*np.unique(rec[:, 12:14].copy().view('<u2'), return_counts=True))}
             check('whole nodes carry the intensity', r['light'] == want, len(want))
+            r = await page.evaluate(CLASS, 'grey.srp')
+            want = {f'0/{c}': int(k) for c, k in zip(*np.unique(grey[:, 12:14].copy().view('<u2'), return_counts=True))}
+            check('whole nodes carry an intensity that is only in the colour', r['light'] == want and not r['wrong'] and not r['lit'], len(want))
             r = await page.evaluate(SHOW, [{'layers': ['new']}, .0001])
             check('one layer alone', r['done'] and not r['bad'] and r['shown'] == 30000, r)
             r = await page.evaluate(SHOW, [{'attributes': 'class'}, .0001])
