@@ -1,9 +1,9 @@
 """lib/cesium in a real browser with the CesiumJS of node_modules: a file with a split index and an appended survey is shown
 completely, every point is in its place, and a click gives the record of the source file. usage: python3 test/cesium.py"""
-import asyncio, os, shutil, struct, subprocess, sys, tempfile
+import asyncio, os, re, shutil, struct, subprocess, sys, tempfile
 import numpy as np
 from playwright.async_api import async_playwright
-from browser import WINDOWS_CHROME, serve
+from browser import WINDOWS_CHROME, Handler, serve
 from las import NATIVE as PROG, make
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
@@ -36,6 +36,24 @@ PICK = """async () => { const out = []; for (const [p, H] of s.parts.entries()) 
  const away = await s.pick(new Cesium.Ray(s.place(s.parts[0], 0, 0, 1e6), Cesium.Cartesian3.normalize(s.place(s.parts[0], 0, 0, 1e6), new Cesium.Cartesian3()))); return { out, away }; }"""
 
 
+class Odd(Handler):
+    """a server or a proxy that answers some requests for a byte range of the .srp file with other bytes"""
+    after = wrong = asked = 0  # the requests after+1 to after+wrong get the bytes 16 further on, as many as asked for
+    header = True  # False: hidden, as from another origin without Access-Control-Expose-Headers
+
+    def do_GET(self):
+        m = re.match(r'bytes=(\d+)-(\d+)', self.headers.get('Range') or '')
+        if m:
+            Odd.asked += 1
+            if Odd.after < Odd.asked <= Odd.after + Odd.wrong:
+                self.headers.replace_header('Range', f'bytes={int(m[1]) + 16}-{int(m[2]) + 16}')
+        super().do_GET()
+
+    def send_header(self, k, v):
+        if Odd.header or k != 'Content-Range':
+            super().send_header(k, v)
+
+
 async def main():
     failed = []
 
@@ -62,10 +80,10 @@ async def main():
             browser = await pw.chromium.launch(executable_path=path, args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
             errors = []
 
-            async def view(ranged=True):
+            async def view(ranged=True, kind=Handler):
                 page = await browser.new_page(viewport={'width': 640, 'height': 400})
                 page.on('pageerror', lambda e: errors.append(str(e)))
-                await page.goto(serve(T, ranged))
+                await page.goto(serve(T, ranged, kind))
                 await page.wait_for_function('window.ready', timeout=60000)
                 return page
 
@@ -99,6 +117,20 @@ async def main():
             page = await view(ranged=False)
             r = await page.evaluate("open_().then(() => 'opened', x => x.message)")
             check('a server without byte ranges is reported', 'byte ranges' in r, r)
+            page = await view(kind=Odd)
+            all_of_it = SHOW.replace('60000', '20000'), [{}, .0001]
+            for name, after, wrong, header in (('the file opens after one wrong answer', 0, 1, True), ('tiles come after a wrong answer', 2, 1, True), ('a server that hides Content-Range', 0, 0, False)):
+                Odd.after, Odd.wrong, Odd.header, Odd.asked = after, wrong, header, 0
+                r = await page.evaluate(*all_of_it)
+                check(name, r['done'] and not r['bad'] and r['shown'] == r['total'] == 100000 and Odd.asked > after + wrong, r)
+            Odd.after, Odd.wrong, Odd.header, Odd.asked = 0, 99, True, 0
+            r = await page.evaluate("open_().then(() => 'opened', x => x.message)")
+            check('other bytes than those asked for are reported', 'other bytes' in r and Odd.asked == 4, r)
+            Odd.wrong = 0
+            r = await page.evaluate("async () => { const s = await open_(), nd = s.parts[0].known.find(q => q.seg.length); window.one = () => s.tile(0, nd, '0').then(() => 'read', x => x.message); }")
+            Odd.wrong, Odd.asked = 99, 0
+            r = await page.evaluate('one()')
+            check('and never become a tile', 'other bytes' in r and Odd.asked >= 4, r)
             check('no errors in the page', not errors, errors)
             await browser.close()
     print('failed:', failed or 'none')
