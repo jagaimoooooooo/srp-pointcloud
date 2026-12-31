@@ -1,6 +1,6 @@
 """lib/cesium in a real browser with the CesiumJS of node_modules: a file with a split index and an appended survey is shown
 completely, every point is in its place, and a click gives the record of the source file. usage: python3 test/cesium.py"""
-import asyncio, os, re, shutil, struct, subprocess, sys, tempfile
+import asyncio, os, re, shutil, struct, subprocess, sys, tempfile, threading, time
 import numpy as np
 from playwright.async_api import async_playwright
 from browser import WINDOWS_CHROME, Handler, serve
@@ -36,17 +36,50 @@ PICK = """async () => { const out = []; for (const [p, H] of s.parts.entries()) 
  const away = await s.pick(new Cesium.Ray(s.place(s.parts[0], 0, 0, 1e6), Cesium.Cartesian3.normalize(s.place(s.parts[0], 0, 0, 1e6), new Cesium.Cartesian3()))); return { out, away }; }"""
 
 
+class Slow:
+    """writes in ten pieces, .15 s apart"""
+    def __init__(self, f):
+        self.f = f
+
+    def write(self, b):
+        for i in range(0, len(b), max(1, len(b) // 10)) if len(b) > 9999 else [None]:
+            if i is None:
+                return self.f.write(b)
+            self.f.write(b[i:i + max(1, len(b) // 10)])
+            self.f.flush()
+            time.sleep(.15)
+
+    def __getattr__(self, k):
+        return getattr(self.f, k)
+
+
 class Odd(Handler):
     """a server or a proxy that answers some requests for a byte range of the .srp file with other bytes"""
     after = wrong = asked = 0  # the requests after+1 to after+wrong get the bytes 16 further on, as many as asked for
+    silent = 0  # the requests after+1 to after+silent stay without an answer, or with a part of it
+    part = slow = False  # slow: the answers come in pieces, over a longer time than `stall`
+    over = threading.Event()
     header = True  # False: hidden, as from another origin without Access-Control-Expose-Headers. '*': the size of the file is not told
 
     def do_GET(self):
         m = re.match(r'bytes=(\d+)-(\d+)', self.headers.get('Range') or '')
         if m:
             Odd.asked += 1
+            if Odd.after < Odd.asked <= Odd.after + Odd.silent:
+                if Odd.part:  # the head and a part of the bytes, then nothing
+                    self.send_response(206)
+                    self.send_header('Content-Range', f'bytes {m[1]}-{m[2]}/99999999')
+                    self.send_header('Content-Length', str(int(m[2]) - int(m[1]) + 1))
+                    self.end_headers()
+                    with open(self.translate_path(self.path), 'rb') as f:
+                        f.seek(int(m[1]))
+                        self.wfile.write(f.read(100))
+                        self.wfile.flush()
+                return Odd.over.wait(60)
             if Odd.after < Odd.asked <= Odd.after + Odd.wrong:
                 self.headers.replace_header('Range', f'bytes={int(m[1]) + 16}-{int(m[2]) + 16}')
+        if m and Odd.slow:
+            self.wfile = Slow(self.wfile)
         super().do_GET()
 
     def send_header(self, k, v):
@@ -138,6 +171,23 @@ async def main():
             Odd.wrong, Odd.asked = 99, 0
             r = await page.evaluate('one()')
             check('and never become a tile', 'other bytes' in r and Odd.asked >= 4, r)
+            Odd.wrong, stall = 0, {'stall': .7}
+            for part in (False, True):
+                Odd.part, what = part, 'half an answer' if part else 'no answer'
+                for name, after in (('the file opens', 0), ('all tiles come', 2)):
+                    Odd.after, Odd.silent, Odd.asked = after, 1, 0
+                    r = await page.evaluate(all_of_it[0], [stall, .0001])
+                    check(f'{what} once: {name}', r['done'] and not r['bad'] and r['shown'] == r['total'] == 100000, r)
+                Odd.after, Odd.silent, Odd.asked = 0, 99, 0
+                r = await page.evaluate("open_({ stall: .7 }).then(() => 'opened', x => x.message)")
+                check(f'{what} again and again is reported', 'sent nothing' in r and Odd.asked == 4, r)
+                r = await page.evaluate("""async () => { const io = new s.io.constructor(s.url, 6e4), t = performance.now(), x = io.raw(0, 60000).then(() => 'read', e => e.name); setTimeout(() => io.stop.abort(), 200); return [await x, performance.now() - t]; }""")
+                check(f'{what}: destroy() ends it at once, and no request follows', r[0] == 'AbortError' and r[1] < 2000 and Odd.asked == 5, r)
+            Odd.silent, Odd.part, Odd.slow, Odd.asked = 0, False, True, 0
+            r = await page.evaluate("async () => { const io = new s.io.constructor(s.url, 700), t = performance.now(); return [(await io.raw(0, 60000)).length, performance.now() - t]; }")
+            check('a slow answer that goes on is not given up', r[0] == 60000 and r[1] > 1000 and Odd.asked == 1, r)
+            Odd.slow = False
+            Odd.over.set()
             check('no errors in the page', not errors, errors)
             await browser.close()
     print('failed:', failed or 'none')
