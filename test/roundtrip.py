@@ -168,6 +168,21 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         got = json.loads(x[4:4 + struct.unpack_from('<I', x)[0]]).get('extra')
     check('extra bytes described in an EVLR are in the index', got == [{'name': 'Amplitude', 'type': 'u16', 'offset': 38}], c.stderr[-300:])
 
+    make(p('a.las'), 7, 0, 87)  # the coordinate system in an EVLR, as LAS 1.4 allows (#184)
+    text = b'PROJCS["test"]\0'
+    b = bytearray(load(p('a.las')))
+    struct.pack_into('<QI', b, 235, len(b), 1)
+    b += struct.pack('<H16sHQ32s', 0, b'LASF_Projection', 2112, len(text), b'') + text
+    with open(p('wkt.las'), 'wb') as f:
+        f.write(b)
+    c = run('convert', p('wkt.las'), p('wkt.srp'))
+    s = load(p('wkt.srp')) if c.returncode == 0 else None
+    wkt = None
+    if s:
+        off, size = struct.unpack_from('<QI', s, 88)
+        d = zlib.decompressobj(-15).decompress(s[off:off + size])
+        wkt = json.loads(d[4:4 + struct.unpack_from('<I', d)[0]])['wkt']
+    check('a coordinate system in an EVLR is in the index', wkt == 'PROJCS["test"]', c.stderr[-300:])
     for pf in (4, 5, 9, 10):
         rec = make(p('a.las'), pf, 0, 90 + pf)
         whole_las, end = load(p('a.las')), (375 if pf > 5 else 235) + rec.size
