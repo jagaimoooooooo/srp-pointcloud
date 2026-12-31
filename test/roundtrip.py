@@ -433,6 +433,11 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         put('back.las', las)
         r = prog('restore', k('link.srp'), k('back.las'))
         check('restore fails half way: the older file stays', r.returncode != 0 and load(k('back.las')) == las and names() == before, r.stderr[-300:])
+        node = lambda out: subprocess.run(['node', os.path.join(SRC, 'restore.mjs'), k('link.srp'), k(out)], capture_output=True, text=True, timeout=120)
+        r = node('back.las')  # the Node.js tool too (#162)
+        check('restore.mjs fails half way: the older file stays', r.returncode != 0 and load(k('back.las')) == las and names() == before, r.stderr[-300:])
+        r = node('old.srp')
+        check('restore.mjs onto an SRP file is refused', r.returncode != 0 and 'there is an SRP file' in r.stderr and load(k('old.srp')) == srp and names() == before, r.stderr[-300:])
         if os.name != 'nt':
             import resource
             make(k('new.las'), 7, 0, 63, 20000)
