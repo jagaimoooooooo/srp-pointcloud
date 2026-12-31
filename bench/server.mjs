@@ -27,7 +27,7 @@ async function client({ url, steps, alone, size, cold, pause, insecure, count },
   // a lost connection (a server that restarts, or that ends each one after so many requests), 429, 5xx and a wrong range (past the caches, #175): again up to 3 times, with the pauses of srp-cesium.mjs
   const get = async (a, b, n) => { const t = now(); let head = 0, reload = false; for (let k = 0; ; k++) { let x; try { if (!s || s.closed || s.destroyed) await connect(); x = await ask(a, b, n, v => { head = v; }, reload); } catch (e) { x = { why: `connection: ${e.code || e.message}`, lost: true }; }
       if (!x) return out.req.push([head - t, now() - t]); if (!x.lost || k === 3) return fail(x.why); out.again++; reload = x.lost === 'reload'; await sleep(400 * 2 ** k); } };
-  let n = 0; for (const [i, list] of steps.entries()) { const t = i ? now() : t0, left = [...list], before = bad; if (!i) for (const r of left.splice(0, alone)) await get(...r, n++);
+  let n = 0; for (const [i, list] of steps.entries()) { const t = i ? now() : t0, left = [...list], before = bad; if (!i) { const lead = left.splice(0, alone); if (lead.length) await get(...lead.shift(), n++); await Promise.all(lead.map(r => get(...r, n++))); } // the header, then what it tells of (#188)
     await Promise.all(Array.from({ length: AT_ONCE }, async () => { for (let r; (r = left.shift());) await get(...r, n++); }));
     if (bad === before && list.length) { if (i) out.views.push(now() - t); else out.first = now() - t; } if (i < steps.length - 1) await sleep(pause * (.5 + (id * 7 + i * 3) % 10 / 10)); }
   s?.close(); return out;
