@@ -1,16 +1,16 @@
 """lib/cesium in a real browser with the CesiumJS of node_modules: a file with a split index and an appended survey is shown
 completely, every point is in its place, and a click gives the record of the source file. usage: python3 test/cesium.py"""
-import asyncio, os, shutil, struct, subprocess, sys, tempfile
+import asyncio, os, re, shutil, struct, subprocess, sys, tempfile, threading, time
 import numpy as np
 from playwright.async_api import async_playwright
-from browser import WINDOWS_CHROME, serve
+from browser import WINDOWS_CHROME, Handler, serve
 from las import NATIVE as PROG, make
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 HTML = """<!doctype html><div id="map" style="width:640px;height:400px"></div><script>window.CESIUM_BASE_URL='cesium/'</script><script src="cesium/Cesium.js"></script>
 <script type="module">import * as M from './lib/cesium/srp-cesium.mjs'; import * as SRP from './lib/core/format.mjs'; Object.assign(window, { M, SRP });
 window.viewer = new Cesium.Viewer('map', { baseLayer: false, baseLayerPicker: false, geocoder: false, timeline: false, animation: false, infoBox: false, selectionIndicator: false }); viewer.useDefaultRenderLoop = false;
-window.open_ = (o = {}) => M.SrpSource.open('a.srp', { Cesium, project: M.japanPlane(8), geoid: 42, exact: true, ...o }); /* places are checked with the exact bits, off by default since #104 */ window.ready = true;</script>"""
+window.open_ = (o = {}, file = 'a.srp') => M.SrpSource.open(file, { Cesium, project: M.japanPlane(8), geoid: 42, exact: true, ...o }); /* places are checked with the exact bits, off by default since #104 */ window.ready = true;</script>"""
 
 # makes every tile and compares it with the decoder of lib/core: whole numbers must be equal, places within 1 mm of the exact projection
 PLACES = """async opt => { const s = await open_(opt), wasm = await (await fetch('lib/core/codec.wasm')).arrayBuffer(), file = new Uint8Array(await (await fetch('a.srp')).arrayBuffer()), out = { points: 0, wrong: 0, worst: 0, pages: 0, curved: 0, coarse: 0 };
@@ -36,6 +36,63 @@ PICK = """async () => { const out = []; for (const [p, H] of s.parts.entries()) 
  const away = await s.pick(new Cesium.Ray(s.place(s.parts[0], 0, 0, 1e6), Cesium.Cartesian3.normalize(s.place(s.parts[0], 0, 0, 1e6), new Cesium.Cartesian3()))); return { out, away }; }"""
 
 
+class Slow:
+    """writes in ten pieces, .15 s apart"""
+    def __init__(self, f):
+        self.f = f
+
+    def write(self, b):
+        for i in range(0, len(b), max(1, len(b) // 10)) if len(b) > 9999 else [None]:
+            if i is None:
+                return self.f.write(b)
+            self.f.write(b[i:i + max(1, len(b) // 10)])
+            self.f.flush()
+            time.sleep(.15)
+
+    def __getattr__(self, k):
+        return getattr(self.f, k)
+
+
+class Odd(Handler):
+    """a server or a proxy that answers some requests for a byte range of the .srp file with other bytes"""
+    after = wrong = asked = 0  # the requests after+1 to after+wrong get the bytes 16 further on, as many as asked for
+    silent = 0  # the requests after+1 to after+silent stay without an answer, or with a part of it
+    code = 0  # as many requests for codec.wasm stay without an answer
+    part = slow = False  # slow: the answers come in pieces, over a longer time than `stall`
+    over = threading.Event()
+    header = True  # False: hidden, as from another origin without Access-Control-Expose-Headers. '*': the size of the file is not told
+
+    def do_GET(self):
+        m = re.match(r'bytes=(\d+)-(\d+)', self.headers.get('Range') or '')
+        if Odd.code and 'codec.wasm?' in self.path:
+            Odd.code -= 1
+            return Odd.over.wait(60)
+        if m:
+            Odd.asked += 1
+            if Odd.after < Odd.asked <= Odd.after + Odd.silent:
+                if Odd.part:  # the head and a part of the bytes, then nothing
+                    self.send_response(206)
+                    self.send_header('Content-Range', f'bytes {m[1]}-{m[2]}/99999999')
+                    self.send_header('Content-Length', str(int(m[2]) - int(m[1]) + 1))
+                    self.end_headers()
+                    with open(self.translate_path(self.path), 'rb') as f:
+                        f.seek(int(m[1]))
+                        self.wfile.write(f.read(100))
+                        self.wfile.flush()
+                return Odd.over.wait(60)
+            if Odd.after < Odd.asked <= Odd.after + Odd.wrong:
+                self.headers.replace_header('Range', f'bytes={int(m[1]) + 16}-{int(m[2]) + 16}')
+        if m and Odd.slow:
+            self.wfile = Slow(self.wfile)
+        super().do_GET()
+
+    def send_header(self, k, v):
+        if k != 'Content-Range':
+            super().send_header(k, v)
+        elif Odd.header:
+            super().send_header(k, re.sub(r'\d+$', '*', v) if Odd.header == '*' else v)
+
+
 async def main():
     failed = []
 
@@ -53,6 +110,8 @@ async def main():
         recs[0][10:, :12] = (recs[0][10:, :12].copy().view('<i4') * 10).view('u1').reshape(-1, 12)
         tool('convert', 'old=' + p('few.las') + ',' + p('a.las'), p('a.srp'), '--page=1')
         tool('append', p('a.srp'), 'new=' + p('b.las'))
+        make(p('small.las'), 3, 0, 4, n=1000)
+        tool('convert', p('small.las'), p('small.srp'))
         # no RGB, and an intensity that fits into 8 bits, here the upper ones: the file has no intensity column, the colour is the intensity (#139)
         grey = make(p('grey.las'), 1, 0, 4, n=5000)
         grey[:, 12] = 0
@@ -69,10 +128,10 @@ async def main():
             browser = await pw.chromium.launch(executable_path=path, args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
             errors = []
 
-            async def view(ranged=True):
+            async def view(ranged=True, kind=Handler):
                 page = await browser.new_page(viewport={'width': 640, 'height': 400})
                 page.on('pageerror', lambda e: errors.append(str(e)))
-                await page.goto(serve(T, ranged))
+                await page.goto(serve(T, ranged, kind))
                 await page.wait_for_function('window.ready', timeout=60000)
                 return page
 
@@ -109,6 +168,47 @@ async def main():
             page = await view(ranged=False)
             r = await page.evaluate("open_().then(() => 'opened', x => x.message)")
             check('a server without byte ranges is reported', 'byte ranges' in r, r)
+            page = await view(kind=Odd)
+            all_of_it = SHOW.replace('60000', '20000'), [{}, .0001]
+            for name, after, wrong, header in (('the file opens after one wrong answer', 0, 1, True), ('tiles come after a wrong answer', 2, 1, True), ('a server that hides Content-Range', 0, 0, False)):
+                Odd.after, Odd.wrong, Odd.header, Odd.asked = after, wrong, header, 0
+                r = await page.evaluate(*all_of_it)
+                check(name, r['done'] and not r['bad'] and r['shown'] == r['total'] == 100000 and Odd.asked > after + wrong, r)
+            Odd.header = '*'
+            r = await page.evaluate("open_({}, 'small.srp').then(s => s.parts[0].points, x => x.message)")
+            check('a file below 64 KB, its size not told', r == 1000 and os.path.getsize(p('small.srp')) < 65536, r)
+            Odd.after, Odd.wrong, Odd.header, Odd.asked = 0, 99, True, 0
+            r = await page.evaluate("open_().then(() => 'opened', x => x.message)")
+            check('other bytes than those asked for are reported', 'other bytes' in r and Odd.asked == 4, r)
+            Odd.wrong = 0
+            r = await page.evaluate("async () => { const s = await open_(), nd = s.parts[0].known.find(q => q.seg.length); window.one = () => s.tile(0, nd, '0').then(() => 'read', x => x.message); }")
+            Odd.wrong, Odd.asked = 99, 0
+            r = await page.evaluate('one()')
+            check('and never become a tile', 'other bytes' in r and Odd.asked >= 4, r)
+            Odd.wrong, stall = 0, {'stall': .7}
+            for part in (False, True):
+                Odd.part, what = part, 'half an answer' if part else 'no answer'
+                for name, after in (('the file opens', 0), ('all tiles come', 2)):
+                    Odd.after, Odd.silent, Odd.asked = after, 1, 0
+                    r = await page.evaluate(all_of_it[0], [stall, .0001])
+                    check(f'{what} once: {name}', r['done'] and not r['bad'] and r['shown'] == r['total'] == 100000, r)
+                Odd.after, Odd.silent, Odd.asked = 0, 99, 0
+                r = await page.evaluate("open_({ stall: .7 }).then(() => 'opened', x => x.message)")
+                check(f'{what} again and again is reported', 'sent nothing' in r and Odd.asked == 4, r)
+                r = await page.evaluate("""async () => { const io = new s.io.constructor(s.url, 60), t = performance.now(), x = io.raw(0, 60000).then(() => 'read', e => e.name); setTimeout(() => io.stop.abort(), 200); return [await x, performance.now() - t]; }""")
+                check(f'{what}: destroy() ends it at once, and no request follows', r[0] == 'AbortError' and r[1] < 2000 and Odd.asked == 5, r)
+            Odd.silent, Odd.part, Odd.asked = 1, False, 0
+            r = await page.evaluate("""async () => { const io = new s.io.constructor(s.url, .5), other = new s.io.constructor(s.url + '?other', 0) /* the browser queues requests for one address */, t = performance.now(); let on = true; const x = io.raw(0, 9).then(() => { on = false; return performance.now() - t; });
+              await new Promise(ok => setTimeout(ok, 50)); while (on) { await other.raw(0, 9); await new Promise(ok => setTimeout(ok, 50)); } return x; }""")
+            check('while other bytes come, a silent request waits longer, but not for ever', 4900 < r < 9000, r)
+            Odd.code = 1
+            r = await page.evaluate("new s.io.constructor(s.url, .7).load(new URL('lib/core/codec.wasm?once', location.href).href).then(b => b.length, x => x.message)")
+            check('no answer once for codec.wasm', r == os.path.getsize(p('lib/core/codec.wasm')) and Odd.code == 0, r)
+            Odd.silent, Odd.slow, Odd.asked = 0, True, 0
+            r = await page.evaluate("async () => { const io = new s.io.constructor(s.url, .7), t = performance.now(); return [(await io.raw(0, 60000)).length, performance.now() - t]; }")
+            check('a slow answer that goes on is not given up', r[0] == 60000 and r[1] > 1000 and Odd.asked == 1, r)
+            Odd.slow = False
+            Odd.over.set()
             check('no errors in the page', not errors, errors)
             await browser.close()
     print('failed:', failed or 'none')
