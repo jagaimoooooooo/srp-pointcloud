@@ -326,6 +326,15 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     ok, note = intact(p('h.srp'))
     check('a part of version 0.10 behind older ones', r.returncode == 0 and ok and ' 3 parts' in note, r.stderr[-300:] + note)
 
+    rec = make(p('e.las'), 2, 0, 46, 20000)  # 8-bit colours: they sit in the lower bytes
+    rec[:, 21:26:2] = 0
+    b = load(p('e.las'))
+    with open(p('e.las'), 'wb') as f:
+        f.write(b[:-rec.size] + rec.tobytes())
+    run('convert', p('e.las'), p('e.srp'))
+    run('restore', p('e.srp'), p('b.las'))
+    check('8-bit colours restore', same(rec, body(load(p('b.las')))))
+
     make(p('s.las'), 3, 0, 9, 3)
     run('convert', p('s.las'), p('s.srp'))
     check('file with 3 points', *intact(p('s.srp')))

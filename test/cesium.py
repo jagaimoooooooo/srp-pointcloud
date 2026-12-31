@@ -40,7 +40,7 @@ DIE = """(() => { const post = Worker.prototype.postMessage; window.started = 0;
 TILES = """async ([which, n, patience = 6e4]) => { const s = await open_(), H = s.parts[0]; for (let i = 0; i < H.known.length; i++) if (H.known[i].page) await s.page(0, H.known[i]); const list = H.known.filter(q => q.seg.length).slice(0, n), get = nd => s.tile(0, nd, '0').then(g => SRP.crc32(new Uint8Array(g)), x => x.message), want = []; for (const nd of list) want.push(await get(nd));
   M.SrpSource.patience = patience; window.started = 0; window.ids = list.map(q => q.id); window.which = eval(which); const got = await Promise.all(list.map(get)); window.which = () => null; const after = await get(list[0]), out = { same: got.filter((v, i) => v === want[i]).length, bad: [...new Set(got.filter(v => typeof v === 'string'))], started, pool: s.pool.length, after: after === want[0] ? 'ok' : after, waiting: s.wait.size }; M.SrpSource.patience = 6e4; s.destroy(); return out; }"""
 
-PICK = """async () => { const out = []; for (const [p, H] of s.parts.entries()) for (const nd of H.known.filter(q => q.used).slice(0, 3)) { const wasm = await (await fetch('lib/core/codec.wasm')).arrayBuffer(), K = await SRP.createCodec(wasm); K.setModel(H.model); const file = new Uint8Array(await (await fetch('a.srp')).arrayBuffer()), r = K.decode(nd.seg.map((o, q) => file.subarray(o, o + nd.segLen[q])), nd.count, nd), low = SRP.decodeFine(file.subarray(nd.fine, nd.fine + nd.fineLen), nd.n, nd.lb, nd.grid, r.pos), j = nd.count[0] >> 1, raw = [0, 1, 2].map(c => SRP.nodeOrigin(H, nd, c) + (r.pos[j] >>> 10 * c & 1023) * 2 ** nd.lb + low[3 * j + c]), to = s.place(H, ...raw), up = Cesium.Cartesian3.normalize(to, new Cesium.Cartesian3()), from = Cesium.Cartesian3.add(to, Cesium.Cartesian3.multiplyByScalar(up, 100, new Cesium.Cartesian3()), new Cesium.Cartesian3()), ray = new Cesium.Ray(from, Cesium.Cartesian3.negate(up, up)), h = await s.pick(ray, { angle: 1e-6 }); out.push({ want: raw, part: p, got: h && { raw: h.raw, part: h.part, a: { intensity: h.attributes.intensity, class: h.attributes.class, source: h.attributes.source, user: h.attributes.user }, off: Cesium.Cartesian3.distance(h.position, to) } }); }
+PICK = """async () => { const out = []; for (const [p, H] of s.parts.entries()) for (const nd of H.known.filter(q => q.used).slice(0, 3)) { const wasm = await (await fetch('lib/core/codec.wasm')).arrayBuffer(), K = await SRP.createCodec(wasm); K.setModel(H.model); const file = new Uint8Array(await (await fetch('a.srp')).arrayBuffer()), r = K.decode(nd.seg.map((o, q) => file.subarray(o, o + nd.segLen[q])), nd.count, nd), low = SRP.decodeFine(file.subarray(nd.fine, nd.fine + nd.fineLen), nd.n, nd.lb, nd.grid, r.pos), j = nd.count[0] >> 1, raw = [0, 1, 2].map(c => SRP.nodeOrigin(H, nd, c) + (r.pos[j] >>> 10 * c & 1023) * 2 ** nd.lb + low[3 * j + c]), to = s.place(H, ...raw), up = Cesium.Cartesian3.normalize(to, new Cesium.Cartesian3()), from = Cesium.Cartesian3.add(to, Cesium.Cartesian3.multiplyByScalar(up, 100, new Cesium.Cartesian3()), new Cesium.Cartesian3()), ray = new Cesium.Ray(from, Cesium.Cartesian3.negate(up, up)), h = await s.pick(ray, { angle: 1e-6 }); g = await s.tile(p, nd, '0'), l = new DataView(g).getUint32(12, true), J = JSON.parse(new TextDecoder().decode(new Uint8Array(g, 20, l))), lit = [...new Uint16Array(g, 28 + l + J.bufferViews[1].byteOffset + 8 * j, 3)].map(v => { v /= 65535; return Math.round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055)); }); out.push({ want: raw, part: p, lit, got: h && { raw: h.raw, part: h.part, color: h.color, a: { intensity: h.attributes.intensity, class: h.attributes.class, source: h.attributes.source, user: h.attributes.user }, off: Cesium.Cartesian3.distance(h.position, to) } }); }
  const away = await s.pick(new Cesium.Ray(s.place(s.parts[0], 0, 0, 1e6), Cesium.Cartesian3.normalize(s.place(s.parts[0], 0, 0, 1e6), new Cesium.Cartesian3()))); return { out, away }; }"""
 
 
@@ -171,12 +171,15 @@ async def main():
             r = await page.evaluate(PICK)
             for q in r['out']:
                 rec, g = recs[q['part']], q['got']
-                ok = False
+                ok = true = False
                 if g and g['raw'] == q['want'] and g['part'] == q['part'] and g['off'] < 1e-6:
                     for b in rec[(rec[:, :12].copy().view('<i4').reshape(-1, 3) == g['raw']).all(1)]:
                         v7 = q['part'] == 1
                         ok |= g['a'] == {'intensity': struct.unpack_from('<H', b, 12)[0], 'class': int(b[16]) if v7 else int(b[15]) & 31, 'source': struct.unpack_from('<H', b, 20 if v7 else 18)[0], 'user': int(b[17])}
+                        rgb = [int(v) for v in (b[31:36:2] if v7 else b[29:34:2])]  # the click gives the colour of the source, the tile one at most 2 off (#187)
+                        true |= g['color'] == rgb and max(abs(x - y) for x, y in zip(q['lit'], rgb)) <= 2
                 check('click', ok, q)
+                check('colour of the click and of the tile', true, q)
             check('click beside the points', r['away'] is None)
             page = await view()
             await page.evaluate(DIE)
