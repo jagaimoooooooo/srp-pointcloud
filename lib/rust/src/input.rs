@@ -117,7 +117,7 @@ impl Input {
             if user.starts_with(b"LASF_Projection") && id == 2112 {
                 wkt = Some(String::from_utf8_lossy(data).trim_end_matches('\0').to_string());
             } else if user.starts_with(b"LASF_Projection") && id == 34735 {
-                epsg = geotiff_epsg(data);
+                epsg = geotiff_epsg(data).or(epsg); // a second record that cannot be read takes nothing away
             } else if user.starts_with(b"laszip encoded") && id == 22204 {
                 laz = Some(LazVlr::from_buffer(data)?);
                 one_piece = u16_at(data, 0) == 1;
@@ -292,8 +292,9 @@ fn geotiff_epsg(b: &[u8]) -> Option<u16> {
     // a value stands in the entry itself only if the place (second number) is 0
     let get = |id| keys.iter().find(|k| u16_at(k, 0) == id).map(|k| if u16_at(k, 2) == 0 { u16_at(k, 6) } else { 0 });
     let code = match (get(1024), get(3072)) {
+        (Some(2), _) => get(2048)?, // geographic coordinates: a projected code left in the directory does not describe them
         (_, Some(projected)) => projected,
-        (None | Some(2), None) => get(2048)?,
+        (None, None) => get(2048)?,
         _ => return None,
     };
     (code > 0 && code < 32767).then_some(code)
