@@ -34,7 +34,7 @@ jobs:
           path: |
             viewer/demo-*.bin
             viewer/tiles-*.bin
-          key: demo-rust1.100.1-${{ hashFiles('scripts/demo-data.sha256', 'scripts/build_demo.py', 'scripts/to_format7.py', 'scripts/demo_tiles.mjs', 'package-lock.json', 'requirements-dev.txt', 'lib/rust/**', 'lib/core/codec.c') }} # test.yml と pages.yml で同じ。変換ツールを変えたら作り直す
+          key: demo-rust1.100.1-${{ hashFiles('scripts/demo-data.sha256', 'scripts/build_demo.py', 'scripts/to_format7.py', 'scripts/demo_tiles.mjs', 'package-lock.json', 'requirements-dev.txt', 'lib/rust/**', '!lib/rust/target/**', 'lib/core/codec.c') }} # test.yml と pages.yml で同じ。変換ツールを変えたら作り直す
       - name: 比較デモの点群を、公開されているLAZから作る
         if: steps.demo.outputs.cache-hit != 'true'
         run: |
