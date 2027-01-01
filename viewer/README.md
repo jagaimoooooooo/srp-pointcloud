@@ -16,7 +16,7 @@
 | `webgl.html` | 説明、図、計測結果 |
 | `cesium/` | 静岡市中心部の6,218万点を、改造していないCesiumJSで、地理院タイルに重ねて表示する。CesiumJSと `lib/` は `npm run build:cesium` で `cesium/vendor/` に写す（Gitには入れない）。Pagesのワークフローも同じことをする |
 
-中心部の点群は `npm run build:center` で、公開されているLAZから作ります。比較の点群は、タグ `shizuoka-data-v0.8.1` のReleasesにあります（`gh release download shizuoka-data-v0.8.1 --dir viewer --pattern '*.bin'`）。
+中心部の点群は `npm run build:center` で、公開されているLAZから作ります。比較の点群は、タグ `shizuoka-data-v0.10` のReleasesにあります（`gh release download shizuoka-data-v0.10 --dir viewer --pattern '*.bin'`）。
 
 ## 開発
 

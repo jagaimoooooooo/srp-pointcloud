@@ -60,7 +60,7 @@ import { measure } from './cesium/measure.mjs';
 const C = Cesium, GROUND = 19, SSE = 2.5, LONG = 60, $ = id => document.getElementById(id), project = japanPlane(8), common = { Cesium, project, geoid: -GROUND };
 // FILE: bytes of the demo files, to change with them (bench/README.md)
 const MEASURE = new URLSearchParams(location.search).get('measure'), KEYS = ['copc', 'tiles', 'srp'].filter(k => !MEASURE || k === MEASURE), // ?measure=srp: one format alone, for bench/cesium.py
-  NAME = { copc: 'COPC', tiles: '3D Tiles', srp: 'SRP' }, FILE = { copc: 56384527, tiles: 42911788, srp: 55081673 }, views = {}, src = {}, sets = {};
+  NAME = { copc: 'COPC', tiles: '3D Tiles', srp: 'SRP' }, FILE = { copc: 56384527, tiles: 42911788, srp: 56727003 }, views = {}, src = {}, sets = {};
 if (!document.createElement('canvas').getContext('webgl')) { for (const k of KEYS) $('c-' + k).textContent = 'このブラウザではWebGLが使えないので、表示できません'; throw new Error('no WebGL'); }
 const open = { copc: () => CopcSource.open('demo-copc.bin', { ...common, lazPerf: { js: 'laz-perf.js', wasm: 'laz-perf.bin' } }), tiles: () => TilesSource.open('./', common), srp: () => SrpSource.open('demo-srp.bin', { ...common, exact: new URLSearchParams(location.search).get('exact') === '1' }) }; // as SRP is meant to be read (#104): rough places, the exact low bits in the finest step of each node. ?exact=1: exact everywhere, for bench/cesium.py
 if (MEASURE) { for (const f of document.querySelectorAll('figure')) if (!f.querySelector('#v-' + MEASURE)) f.remove(); document.querySelector('.views').style.gridTemplateColumns = '1fr'; }
