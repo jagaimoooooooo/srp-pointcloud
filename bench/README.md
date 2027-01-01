@@ -9,7 +9,7 @@ npm run setup            # npm の依存、.venv、Playwright
 ```
 
 - 変換の計測には静岡08ND8704の公開LAZが要る。既定の場所はリポジトリの隣の `../srp-data/shizuoka/08ND8704_org.laz`。ほかの場所なら `--laz=...`
-- 表示の計測に使うデモデータ（Releases）は、無ければ自動で取ってくる（`gh` が要る）
+- 表示の計測に使うデモデータは、無ければ上のLAZから自動で作る（版0.8.1までのコミットと比べるときは、Releasesから取るので `gh` が要る）
 
 ## 使い方
 
@@ -77,15 +77,15 @@ npm run setup            # npm の依存、.venv、Playwright
 
 データ（手順1、4、5）は、変換の出力が変わったら必ず作り直す（`metrics` の表で「出力のバイト列」が変わった、または版を上げた）。前のデータのままだと、Pagesの `sha256sum --check` や、新しい読み取りでの比較デモが落ちる。基準の値（手順6）は、採用して値が変わるときだけ書き換える。ビューワーだけの変更なら、データは作り直さない。ただし表示の時間などが変わることはあるので、基準の値は `metrics` の表で確かめ、変わったら書き換える。
 
-バイト列は `srp-convert` の版（`Cargo.lock`）と Rust の版で決まる。CI は Rust 1.100.1 で作り直して照合するので、手元も同じ版で作る（`rustup default 1.100.1`）。CIの照合（`sha256sum --check`）は FAILED と出すだけで値を出さないので、CIから値を写すことはできない。合わないときは、手元の Rust の版を確かめて作り直す。
+バイト列は `srp-convert` の版（`Cargo.lock`）と Rust の版で決まる。COPCは `lazrs` の版でも変わるので、`requirements-dev.txt` で固定した。CI は Rust 1.100.1 で作り直して照合するので、手元も同じ版で作る（`rustup default 1.100.1`）。CIの照合（`sha256sum --check`）は FAILED と出すだけで値を出さないので、CIから値を写すことはできない。合わないときは、手元の Rust の版を確かめて作り直す。
 
-1. `npm run metrics -- --build` を回す。比較デモの5ファイルを元のLAZから作り直し（`build:demo -- --source <LAZ>`）、そのデータのまま測る。`--source` なしの `build:demo` は `viewer/demo-copc.bin` から作り、木が少し変わるので使わない
+1. `npm run metrics -- --build` を回す。比較デモの5ファイルを元のLAZから作り直し（`build:demo -- --source <LAZ>`）、そのデータのまま測る。`--source` なしの `build:demo` は、同じLAZを公開元から取ってきて作る
 2. 出た表（`bench/.local/last.md`）を、すぐPR本文に貼る。後で `--only=file` などを回すと `last.md` が上書きされる。`build:demo` が端末に出す各ファイルのバイト数も貼る（`last.md` にも `.json` にも残らない）
 3. 比較に使うほかの形式の値も `metrics` の `.json` から取る。間でデータを作り直さない
 4. `npm run build:center` で中心部の点群も作り直す。`npm run convert -- ../srp-data/shizuoka/08ND8704_org.laz viewer/shizuoka-08ND8704.srp` で、元のLAZをそのまま変換したもの（examples/cesium と、`scripts/figures.mjs` の図が使う）も作り直し、`npm run verify` で全点の一致を確かめる（`npm run verify -- viewer/shizuoka-08ND8704.srp`。ファイルの指定が要る）。図の数字が変わったら、`node scripts/figures.mjs` で数字のJSONを書き、`node scripts/py.mjs scripts/figures.py` で描き直す
-5. 作り直したデータを置く：
-   - Releasesに新しいタグで、比較デモの5ファイルと `shizuoka-08ND8704.srp` の6つを上げる（前のタグは消さない。上げるのは本人の承認のあと）。説明には、作ったcommit、命令、各ファイルのバイト数とB/pt、点群の出典（`docs/decisions.md` の「配るときの表記」）を書く。前のタグのデータは、後のコードで作り直しても合わないことがある（#65）
-   - `scripts/demo-data.sha256`（5ファイルと `shizuoka-center.srp`）、`.github/workflows/pages.yml` の `DATA_TAG`、`.claude/CLAUDE.md`・`README.md`・`viewer/README.md`・`examples/README.md` のタグ名と大きさ、`viewer/tiles-*.json` をコミットする
+5. 作り直したデータに合わせる：
+   - Releasesには上げない。CIとPagesが公開LAZから同じものを作り、SHA-256で確かめる。前の版のデータは、前の版のタグに残してある
+   - `scripts/demo-data.sha256`（5ファイルと `shizuoka-center.srp`）、`viewer/index.html` の `FILE`、`.claude/CLAUDE.md` と `README.md` の大きさ、`viewer/tiles-*.json` をコミットする
    - ページの読む範囲の図と数字を `node scripts/py.mjs scripts/shots.py --write` で作り直す（`.venv` の Python を使う）
 6. 基準の値を書き換える：`docs/metrics.md`（判定に使う）、`docs/benchmarks.md`、`README.md`、`viewer/webgl.html` の#how、#pack（見出しの割合も）、`viewer/index.html` の#traffic（点の数 `--n`、`--m` も）、#logic と#file の大きさと割合、#exact、#use、`viewer/compare.html` の注記、`output.md` の「残っている制限」。全部そろえ、値には表を貼ったPRの番号を添える。PCの構成（CPU、GPU、OS、Node、Rust）をPRに書く
 

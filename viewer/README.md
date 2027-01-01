@@ -17,7 +17,7 @@
 | `webgl.html` | 形式の詳しい説明と図 |
 | `cesium/` | 静岡市中心部の6,218万点を、改造していないCesiumJSで、地理院タイルに重ねて表示する。CesiumJSと `lib/` は `npm run build:cesium` で `cesium/vendor/` に写す（Gitには入れない）。Pagesのワークフローも同じことをする |
 
-中心部の点群は `npm run build:center` で、公開されているLAZから作ります。比較の点群はタグ `shizuoka-data-v0.8.1` のReleasesにあります（`gh release download shizuoka-data-v0.8.1 --dir viewer --pattern '*.bin'`）。
+中心部の点群は `npm run build:center` で、公開されているLAZから作ります。比較の点群は `npm run build:demo` で、同じく公開されているLAZから作ります。
 
 ## 開発
 
@@ -29,7 +29,7 @@
 | `webgl.html` | 形式の詳しい説明。図は `img/` |
 | `img/compare.webp` | トップに載せる、比較の画面の静止画。CPUでの描画にかかる時間が混ざらないように、回線を10倍遅く（0.5 Mbps、往復1,000 ms）して、25秒後の画面を写した（5 Mbps、往復100 msの2.5秒にあたる） |
 | `laz-perf.js`、`laz-perf.bin` | COPCの展開（`compare.html` が使う） |
-| `demo-*.bin`、`tiles-*` | 比較デモの点群。`npm run build:demo -- --source 08ND8704_org.laz` で、静岡の元のLAZから作り直せる |
+| `demo-*.bin`、`tiles-*` | 比較デモの点群。`npm run build:demo` で作る。手元のLAZを使うなら `-- --source 08ND8704_org.laz` |
 
 `.bin` は、拡張子を選ばず配信できるように付けた名前です。中身は順に、SRP（demo-srp.bin）、COPC（demo-copc.bin）、glbをつないだもの（tiles-*.bin）、WebAssembly（laz-perf.bin）です。
 

@@ -56,7 +56,7 @@
 | 良し悪しの決め方 | 先に指標を決め、`docs/metrics.md` で判定する | AIが指標を見ながら改良を繰り返せるように。しきい値は仮置き |
 | 主な表示先 | CesiumJS（#102） | WebGL2の自作描画は消した。Three.js用は無い |
 | サイトの公開場所 | GitHub Pages | 範囲取得に対応し、1ファイルのまま置ける。サイトは全部で1 GBまで |
-| 点群の置き場所 | Gitに入れず、GitHub Releasesと、公開LAZからの作り直し | 一度pushすると、履歴から消すのが難しい |
+| 点群の置き場所 | Gitに入れず、公開LAZから作り直す（CIとPagesも）。比較デモは版0.8.1までReleasesに置いていた | 一度pushすると、履歴から消すのが難しい |
 | ライセンス | MIT（`LICENSE`） | |
 | 変換ツール | Rustの `srp-convert` 1つ。直接実行とwasm（#65） | 1つのソースから両方を作れて、出力が同じ。Windows、macOS、Linux用をReleasesに載せる |
 | 検査と復元 | `srp-convert` と、Node.jsの `verify.mjs`、`restore.mjs` の両方 | 別の実装で読み、往復試験で結果を比べる |

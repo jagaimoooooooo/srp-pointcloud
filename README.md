@@ -42,6 +42,8 @@ npm run site                                                 # 公式サイト�
 
 SRPは途中の段を粗い座標で描くので、位置の精度は同じではありません（最後の視点での1軸あたりのずれの上限は、平均0.65画素、最大6.6画素。3軸を合わせた距離は最大で約1.73倍）。全部を精密な座標で描くと、上から2.95秒、2.24秒、5.08 MBです。
 
+SRPの値は版0.8のデータで測ったものです。今の版0.10は、別のPC（Mac mini、M5 ProのGPU、5回の中央値、[PR 198のコメント](https://github.com/jagaimoooooooo/srp-pointcloud/pull/198#issuecomment-8259018880)）で、通信量が3.20 MBでした。
+
 ファイルの大きさはCOPCとほぼ同じです。静岡駅周辺の比較デモ（重なりを分けない設定、版0.10）では、SRPが7.435、COPCが7.391バイト/点です。既定の設定で変換すると7.720バイト/点になり、元のLAZ（6.33）より22%大きくなります。版0.6で測ったほかの4つのデータでは、COPCより5%小さい場合から10%大きい場合までありました。
 
 **劣る点：** 対応ソフトがない、展開は3D Tilesの方が速い、端末の処理が遅いと開いた視点がそろうまでが3D Tilesより遅い（100 Mbps、画面の処理1/4で1.31秒と0.79秒）。詳しくは [docs/benchmarks.md](docs/benchmarks.md) へ。
@@ -66,7 +68,7 @@ SRPは途中の段を粗い座標で描くので、位置の精度は同じで�
 
 ```sh
 npm run setup                          # npm ci、.venv に requirements-dev.txt（試験、計測、WebAssemblyのビルドに使う）、変換ツール srp-convert（Rust の cargo が要る）
-gh release download shizuoka-data-v0.8.1 --dir viewer --pattern '*.bin'   # 比較デモの点群（約280 MB）
+npm run build:demo                     # 比較デモの点群（約280 MB）を、公開されているLAZから作る（1分ほど）
 npm run build:center                   # 中心部の点群（502 MB）を、公開されているLAZ 8ファイルから作る（数分）
 npm test                               # 全LAS形式の往復試験とデモデータの照合（Windowsでも動く）
 npm run test:viewer                    # ブラウザで3形式を表示（Chromeが必要）
@@ -74,7 +76,7 @@ npm run metrics                        # 変換と、模擬回線での表示の
 npm run build:codec && npm run build:cesium   # lib/core/codec.c を変えた後
 ```
 
-`build:center` の結果は、`srp-convert`（`Cargo.lock`）と Rust の版で決まる。`scripts/demo-data.sha256` と Pages のワークフローは Rust 1.100.1 の値。版が違ってハッシュが合わないときは、sha256 を書き換えず、`npm run verify` で点の一致を確かめる。
+`build:demo` と `build:center` の結果は、`srp-convert`（`Cargo.lock`）と Rust の版で決まる（`build:demo` のCOPCは `lazrs` の版でも変わるので、`requirements-dev.txt` で固定）。`scripts/demo-data.sha256` とCIのワークフローは Rust 1.100.1 の値。版が違ってハッシュが合わないときは、sha256 を書き換えず、`npm run verify` で点の一致を確かめる。
 
 ## ライセンス
 
