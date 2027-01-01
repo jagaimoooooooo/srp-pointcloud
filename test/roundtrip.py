@@ -474,6 +474,36 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
             f.write(b)
         for q in (run('verify', p('bad.srp')), subprocess.run([NATIVE, 'verify', p('bad.srp')], capture_output=True, text=True)):
             check(f'{what} is refused', q.returncode == 1 and any(why in line for line in q.stderr.split('\n') if line.lower().startswith('error: ')), q.stderr[-300:])  # not the line of code that Node.js shows above the message
+    # pages of empty nodes that all point to the same next page: 6 pages make 300 thousand nodes, each one more 8 times as many. Both readers stop at the number in the header (#221)
+    def bomb(s, pages=6):
+        node = lambda mask: struct.pack('<6BHIII', mask, 0, 0, 255, 0, 1, 0, 0, 0, 0)  # no points
+        def page(nodes, mask, to):
+            children = nodes if mask else 0
+            return struct.pack('<HHIII4Q', 1, 0, nodes, children, 0, 0, 0, 0, 0) + node(mask) * nodes + to * children
+        def packed(raw):
+            c = zlib.compressobj(9, zlib.DEFLATED, -15)
+            return c.compress(raw) + c.flush()
+        off, size = struct.unpack_from('<QI', s, 88)
+        d = zlib.decompress(s[off:off + size], -15)
+        o = 4 + struct.unpack_from('<I', d)[0] + 426 * 128
+        out, to = bytearray(s), b''
+        for k in range(pages):  # the last one first
+            raw = page(8, 255 if k else 0, to)
+            z = packed(raw)
+            to = struct.pack('<QII', len(out), len(z), len(raw))
+            out += z
+        root = page(1, 255, to)
+        d = d[:o] + struct.pack('<I', len(root)) + root + d[o + 4 + struct.unpack_from('<I', d, o)[0]:]
+        z = packed(d)
+        struct.pack_into('<QII', out, 88, len(out), len(z), len(d))
+        out += z
+        struct.pack_into('<Q', out, 152, len(out))
+        struct.pack_into('<I', out, 184, zlib.crc32(z))
+        return bytes(out)
+    with open(p('bad.srp'), 'wb') as f:
+        f.write(bomb(before))
+    for q in (run('verify', p('bad.srp')), subprocess.run([NATIVE, 'verify', p('bad.srp')], capture_output=True, text=True, timeout=60)):
+        check('pages that multiply empty nodes are refused', q.returncode == 1 and 'as many nodes as its header says' in q.stderr, q.stderr[-300:])
     r = run('append', p('cut.srp'), p('e4.las'))
     check('nothing is appended to a cut file', r.returncode != 0 and load(p('cut.srp')) == after[:-9], r.stderr[-300:])
 
