@@ -13,11 +13,11 @@
 | URL | 表示 |
 | --- | --- |
 | `index.html` | トップ。最初の画面は `shizuoka-center.srp` の粗い段、しくみの図は `demo-srp.bin` の前の方を、Rangeで読んで描く。計測結果、使い方、制限も載せる |
-| `compare.html` | 静岡駅周辺の763万点（図郭08ND8704を形式7に移したもの）を、SRP、3D Tiles、COPCにして、CesiumJSで並べる。回線の速さ、往復の遅れ、描画の負担、細かさを選び、視点がそろうまでの時間と通信量を比べる |
+| `compare.html` | 静岡駅周辺の763万点（図郭08ND8704を形式7に移したもの）を、SRP、3D Tiles、COPCにして、CesiumJSで並べる。回線の速さ、往復の時間、描画の時間、細かさを選び、視点を決めてから点がそろうまでの時間と通信量を比べる |
 | `webgl.html` | 形式の詳しい説明と図 |
 | `cesium/` | 静岡市中心部の6,218万点を、改造していないCesiumJSで、地理院タイルに重ねて表示する。CesiumJSと `lib/` は `npm run build:cesium` で `cesium/vendor/` に写す（Gitには入れない）。Pagesのワークフローも同じことをする |
 
-中心部の点群は `npm run build:center` で、公開されているLAZから作ります。比較の点群は、タグ `shizuoka-data-v0.8.1` のReleasesにあります（`gh release download shizuoka-data-v0.8.1 --dir viewer --pattern '*.bin'`）。
+中心部の点群は `npm run build:center` で、公開されているLAZから作ります。比較の点群はタグ `shizuoka-data-v0.8.1` のReleasesにあります（`gh release download shizuoka-data-v0.8.1 --dir viewer --pattern '*.bin'`）。
 
 ## 開発
 
@@ -25,9 +25,9 @@
 | --- | --- |
 | `site.css`、`font.css` | 3ページに共通の見た目（`DESIGN.md`）と、文字のFigtree（条文は `OFL.txt`） |
 | `top.mjs`、`logic.mjs` | トップの最初の画面と、しくみの図。点の読み取りとWebGLの描画は `points.mjs`。データかWebGLが無いときは、静止画（`img/top.webp`）と文章だけになる。`top.mjs` は、あれば `updated.json`（最終更新）と `srp-tools.zip`（試作ツール）も読む |
-| `compare.html`、`line.mjs` | 3形式の比較。部品は `lib/cesium/` と `cesium/demo-tiles.mjs`。`line.mjs` は、ページの `fetch` を形式ごとに同じ速さと遅れに絞る。`?measure=<形式>` は計測用で、絞らず、画面の大きさを固定する |
+| `compare.html`、`line.mjs` | 3形式の比較。部品は `lib/cesium/` と `cesium/demo-tiles.mjs`。`line.mjs` はページの `fetch` を置き換え、どの形式の通信も同じ速さと往復の時間に制限する。ブラウザーのキャッシュは使わない。`?measure=<形式>` は計測用で、通信を制限せず、画面の大きさを固定する |
 | `webgl.html` | 形式の詳しい説明。図は `img/` |
-| `img/compare.webp` | トップに載せる、比較の画面の静止画。CPU描画の遅さが混ざらないように、回線を10倍遅く（0.5 Mbps、往復1,000 ms）して、25秒の時点を写した（5 Mbps、往復100 msの2.5秒にあたる） |
+| `img/compare.webp` | トップに載せる、比較の画面の静止画。CPUでの描画にかかる時間が混ざらないように、回線を10倍遅く（0.5 Mbps、往復1,000 ms）して、25秒後の画面を写した（5 Mbps、往復100 msの2.5秒にあたる） |
 | `laz-perf.js`、`laz-perf.bin` | COPCの展開（`compare.html` が使う） |
 | `demo-*.bin`、`tiles-*` | 比較デモの点群。`npm run build:demo -- --source 08ND8704_org.laz` で、静岡の元のLAZから作り直せる |
 

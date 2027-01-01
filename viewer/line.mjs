@@ -3,7 +3,7 @@
 const real = window.fetch.bind(window), now = () => performance.now(), until = t => new Promise(ok => { const d = t - now(); d > 1 ? setTimeout(ok, d) : ok(); });
 // files: { format: pattern of its addresses }. set({ mbps, rtt }): 0 is no limit
 export function slowLines(files) { const at = {}; let mbps = 0, rtt = 0, turn = 0;
-  window.fetch = async (input, init) => { const url = String(input?.url ?? input), key = Object.keys(files).find(k => files[k].test(url)); if (!key) return real(input, init); if (!mbps && !rtt) return real(input, { ...init, cache: 'no-store' }); // no limit: the real line, not the browser's cache
+  window.fetch = async (input, init) => { const url = String(input?.url ?? input), key = Object.keys(files).find(k => files[k].test(url)); if (!key) return real(input, init); init = { ...init, cache: 'no-store' }; if (!mbps && !rtt) return real(input, init); // always the real line: from the browser's cache a second run would be faster than the first
     const mine = turn, rate = mbps * 125, size = Math.max(16384, rate * 10), due = now() + rtt, [r] = await Promise.all([real(input, init), until(due)]); if (!rate || !r.body) return r; // rate: bytes per ms
     // the real bytes are taken in at once, or the slowed responses would hold the few connections a browser opens over HTTP/1.1, and one format would delay the others
     const from = r.body.getReader(), got = []; let end = false, bad = null, ping = () => {}; (async () => { try { for (;;) { const { done, value } = await from.read(); if (done) break; got.push(value); ping(); } } catch (e) { bad = e; } end = true; ping(); })();

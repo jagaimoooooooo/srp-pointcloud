@@ -66,11 +66,17 @@ async def compare(page, base):
     if r['tileFailures']:
         bad.append(f'tile failures: {r["tileFailures"]}')
     try:  # the settings: the last of the conditions, then one format alone
+        await page.evaluate("document.querySelector('#pre button').click()")  # a tab that comes back while the formats load: the clocks start again
+        await page.wait_for_function("parseFloat(document.getElementById('c-srp').textContent) > .5", timeout=30000, polling=100)
+        if await page.evaluate("document.dispatchEvent(new Event('visibilitychange')), parseFloat(document.getElementById('c-srp').textContent) > .2"):
+            bad.append('the time of a hidden tab counts')
         await page.evaluate("[...document.querySelectorAll('#pre button')].at(-1).click()")
         await page.wait_for_function("['copc','tiles','srp'].every(k=>/そろった|遅い|ほぼ同時/.test(document.getElementById('s-'+k).textContent))", timeout=90000, polling=500)
         r['again'] = await page.evaluate("['srp','tiles','copc'].map(k=>['c-','s-','d-'].map(x=>document.getElementById(x+k).textContent).join(' '))")
         await page.evaluate("document.querySelectorAll('#only button')[1].click()")
         await page.wait_for_function("document.getElementById('s-srp').textContent==='そろった' && document.querySelectorAll('.views figure:not([hidden])').length===1", timeout=60000, polling=500)
+        if await page.evaluate("[1000, 300].map(v => { const t = document.getElementById('t'); t.value = v; t.dispatchEvent(new Event('input')); return document.getElementById('play').textContent; }).join()") != 'もう一度飛ぶ,飛ぶ':
+            bad.append('the button after the slider')
         await page.click('#play')  # a click on a pane ends the flight, and the clock starts again
         await page.wait_for_timeout(500)
         await page.click('#v-srp', position={'x': 30, 'y': 300})
