@@ -1,6 +1,7 @@
 //! Reads an .srp file again, the same way as lib/core/format.mjs. `verify` compares every node with the checksum of its original records,
 //! `restore` writes the LAS file of one source. The file is read node by node, never as a whole.
 use crate::codec::{self, Tables, ACTX, NCTX};
+use crate::layout::{OLDEST, VERSION};
 use crate::node::Coarse;
 use crate::util::*;
 use libdeflater::{DecompressionError, Decompressor};
@@ -184,6 +185,8 @@ fn damaged() -> Box<dyn std::error::Error + Send + Sync> {
 
 struct Head {
     base: u64,
+    /// the class has a region of its own (from version 0.10 on)
+    split: bool,
     points: u64,
     root: [i64; 3],
     root_log2: u32,
@@ -199,8 +202,8 @@ fn head(b: &[u8], base: u64) -> Res<Head> {
     if u32_at(b, 0) != 0x1a505253 {
         return Err("not an SRP file".into());
     }
-    if b[4] != 0 || !(8..=9).contains(&b[5]) {
-        return Err(format!("SRP {}.{} is not supported by this 0.9 reader", b[4], b[5]).into());
+    if b[4] != 0 || !(OLDEST..=VERSION).contains(&b[5]) {
+        return Err(format!("SRP {}.{} is not supported by this 0.{VERSION} reader", b[4], b[5]).into());
     }
     if b[84] > 32 {
         return Err(damaged());
@@ -208,6 +211,7 @@ fn head(b: &[u8], base: u64) -> Res<Head> {
     let at = |o| base.saturating_add(u64_at(b, o));
     Ok(Head {
         base,
+        split: b[5] > 9,
         points: u64_at(b, 8),
         root: [0, 4, 8].map(|i| i32_at(b, 72 + i) as i64),
         root_log2: b[84] as u32,
@@ -238,6 +242,7 @@ struct Nd {
     seg: Vec<u64>,
     seg_len: Vec<u32>,
     fine: (u64, usize),
+    class: (u64, usize),
     style: (u64, usize),
     cold: (u64, usize),
     mask: u8,
@@ -356,11 +361,14 @@ impl Part {
     fn page(&mut self, owner: Option<usize>, b: &[u8]) -> Res<Vec<usize>> {
         let base = self.h.base;
         let need = |o: usize| if o <= b.len() { Ok(()) } else { Err(damaged()) };
-        need(40)?;
+        // from version 0.10 on the class has a region of its own: one more start, and one more length per node
+        let more = self.h.split as usize;
+        let (top, fixed) = (40 + 8 * more, 16 + 4 * more);
+        need(top)?;
         let u64at = |o: usize| base.saturating_add(u64_at(b, o));
         let (levels, count, runs) = (u16_at(b, 0) as usize, u32_at(b, 4) as usize, u32_at(b, 12) as usize);
-        let mut at = [u64at(16), u64at(24), u64at(32)];
-        let mut o = 40;
+        let mut at = [u64at(16), if more > 0 { u64at(24) } else { 0 }, u64at(24 + 8 * more), u64at(32 + 8 * more)];
+        let mut o = top;
         need(o + 12 * runs)?;
         let mut run = std::collections::HashMap::new();
         for _ in 0..runs {
@@ -376,15 +384,15 @@ impl Part {
         for l in 0..levels {
             let mut next = vec![];
             for (d, x, y, z, parent) in now {
-                need(o + 16)?;
+                need(o + fixed)?;
                 let s = b[o + 1] as usize;
-                need(o + 16 + 8 * s)?;
+                need(o + fixed + 8 * s)?;
                 let mut nd = Nd { d, x, y, z, lb: self.h.root_log2.saturating_sub(d + self.h.hi_bits), cubic: b[o + 5] & 1 > 0, axis: b[o + 5] >> 1, mask: b[o], ..Default::default() };
                 if nd.axis > 2 || d > 40 {
                     return Err(damaged());
                 }
                 for q in 0..s {
-                    let e = o + 16 + 8 * q;
+                    let e = o + fixed + 8 * q;
                     nd.step.push(b[e]);
                     nd.count.push(u32_at(b, e) >> 8);
                     nd.seg_len.push(u32_at(b, e + 4));
@@ -413,9 +421,12 @@ impl Part {
                 }
                 let bits: usize = nd.grid.iter().map(|g| g.as_ref().map_or(nd.lb, |g| g.bits) as usize).sum();
                 nd.fine.1 = (bits * nd.n).div_ceil(8);
-                nd.style.1 = u32_at(b, o + 8) as usize;
-                nd.cold.1 = u32_at(b, o + 12) as usize;
-                o += 16 + 8 * s;
+                if more > 0 {
+                    nd.class.1 = u32_at(b, o + 8) as usize;
+                }
+                nd.style.1 = u32_at(b, o + 8 + 4 * more) as usize;
+                nd.cold.1 = u32_at(b, o + 12 + 4 * more) as usize;
+                o += fixed + 8 * s;
                 let i = self.nodes.len();
                 if nd.mask > 0 {
                     if l + 1 == levels {
@@ -445,7 +456,7 @@ impl Part {
                 nd.seg.push(*a);
                 *a += *len as u64;
             }
-            for (r, place) in [&mut nd.fine, &mut nd.style, &mut nd.cold].into_iter().enumerate() {
+            for (r, place) in [&mut nd.fine, &mut nd.class, &mut nd.style, &mut nd.cold].into_iter().enumerate() {
                 place.0 = at[r];
                 at[r] += place.1 as u64;
             }
@@ -490,7 +501,7 @@ impl Part {
         let bytes: Vec<usize> = color["bytes"].list().iter().map(|b| b.num() as usize).collect();
         let (exact, shift) = (color["exact"].yes(), color["shift"].num() as u32);
         // LAS records have 20 to 65535 bytes; the converter names 3 colour bytes
-        if !(20..=65535).contains(&rl) || bytes.len() > 4 || rgb && bytes.iter().any(|&b| b >= rl) {
+        if !(20..=65535).contains(&rl) || bytes.len() > 3 || rgb && bytes.iter().any(|&b| b >= rl) {
             return Err(damaged());
         }
         let mut out = vec![0u8; n * rl];
@@ -501,15 +512,26 @@ impl Part {
                 out[p + 4 * a..p + 4 * a + 4].copy_from_slice(&(v as i32).to_le_bytes());
             }
             let c = rgba[j].to_le_bytes();
-            if rgb {
-                for (k, &b) in bytes.iter().enumerate() {
-                    out[p + b] = c[k];
-                }
-            } else if exact {
+            if exact && !rgb {
                 out[p + 12..p + 14].copy_from_slice(&((c[1] as u32).checked_shl(shift).unwrap_or(0) as u16).to_le_bytes());
             }
         }
         let mut a = self.attributes(f, nd, &pos)?;
+        if rgb {
+            // version 0.10: the lower bits of the three colours are a column of their own
+            let low = color["low"].num() as usize;
+            let rest = a.iter().find(|c| c.0 == "color_low").map(|c| &c.1[..]);
+            if low > 2 || low > 0 && rest.map_or(true, |v| v.len() < n) {
+                return Err(damaged());
+            }
+            for j in 0..n {
+                let c = rgba[j].to_le_bytes();
+                for (k, &b) in bytes.iter().enumerate() {
+                    let less = if low > 0 { rest.unwrap()[j] >> (low * k) & ((1 << low) - 1) } else { 0 };
+                    out[j * rl + b] = c[k] << low | less;
+                }
+            }
+        }
         for q in self.info["fields"].list() {
             let (o, w) = (q["offset"].num(), q["width"].num() as usize);
             if let Some(v) = a.iter().find(|c| c.0 == q["name"].text()).map(|c| &c.1) {
@@ -532,19 +554,21 @@ impl Part {
     fn attributes(&self, f: &File, nd: &Nd, pos: &[u32]) -> Res<Vec<(String, Vec<u8>)>> {
         let n = nd.n;
         let mut out = vec![];
-        let style = read(f, self.size, nd.style.0, nd.style.1 as u64)?;
-        if style.len() >= 4 && style[0] > 0 {
-            let has = style[0];
-            let (mut i, c) = codec::style_values(nd.cubic, nd.axis, &style[4..], has, &nd.count, pos, &self.attrs).ok_or_else(damaged)?;
-            let mul = u16_at(&style, 2);
-            if has & 1 > 0 {
-                if mul > 1 {
-                    i.iter_mut().for_each(|v| *v = v.wrapping_mul(mul));
+        for (at, len) in [nd.class, nd.style] {
+            let style = read(f, self.size, at, len as u64)?;
+            if style.len() >= 4 && style[0] > 0 {
+                let has = style[0];
+                let (mut i, c) = codec::style_values(nd.cubic, nd.axis, &style[4..], has, &nd.count, pos, &self.attrs).ok_or_else(damaged)?;
+                let mul = u16_at(&style, 2);
+                if has & 1 > 0 {
+                    if mul > 1 {
+                        i.iter_mut().for_each(|v| *v = v.wrapping_mul(mul));
+                    }
+                    out.push(("intensity".to_string(), i.iter().flat_map(|v| v.to_le_bytes()).collect()));
                 }
-                out.push(("intensity".to_string(), i.iter().flat_map(|v| v.to_le_bytes()).collect()));
-            }
-            if has & 2 > 0 {
-                out.push(("class".to_string(), c));
+                if has & 2 > 0 {
+                    out.push(("class".to_string(), c));
+                }
             }
         }
         let cold = read(f, self.size, nd.cold.0, nd.cold.1 as u64)?;

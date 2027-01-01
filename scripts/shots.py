@@ -21,7 +21,7 @@ window.shot = async (d, heading, pitch, x, y, z, sse) => {
   const tiles = scene.primitives.add(await srp.tileset({ maximumScreenSpaceError: sse })); let failed = 0; tiles.tileFailed.addEventListener(() => { failed++; });
   await new Promise((ok, no) => { let n = 0; setTimeout(() => no(new Error('the view is not complete after 100 s')), 1e5); scene.renderError.addEventListener((_, e) => no(e)); scene.postRender.addEventListener(() => { if (tiles.statistics.numberOfPointsSelected && tiles.tilesLoaded) { if (++n === 5) ok(); } else n = 0; }); });
   window.click = () => srp.pick(camera.getPickRay(new C.Cartesian2(innerWidth / 2, innerHeight / 2)));
-  return { points: tiles.statistics.numberOfPointsSelected, failed, edge: ['fine', 'style', 'cold'].map(k => srp.parts[0].regions[k]) }; };
+  return { points: tiles.statistics.numberOfPointsSelected, failed, edge: ['fine', 'class', 'cold'].map(k => srp.parts[0].regions[k] ?? srp.parts[0].regions.style) }; };
 </script>"""
 WEBP = """async ([png, w, h]) => { const b = await createImageBitmap(await (await fetch('data:image/png;base64,' + png)).blob()), c = new OffscreenCanvas(w, h);
 c.getContext('2d').drawImage(b, 0, 0, w, h); const r = new FileReader(), blob = await c.convertToBlob({ type: 'image/webp', quality: .82 }); return await new Promise(ok => { r.onload = () => ok(r.result.split(',')[1]); r.readAsDataURL(blob); }); }"""
@@ -67,11 +67,6 @@ async def main():
             shots[name] = base64.b64decode(await page.evaluate(WEBP, [png, *((1440, 900) if name == 'hero' else (1152, 720))]))
             await page.close()
         await browser.close()
-    to = os.path.join(PUBLIC, 'img') if '--write' in sys.argv else tempfile.mkdtemp(prefix='srp-shots-')
-    for name, data in shots.items():  # after all views: a run that fails changes nothing
-        with open(os.path.join(to, name + '.webp'), 'wb') as f:
-            f.write(data)
-    print('pictures in', to)
     if '--write' in sys.argv:
         path, js = os.path.join(PUBLIC, 'webgl.html'), lambda v: json.dumps(v, separators=(',', ':'))
         with open(path, encoding='utf8') as f:
@@ -83,6 +78,11 @@ async def main():
         with open(path, 'w', encoding='utf8', newline='\n') as f:
             f.write(s)
         print('wrote', path)
+    to = os.path.join(PUBLIC, 'img') if '--write' in sys.argv else tempfile.mkdtemp(prefix='srp-shots-')
+    for name, data in shots.items():  # last: a run that fails changes nothing
+        with open(os.path.join(to, name + '.webp'), 'wb') as f:
+            f.write(data)
+    print('pictures in', to)
 
 
 asyncio.run(main())
