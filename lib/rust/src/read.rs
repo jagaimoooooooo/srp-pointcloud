@@ -188,6 +188,7 @@ struct Head {
     /// the class has a region of its own (from version 0.10 on)
     split: bool,
     points: u64,
+    nodes: u64,
     root: [i64; 3],
     root_log2: u32,
     hi_bits: u32,
@@ -213,6 +214,7 @@ fn head(b: &[u8], base: u64) -> Res<Head> {
         base,
         split: b[5] > 9,
         points: u64_at(b, 8),
+        nodes: u64_at(b, 16),
         root: [0, 4, 8].map(|i| i32_at(b, 72 + i) as i64),
         root_log2: b[84] as u32,
         hi_bits: b[86] as u32,
@@ -335,6 +337,9 @@ fn part(f: &File, size: u64, base: u64) -> Res<Part> {
     p.blocks = m + 4 + jl;
     if p.counted != p.h.points {
         return Err("the file is damaged: its nodes do not hold the points that its header says".into());
+    }
+    if p.nodes.len() as u64 != p.h.nodes {
+        return Err("the file is damaged: it does not have as many nodes as its header says".into());
     }
     p.crcs = p.block(f, "crc32")?.ok_or("the file has no checksums")?.chunks_exact(4).map(|c| u32_at(c, 0)).collect();
     Ok(p)
