@@ -33,7 +33,7 @@ footer p{margin:.4rem 0;overflow-wrap:anywhere}
 <main class="ts-track" style="--space:clamp(1.25rem,3.8vw,4rem)">
   <nav class="menu" data-ts-menu><a href="./" rel="home">SRP</a><a href="webgl.html">仕組み</a><a href="webgl.html#spec">仕様</a><a href="cesium/">中心部を見る</a><a href="https://github.com/jagaimoooooooo/srp-pointcloud" data-ts-keep>GitHub</a></nav>
   <h1 class="title"><span>点群を、</span><span>少ない通信で</span><span>表示する</span></h1>
-  <p class="context">SRPは、大きな点群をWebで見るためのファイル形式です。画面に映る部分だけを読むので、通信が少なく済みます。同じ点群を表示して測ると、SRPは3.84 MB、3D Tilesは8.03 MB、COPCは13.69 MBでした。<small>下の画面とは別に、模擬5 Mbps、往復100 msの回線とGPUのあるPCで3回測った中央値です。SRPは表示の途中で位置を少し粗くします（全部正確な位置なら5.08 MB）。100 Mbpsの回線で画面の処理を4分の1にした条件では、開いた視点がそろうまでSRPは1.31秒、3D Tilesは0.79秒で、SRPの方が遅い結果でした。</small></p>
+  <p class="context">SRPは、大きな点群をWebで見るためのファイル形式です。画面に映る部分だけを読むので、通信が少なく済みます。同じ点群を表示して測ると、SRPは3.84 MB、3D Tilesは8.03 MB、COPCは13.69 MBでした。<small>下の画面とは別に、模擬5 Mbps、往復100 msの回線とGPUのあるPCで3回測った中央値です。SRPは版0.8のデータでの値で、下の画面で使う版0.10では3.20 MBでした（別のPCで5回の中央値）。SRPは表示の途中で位置を少し粗くします（全部正確な位置なら5.08 MB）。100 Mbpsの回線で画面の処理を4分の1にした条件では、開いた視点がそろうまでSRPは1.31秒、3D Tilesは0.79秒で、SRPの方が遅い結果でした。</small></p>
   <div class="work">
     <div class="views">
       <figure><div class="view"><div id="v-copc"></div></div><figcaption><b>COPC</b><span class="mb" id="c-copc">読み込み中</span><small id="d-copc"></small></figcaption></figure>
@@ -60,7 +60,7 @@ import { measure } from './cesium/measure.mjs';
 const C = Cesium, GROUND = 19, SSE = 2.5, LONG = 60, $ = id => document.getElementById(id), project = japanPlane(8), common = { Cesium, project, geoid: -GROUND };
 // FILE: bytes of the demo files, to change with them (bench/README.md)
 const MEASURE = new URLSearchParams(location.search).get('measure'), KEYS = ['copc', 'tiles', 'srp'].filter(k => !MEASURE || k === MEASURE), // ?measure=srp: one format alone, for bench/cesium.py
-  NAME = { copc: 'COPC', tiles: '3D Tiles', srp: 'SRP' }, FILE = { copc: 56384527, tiles: 42911788, srp: 55081673 }, views = {}, src = {}, sets = {};
+  NAME = { copc: 'COPC', tiles: '3D Tiles', srp: 'SRP' }, FILE = { copc: 56384527, tiles: 42911788, srp: 56727003 }, views = {}, src = {}, sets = {};
 if (!document.createElement('canvas').getContext('webgl')) { for (const k of KEYS) $('c-' + k).textContent = 'このブラウザではWebGLが使えないので、表示できません'; throw new Error('no WebGL'); }
 const open = { copc: () => CopcSource.open('demo-copc.bin', { ...common, lazPerf: { js: 'laz-perf.js', wasm: 'laz-perf.bin' } }), tiles: () => TilesSource.open('./', common), srp: () => SrpSource.open('demo-srp.bin', { ...common, exact: new URLSearchParams(location.search).get('exact') === '1' }) }; // as SRP is meant to be read (#104): rough places, the exact low bits in the finest step of each node. ?exact=1: exact everywhere, for bench/cesium.py
 if (MEASURE) { for (const f of document.querySelectorAll('figure')) if (!f.querySelector('#v-' + MEASURE)) f.remove(); document.querySelector('.views').style.gridTemplateColumns = '1fr'; }

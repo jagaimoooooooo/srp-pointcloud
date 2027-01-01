@@ -73,7 +73,7 @@ async def main():
             s = f.read()
         s, n = re.subn(r'const F = \d+, S = .*?, R = \{.*?\}, \$ = i', lambda m: f'const F = {size}, S = {js(S)}, R = {js(R)}, $ = i', s)
         s, k = re.subn(r'edge = \[[^\]]*\]', f'edge = {js(edge)}', s)
-        s, c = re.subn(r'静岡駅周辺の\d+万点。', f'静岡駅周辺の{round(hero / 1e4)}万点。', s)
+        s, c = re.subn(r'静岡駅周辺の\d+万点を表示', f'静岡駅周辺の{round(hero / 1e4)}万点を表示', s)
         assert n == k == c == 1
         with open(path, 'w', encoding='utf8', newline='\n') as f:
             f.write(s)

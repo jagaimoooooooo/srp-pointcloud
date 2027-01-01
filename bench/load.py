@@ -6,7 +6,7 @@ tiles. Not a metric for adopting a change (docs/metrics.md): npm run metrics dec
 
 usage: python bench/load.py [--copies 0 1 2 4] [--runs 3] [--keys srp tiles copc] [--cpu-draw] [--size 900 700]
 """
-import argparse, asyncio, hashlib, json, os, re, shutil, statistics, subprocess, sys, time
+import argparse, asyncio, hashlib, json, os, shutil, statistics, subprocess, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'test'))
 from playwright.async_api import async_playwright, Error as PlaywrightError
 from browser import WINDOWS_CHROME, PUBLIC
@@ -86,15 +86,13 @@ FILES = {'srp': 'demo-srp.bin', 'tiles': 'tiles-meshopt-0.bin', 'copc': 'demo-co
 def check_data(keys):
     """The files that are not the published ones: a rebuilt file may be measured, but the table has to say so"""
     other = []
-    with open(os.path.join(HERE, '..', '.github', 'workflows', 'pages.yml'), encoding='utf-8') as h:
-        tag = re.search(r'shizuoka-data-v[\d.]+\d', h.read())[0]
     for line in open(os.path.join(HERE, '..', 'scripts', 'demo-data.sha256'), encoding='utf-8'):
         want, name = line.split()
         path = os.path.join(PUBLIC, name)
         if name not in [FILES[k] for k in keys]:
             continue
         if not os.path.isfile(path):
-            sys.exit(f'viewer/{name} is missing: gh release download {tag} --dir viewer --pattern {name}')
+            sys.exit(f'viewer/{name} is missing: npm run build:demo')
         with open(path, 'rb') as h:
             if hashlib.sha256(h.read()).hexdigest() != want:
                 other.append(name)
