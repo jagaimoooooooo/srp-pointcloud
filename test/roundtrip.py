@@ -463,6 +463,12 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     with open(p('cut.srp'), 'wb') as f:
         f.write(after[:-9])
     check('cut file is refused', run('verify', p('cut.srp')).returncode != 0)
+    # both readers give the same reason: cut right behind the first part, and a number of points in the header that the nodes do not hold
+    for what, b, why in (('cut behind the first part', after[:len(before)], 'incomplete copy'), ('wrong number of points', before[:8] + struct.pack('<Q', struct.unpack_from('<Q', before, 8)[0] - 1) + before[16:], 'the file is damaged')):
+        with open(p('bad.srp'), 'wb') as f:
+            f.write(b)
+        for q in (run('verify', p('bad.srp')), subprocess.run([NATIVE, 'verify', p('bad.srp')], capture_output=True, text=True)):
+            check(f'{what} is refused', q.returncode == 1 and why in q.stderr, q.stderr[-300:])
     r = run('append', p('cut.srp'), p('e4.las'))
     check('nothing is appended to a cut file', r.returncode != 0 and load(p('cut.srp')) == after[:-9], r.stderr[-300:])
 
