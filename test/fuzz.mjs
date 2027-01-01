@@ -1,0 +1,5 @@
+// reads each file as verify.mjs does and says in one line how it ended: 1 refused or damaged, or 0 all records identical, and then a hash of the sorted records of every part. usage: node test/fuzz.mjs file.srp ...
+import { createHash } from 'crypto'; import * as F from '../lib/core/format.mjs'; import { open, records } from '../lib/node/tools.mjs';
+for (const path of process.argv.slice(2)) { let bad = 0, why = ''; const sums = []; const t = Date.now();
+  try { for (const s of await open(path)) { s.use(); const all = []; for (const [i, nd] of s.nodes.entries()) { let r = null; try { r = (await records(s, nd)).rec; } catch (e) { why ||= e.message; } if (!r || F.crc32(r) !== s.crcs[i]) bad = 1; else for (let p = 0; p < r.length; p += s.h.info.recordLength) all.push(r.subarray(p, p + s.h.info.recordLength)); } sums.push(createHash('sha1').update(Buffer.concat(all.sort(Buffer.compare))).digest('hex')); } } catch (e) { bad = 1; why = e.message; }
+  console.log(JSON.stringify([bad, Date.now() - t, why.slice(0, 200), sums])); }
