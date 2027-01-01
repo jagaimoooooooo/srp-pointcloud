@@ -484,7 +484,7 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     for q in (run('verify', p('bad.srp')), subprocess.run([NATIVE, 'verify', p('bad.srp')], capture_output=True, text=True, timeout=60)):
         check('a large page read over and over is refused', q.returncode == 1 and any('index pages are larger than the part' in line for line in q.stderr.split('\n') if line.lower().startswith('error: ')), q.stderr[-300:])
     with open(p('bad.srp'), 'wb') as f:  # one short page that unpacks to a thousand times its length (#229)
-        f.write(bomb(before, 1, padding=bytes(9 * len(before) + (1 << 20)), count=1000))
+        f.write(bomb(before, 1, padding=bytes(20 * len(before) + (1 << 20)), count=1000))
     for q in (run('verify', p('bad.srp')), subprocess.run([NATIVE, 'verify', p('bad.srp')], capture_output=True, text=True, timeout=60)):
         check('a page that unpacks to far more than the part is refused', q.returncode == 1 and any('index pages are larger than the part' in line for line in q.stderr.split('\n') if line.lower().startswith('error: ')), q.stderr[-300:])
     r = run('append', p('cut.srp'), p('e4.las'))

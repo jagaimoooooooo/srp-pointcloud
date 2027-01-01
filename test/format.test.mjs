@@ -81,7 +81,8 @@ test('次の部分が今の部分より後ろに無いファイルは読まな�
   for (const [base, n] of [[0, 0], [0, 9000], [9000, 0], [9000, 18000]]) { next(n); assert.equal(SRP.readHeader(b, base).next, n); }
   for (const [base, n] of [[0, 1], [0, 8999], [9000, 9000], [9000, 100]]) { next(n); assert.throws(() => SRP.readHeader(b, base), /next part/); }
   next(0); v.setBigUint64(16, 2250n, true); SRP.readHeader(b); v.setBigUint64(16, 2251n, true); assert.throws(() => SRP.readHeader(b), /as many nodes/); v.setBigUint64(16, 3n, true); // 塊1つに検査値が4バイト
-  v.setUint32(100, 8 * 9000 + 2 ** 20 + 1, true); assert.throws(() => SRP.readHeader(b), /larger than the part/); v.setUint32(100, 0, true);
+  const h = SRP.readHeader(b), page = (len, raw) => ({ page: { len, raw } }), big = page(1, 8 * 9000 + 2 ** 20); assert.equal(SRP.takePage(h, page(8999, 1)), 1); for (let i = 0; i < 2; i++) assert.throws(() => SRP.takePage(h, big), /larger than the part/); // 2回目も断る
+  const g = SRP.readHeader(b); for (let i = 0; i < 2; i++) assert.equal(SRP.takePage(g, big), big.page.raw); assert.throws(() => SRP.takePage(g, page(1, 1)), /larger than the part/); // 同じページは1回だけ数える
   v.setBigUint64(152, 0n, true); next(9000); assert.throws(() => SRP.readHeader(b, 9000), /next part/); // 長さも壊れて、自分を指す
 });
 

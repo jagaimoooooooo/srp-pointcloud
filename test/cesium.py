@@ -252,13 +252,17 @@ async def main():
             check('a short file that is not SRP is reported as such', 'not an SRP file' in r, r)
             with open(p('small.srp'), 'rb') as f:
                 small = f.read()
-            for name, why, b in (('unpacks to far more than the part', 'larger than the part', bomb(small, 1, bytes(9 * len(small) + (1 << 20)), 1000)), ('is longer than it says', 'longer than it says', None)):  # (#229)
+            with open(p('cut.srp'), 'wb') as f:  # a length that is not true would lift the limits below
+                f.write(small[:152] + struct.pack('<Q', 1 << 50) + small[160:])
+            r = await page.evaluate("open_({}, 'cut.srp').then(() => 'opened', x => x.message)")
+            check('a part that says it is longer than the file is refused', 'incomplete copy' in r, r)
+            for name, why, b in (('unpacks to far more than the part', 'larger than the part', bomb(small, 1, bytes(20 * len(small) + (1 << 20)), 1000)), ('is longer than it says', 'longer than it says', None)):  # (#229)
                 if b is None:  # the length that the root says for the page below it
                     b = bomb(small, 1, bytes(99999), 1000, short=90000)
                 with open(p('cut.srp'), 'wb') as f:
                     f.write(b)
-                r = await page.evaluate("async () => { const s = await open_({}, 'cut.srp'), nd = s.parts[0].known.find(q => q.page); return s.page(0, nd).then(() => 'read', x => x.message); }")
-                check(f'an index page that {name} is refused', why in r, r)
+                r = await page.evaluate("async () => { const s = await open_({}, 'cut.srp'), nd = s.parts[0].known.find(q => q.page); const ask = () => s.page(0, nd).then(() => 'read', x => x.message), first = await ask(); return [first, await ask()]; }")
+                check(f'an index page that {name} is refused, and again when asked for again', all(why in x for x in r), r)
             all_of_it = SHOW.replace('60000', '20000'), [{}, .0001]
             for name, after, wrong, header in (('the file opens after one wrong answer', 0, 1, True), ('tiles come after a wrong answer', 2, 1, True), ('a server that hides Content-Range', 0, 0, False)):
                 Odd.after, Odd.wrong, Odd.header, Odd.asked = after, wrong, header, 0
