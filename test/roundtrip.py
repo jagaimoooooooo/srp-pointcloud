@@ -575,7 +575,8 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
             os.symlink('../made.las', k('sub/inner.las'))
             os.symlink('dir/inner.las', k('chain.las'))
             prog(k('in.las'), k('fresh.srp'))
-            for tool, q in (('restore', prog('restore', k('fresh.srp'), k('chain.las'))), ('restore.mjs', subprocess.run(['node', os.path.join(SRC, 'restore.mjs'), k('fresh.srp'), k('chain.las')], capture_output=True, text=True, timeout=120))):
+            for tool, restore in (('restore', lambda *a: prog('restore', *a)), ('restore.mjs', lambda *a: subprocess.run(['node', os.path.join(SRC, 'restore.mjs'), *a], capture_output=True, text=True, timeout=120))):
+                q = restore(k('fresh.srp'), k('chain.las'))
                 check(f'{tool} through links to no file: they stay links, the file is made', q.returncode == 0 and os.path.islink(k('chain.las')) and os.path.islink(k('sub/inner.las')) and load(k('made.las'))[:4] == b'LASF', q.stderr[-300:])
                 os.remove(k('made.las'))
             for n in ('chain.las', 'sub/inner.las', 'dir', 'fresh.srp'):
