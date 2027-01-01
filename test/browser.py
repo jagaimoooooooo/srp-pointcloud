@@ -21,6 +21,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return super().do_GET()
         n = os.path.getsize(p)
         a, b = int(m[1]), min(int(m[2]), n - 1)
+        if a >= n:
+            return self.send_error(416)
         self.send_response(206)
         self.send_header('Content-Range', f'bytes {a}-{b}/{n}')
         self.send_header('Content-Length', str(b - a + 1))
