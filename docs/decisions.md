@@ -62,7 +62,8 @@
 ## VIRTUAL SHIZUOKA の入手先と中身（2026-12-25に確認）
 
 - 入手先：AWSの公開バケット `s3://virtual-shizuoka/`（東京リージョン、アカウント不要）。G空間情報センターでも配布
-- ライセンス：CC BY 4.0 と ODbL。サイトには CC BY 4.0 として出典を載せている。どちらを選べるのかは未確認（output.md）
+- ライセンス：CC BY 4.0 として使う（2027-01-01に確認）。[AIGIDの説明](https://github.com/aigidjp/opendata_virtualshizuoka#license)は、CC BY 4.0 と ODbL の dual license。[静岡県のページ](https://www.pref.shizuoka.jp/machizukuri/1049255/1052183.html)は CC BY 4.0 だけを挙げ、許可なしで二次利用と商用利用ができるとしている。「どちらかを選べる」と明記した文は見つからない。G空間情報センターは停止中で、元のページは読めていない。ODbL を選ばないのは、変換したデータにも同じ条件での公開が要るため
+- 配るときの表記：データ名と静岡県、入手元のリンク、[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ja) のリンク、変換したこと（丸めがあればそれも）を、サイトとReleasesの説明に書く（[条文](https://creativecommons.org/licenses/by/4.0/legalcode.ja)の第3条(a)）。AWSの登録ページにある「Virtual Shizuoka, 3D Point Cloud Data was accessed on 日付 from …」も添える。変換したデータに、CC BY 4.0 の利用を妨げる条件は付けない
 - 並び：`年/種類/内容/08/図郭/…/08ME2849.zip`。種類はLP（航空レーザー）、ALB（水部）、MMS（車載）など。`08` は平面直角座標系の第VIII系。`JGD2024/` に新しい測地系の版もある
 - 中身：zip1つにLASが1つ。確かめた2つは、LAS 1.2、点形式3（色とGPS時刻あり）、刻み0.001、原点0。座標系のVLRは無いので、座標系はフォルダーの名前から決める
 - 大きさ：LPのGroundは1枚400 m × 300 m。08ME2849 は2,292万点、LASで779 MB。MMSのGroundは1ファイルで最大17 GB（zip）。2019年のLP Groundは10,330ファイル、2.14 TB（zip）
