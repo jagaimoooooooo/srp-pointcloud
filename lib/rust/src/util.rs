@@ -146,7 +146,7 @@ impl Place {
                 // a link to a file that is not there yet: that file is written aside too, so nothing half made is left (#199).
                 // Not /proc/self/fd/1 on a pipe: it can be opened, but has no real path
                 Err(_) => return match fs::metadata(out) {
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => at(&end_of(out), true),
+                    Err(e) if e.kind() == io::ErrorKind::NotFound && !end_of(out).as_os_str().to_string_lossy().ends_with(['/', '\\']) => at(&end_of(out), true),
                     _ => at(out, false),
                 },
             },

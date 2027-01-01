@@ -582,6 +582,20 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
             for n in ('chain.las', 'sub/inner.las', 'dir', 'fresh.srp'):
                 os.remove(k(n))
             os.rmdir(k('sub'))
+            os.makedirs(k('other/sub'))  # ".." behind a linked folder: the folder above where the link leads, not where it stands
+            os.symlink('other/sub', k('dir'))
+            os.symlink('dir/../made.las', k('up.las'))
+            put('made.las', b'not the output')
+            prog(k('in.las'), k('fresh.srp'))
+            for tool, restore in (('restore', lambda *a: prog('restore', *a)), ('restore.mjs', lambda *a: subprocess.run(['node', os.path.join(SRC, 'restore.mjs'), *a], capture_output=True, text=True, timeout=120))):
+                for state in ('no file', 'a file'):
+                    q = restore(k('fresh.srp'), k('up.las'))
+                    check(f'{tool} through a link with "..", {state} there', q.returncode == 0 and load(k('other/made.las'))[:4] == b'LASF' and load(k('made.las')) == b'not the output', q.stderr[-300:])
+                os.remove(k('other/made.las'))
+            for n in ('up.las', 'dir', 'made.las', 'fresh.srp'):
+                os.remove(k(n))
+            os.rmdir(k('other/sub'))
+            os.rmdir(k('other'))
             make(k('new.las'), 7, 0, 63, 20000)
             b = bytearray(load(k('new.las'))) + struct.pack('<H16sHQ32s', 0, b'test', 7, 3000000, b'') + np.random.default_rng(1).bytes(3000000)
             struct.pack_into('<QI', b, 235, len(b) - 3000060, 1)  # the output is much larger than each of the files in between
