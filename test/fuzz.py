@@ -3,14 +3,15 @@
 - srp-convert verify and the Node.js reader end by themselves, one file after the other
 - when one of them says that all records are identical, it gives back exactly the points of the sources. Not asked of damage
   to the header and the extra data at the end, which have no checksum (#162)
+A panic inside srp-convert is not seen here: it ends as an ordinary refusal (run in lib/rust/src/read.rs).
 Case i of a file is the same on every run. usage: python3 test/fuzz.py [cases per file, default 300] [first case, default 0]
 """
 import hashlib, json, os, random, struct, subprocess, sys, tempfile, time, zlib
-from las import NATIVE, body, load, make, pack
+from las import NATIVE, body, load, make
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CASES, FIRST = int(sys.argv[1]) if len(sys.argv) > 1 else 300, int(sys.argv[2]) if len(sys.argv) > 2 else 0
-BATCH, LIMIT = 100, 20  # files per Node.js process, seconds for one file
+BATCH, LIMIT = 25, 20  # files per Node.js process, seconds for one file
 ODD = [0, 1, 2, 0x7f, 0x80, 0xff, 0xffff, 0x7fffffff, 0x80000000, 0xffffffff, 2**53, 2**63 - 1, 2**64 - 1]
 
 
@@ -61,32 +62,66 @@ def broken(good, name, i):
     jl = struct.unpack_from('<I', d)[0]
     tables = 4 + jl + 426 * 128
     note = hurt(r, d, *r.choice([(0, 4 + jl), (4 + jl, tables), (tables, len(d)), (tables, len(d))]))
-    c = zlib.compressobj(9, zlib.DEFLATED, -15)
-    z = c.compress(bytes(d)) + c.flush()
-    struct.pack_into('<QII', b, base + 88, len(b) - base, len(z), len(d))
-    struct.pack_into('<I', b, base + 184, zlib.crc32(z))
-    return b + z, what, note
+    return repack(good, base, d), what, note
 
 
 def points(rec):
     return hashlib.sha1(b''.join(sorted(map(bytes, rec)))).hexdigest()
 
 
-def program(*args):
-    return subprocess.run([NATIVE, *args], capture_output=True, text=True, errors='replace', timeout=LIMIT)
+def program(*args, limit=LIMIT):
+    return subprocess.run(args, capture_output=True, encoding='utf-8', errors='replace', timeout=limit)
 
 
-failed, count, slow = [], {}, 0
+def convert(*args):
+    return program(NATIVE, *args)
+
+
+def reader(files):
+    """what fuzz.mjs says about each file. One that stops Node.js costs its own line, not those of the files behind it"""
+    said = []
+    while len(said) < len(files):
+        try:
+            q = program('node', os.path.join(HERE, 'fuzz.mjs'), *files[len(said):], limit=LIMIT + 2 * len(files))
+            out, end = q.stdout, f'ended with {q.returncode}: {q.stderr[-300:]}'
+        except subprocess.TimeoutExpired as e:
+            out, end = e.stdout or b'', 'hangs'
+            out = out if isinstance(out, str) else out.decode('utf-8', 'replace')  # bytes, but not on Windows
+        said += [json.loads(line) for line in out.split('\n')[:-1]]  # not splitlines: a message may hold other line ends
+        if len(said) < len(files):
+            said.append([None, 0, end, []])
+    return said
+
+
+def repack(good, base, d):
+    """the file with the index d in place of its own, behind everything else, and with a checksum that fits"""
+    c = zlib.compressobj(9, zlib.DEFLATED, -15)
+    b, z = bytearray(good), c.compress(bytes(d)) + c.flush()
+    struct.pack_into('<QII', b, base + 88, len(b) - base, len(z), len(d))
+    struct.pack_into('<I', b, base + 184, zlib.crc32(z))
+    return b + z
+
+
+failed, count, slow, differ = [], {}, 0, 0
 with tempfile.TemporaryDirectory(prefix='srp-fuzz-') as T:
     p = lambda name: os.path.join(T, name)
-    # RGB and waveforms, classes and times, no colour; index split or not; every file with an appended part
-    for name, pf, extra, more in [('format 3', 3, 0, '--page=4'), ('format 7', 7, 2, '--page=4096'), ('format 1', 1, 0, '--page=1')]:
+    # RGB and waveforms, no waveforms but extra bytes, no colour; index split or not; every file with an appended part
+    for name, pf, extra, more in [('format 5', 5, 0, '--page=4'), ('format 7', 7, 2, '--page=4096'), ('format 1', 1, 0, '--page=1')]:
         want = [points(make(p(f'{i}.las'), pf, extra, 40 + i, n=3000)) for i in (0, 1)]
         for args in (['0.las', 'a.srp', more], ['append', 'a.srp', '1.las', more]):
-            r = program(*(p(a) if a[-4:] in ('.las', '.srp') else a for a in args))
+            r = convert(*(p(a) if a[-4:] in ('.las', '.srp') else a for a in args))
             if r.returncode:
                 sys.exit(f'{name}: {r.stderr}')
-        good = open(p('a.srp'), 'rb').read()
+        good = load(p('a.srp'))
+        whole = [good, *(repack(good, regions(good, b)[0][1], zlib.decompress(good[slice(*regions(good, b)[1][1:])], -15)) for b in (0, struct.unpack_from('<Q', good, 216)[0]))]
+        for k, b in enumerate(whole):  # a reader that refuses everything would pass all that follows
+            with open(p(f'whole{k}.srp'), 'wb') as f:
+                f.write(b)
+            if convert('verify', p(f'whole{k}.srp')).returncode:
+                sys.exit(f'{name}: srp-convert refuses the undamaged file {k}')
+        for k, (bad, _, why, sums) in enumerate(reader([p(f'whole{k}.srp') for k in range(len(whole))])):
+            if bad != 0 or sums != want:
+                sys.exit(f'{name}: the Node.js reader refuses the undamaged file {k}, or reads other points: {why}')
         for start in range(FIRST, FIRST + CASES, BATCH):
             todo = []
             for i in range(start, min(start + BATCH, FIRST + CASES)):
@@ -95,7 +130,7 @@ with tempfile.TemporaryDirectory(prefix='srp-fuzz-') as T:
                     f.write(b)
                 wrong, t = [], time.time()
                 try:
-                    q = program('verify', p(f'{i}.srp'))
+                    q = convert('verify', p(f'{i}.srp'))
                     code = q.returncode
                     if code not in (0, 1):
                         wrong.append(f'verify ended with {code}: {q.stderr[-300:]}')
@@ -105,31 +140,28 @@ with tempfile.TemporaryDirectory(prefix='srp-fuzz-') as T:
                 slow = max(slow, time.time() - t)
                 if code == 0 and what not in ('header', 'extra'):
                     for k in (0, 1):
-                        q = program('restore', p(f'{i}.srp'), p('b.las'), str(k))
+                        try:
+                            q = convert('restore', p(f'{i}.srp'), p('b.las'), str(k))
+                        except subprocess.TimeoutExpired:
+                            wrong.append(f'restore of source {k} hangs')
+                            continue
                         if q.returncode or points(body(load(p('b.las')))) != want[k]:
                             wrong.append(f'verify says identical, but source {k} is not: {q.stderr[-300:]}')
                 todo.append((i, what, note, code, wrong))
-            said, out = [], ''
-            while len(said) < len(todo):  # a file that stops Node.js costs its own line, not those of the files behind it
-                try:
-                    q = subprocess.run(['node', os.path.join(HERE, 'fuzz.mjs'), *(p(f'{c[0]}.srp') for c in todo[len(said):])], capture_output=True, text=True, timeout=LIMIT * 3)
-                    out, end = q.stdout, f'ended with {q.returncode}: {q.stderr[-300:]}'
-                except subprocess.TimeoutExpired as e:
-                    out, end = (e.stdout or b'').decode(), 'hangs'
-                said += map(json.loads, out.splitlines())
-                if len(said) < len(todo):
-                    said.append([None, 0, end, []])
-            for (i, what, note, code, wrong), (bad, ms, why, sums) in zip(todo, said):
+            for (i, what, note, code, wrong), (bad, ms, why, sums) in zip(todo, reader([p(f'{c[0]}.srp') for c in todo])):
                 slow = max(slow, ms / 1000)
                 if bad is None:
                     wrong.append(f'the Node.js reader {why}')
+                elif ms > 1000 * LIMIT:
+                    wrong.append(f'the Node.js reader takes {ms / 1000:.0f} s')
                 elif bad == 0 and what not in ('header', 'extra') and sums != want:
                     wrong.append('the Node.js reader says identical, but the points are not')
+                differ += None not in (bad, code) and bad != code
                 found, total = count.get(what, (0, 0))
                 count[what] = (found + bool(code), total + 1)
                 if wrong:
                     failed.append(i)
                     print(f'FAIL  {name}, case {i}, {what}, {note}: ' + '; '.join(wrong), flush=True)
                 os.remove(p(f'{i}.srp'))
-print(', '.join(f'{k} {a}/{b}' for k, (a, b) in sorted(count.items())), f'damaged files refused. Slowest {slow:.1f} s, {len(failed)} wrong')
+print(', '.join(f'{k} {a}/{b}' for k, (a, b) in sorted(count.items())), f'damaged files refused. Slowest {slow:.1f} s, the two readers disagree on {differ}, {len(failed)} wrong')
 sys.exit(bool(failed))
