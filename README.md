@@ -38,11 +38,11 @@ npm run site                                                 # 公式サイト�
 | --- | --- | --- | --- |
 | 開いた視点が細部までそろうまで | **2.32秒** | 4.62秒 | 7.23秒 |
 | 視点を移してから、そろうまで | **1.23秒** | 2.13秒 | 3.35秒 |
-| 通信量 | **3.84 MB** | 8.03 MB | 13.69 MB |
+| 通信量 | **3.20 MB** | 8.03 MB | 13.69 MB |
 
-SRPは途中の段を粗い座標で描くので、位置の精度は同じではありません（最後の視点での1軸あたりのずれの上限は、平均0.65画素、最大6.6画素。3軸を合わせた距離は最大で約1.73倍）。全部を精密な座標で描くと、上から2.95秒、2.24秒、5.08 MBです。
+SRPは途中の段を粗い座標で描くので、位置の精度は同じではありません（最後の視点での1軸あたりのずれの上限は、平均0.65画素、最大6.6画素。3軸を合わせた距離は最大で約1.73倍）。全部を精密な座標で描くと、上から2.95秒、2.24秒、4.44 MBです。
 
-SRPの値は版0.8のデータで測ったものです。今の版0.10は、別のPC（Mac mini、M5 ProのGPU、5回の中央値、[PR 198のコメント](https://github.com/jagaimoooooooo/srp-pointcloud/pull/198#issuecomment-8259018880)）で、通信量が3.20 MBでした。
+SRPの秒数は版0.8のデータで測ったものです。今の版0.10は、別のPC（Mac mini、M5 ProのGPU、5回の中央値、[PR 198のコメント](https://github.com/jagaimoooooooo/srp-pointcloud/pull/198#issuecomment-8259018880)）で、開いた視点がそろうまでの時間が版0.8の2.23秒から1.96秒に減りました。通信量は、3形式ともGPUの無いクラウドの環境で測り直した値です（SRPは版0.10、3回の中央値）。3D TilesとCOPCは、GPUのあるPCで測った値と同じでした。
 
 ファイルの大きさはCOPCとほぼ同じです。静岡駅周辺の比較デモ（重なりを分けない設定、版0.10）では、SRPが7.435、COPCが7.391バイト/点です。既定の設定で変換すると7.720バイト/点になり、元のLAZ（6.33）より22%大きくなります。版0.6で測ったほかの4つのデータでは、COPCより5%小さい場合から10%大きい場合までありました。
 
@@ -80,4 +80,4 @@ npm run build:codec && npm run build:cesium   # lib/core/codec.c を変えた後
 
 ## ライセンス
 
-このリポジトリのコードは [MIT License](LICENSE) です。次の同梱物は、それぞれの条件に従います。laz-perf（Apache License 2.0）と、`viewer/menu.js`・`menu.css`・`opening.css` の元の taste-skill（MIT License、Leonxlnx）の条文は `viewer/licenses/` に、`viewer/font.css` に埋め込んだ Figtree（SIL OFL 1.1）の条文は `viewer/OFL.txt` に、CesiumJSの条文は `npm run build:cesium` で作る `viewer/cesium/vendor/cesium/LICENSE.md` にあります。デモの点群は、[VIRTUAL SHIZUOKA 静岡県 3次元点群データ](https://registry.opendata.aws/virtual_shizuoka/)（静岡県、[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ja)）を変換したものです。出典は `viewer/shizuoka-center.json` と `viewer/shizuoka-08ND8704.json` にあります。
+このリポジトリのコードは [MIT License](LICENSE) です。次の同梱物は、それぞれの条件に従います。laz-perf（Apache License 2.0）の条文は `viewer/licenses/` に、`viewer/font.css` に埋め込んだ Figtree（SIL OFL 1.1）の条文は `viewer/OFL.txt` に、CesiumJSの条文は `npm run build:cesium` で作る `viewer/cesium/vendor/cesium/LICENSE.md` にあります。デモの点群は、[VIRTUAL SHIZUOKA 静岡県 3次元点群データ](https://registry.opendata.aws/virtual_shizuoka/)（静岡県、[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ja)）を変換したものです。出典は `viewer/shizuoka-center.json` と `viewer/shizuoka-08ND8704.json` にあります。

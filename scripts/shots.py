@@ -15,7 +15,7 @@ PAGE = """<!DOCTYPE html><meta charset="utf-8"><link rel="stylesheet" href="cesi
 import { SrpSource, japanPlane } from './cesium/vendor/lib/cesium/srp-cesium.mjs';
 const C = Cesium, project = japanPlane(8), off = Object.fromEntries(['baseLayer', 'baseLayerPicker', 'geocoder', 'homeButton', 'sceneModePicker', 'navigationHelpButton', 'timeline', 'animation', 'infoBox', 'selectionIndicator', 'fullscreenButton', 'globe', 'skyBox', 'skyAtmosphere'].map(k => [k, false]));
 window.shot = async (d, heading, pitch, x, y, z, sse) => {
-  const { scene, camera } = new C.Viewer('v', { ...off, environmentMapOptions: { enabled: false } }); scene.backgroundColor = C.Color.fromCssColorString('#07141e'); // the token deep (DESIGN.md)
+  const { scene, camera } = new C.Viewer('v', { ...off, environmentMapOptions: { enabled: false } }); scene.backgroundColor = C.Color.fromCssColorString('#08141e'); // the token deep (DESIGN.md)
   const srp = await SrpSource.open('demo-srp.bin', { Cesium, project, geoid: -19 }), at = C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromDegrees(...project([-10200, -114150]), 0));
   camera.lookAt(C.Matrix4.multiplyByPoint(at, new C.Cartesian3(x, y, z), new C.Cartesian3()), new C.HeadingPitchRange(C.Math.toRadians(heading), C.Math.toRadians(pitch), d));
   const tiles = scene.primitives.add(await srp.tileset({ maximumScreenSpaceError: sse })); let failed = 0; tiles.tileFailed.addEventListener(() => { failed++; });
@@ -73,7 +73,7 @@ async def main():
             s = f.read()
         s, n = re.subn(r'const F = \d+, S = .*?, R = \{.*?\}, \$ = i', lambda m: f'const F = {size}, S = {js(S)}, R = {js(R)}, $ = i', s)
         s, k = re.subn(r'edge = \[[^\]]*\]', f'edge = {js(edge)}', s)
-        s, c = re.subn(r'静岡駅周辺の\d+万点を表示', f'静岡駅周辺の{round(hero / 1e4)}万点を表示', s)
+        s, c = re.subn(r'(<span id="hero-n">)[^<]*', lambda m: f'{m[1]}{round(hero / 1e4)}万点', s)
         assert n == k == c == 1
         with open(path, 'w', encoding='utf8', newline='\n') as f:
             f.write(s)

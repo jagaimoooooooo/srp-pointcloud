@@ -87,7 +87,7 @@ npm run setup            # npm の依存、.venv、Playwright
    - Releasesには上げない。CIとPagesが公開LAZから同じものを作り、SHA-256で確かめる。前の版のデータは、前の版のタグに残してある
    - `scripts/demo-data.sha256`（5ファイルと `shizuoka-center.srp`）、`viewer/index.html` の `FILE`、`.claude/CLAUDE.md` と `README.md` の大きさ、`viewer/tiles-*.json` をコミットする
    - ページの読む範囲の図と数字を `node scripts/py.mjs scripts/shots.py --write` で作り直す（`.venv` の Python を使う）
-6. 基準の値を書き換える：`docs/metrics.md`（判定に使う）、`docs/benchmarks.md`、`README.md`、`viewer/webgl.html` の#how、#exact、#pack（見出しの割合も）、#results、#use の節、`viewer/index.html` の冒頭と下の注記、`output.md` の「残っている制限」。全部そろえ、値には表を貼ったPRの番号を添える。PCの構成（CPU、GPU、OS、Node、Rust）をPRに書く
+6. 基準の値を書き換える：`docs/metrics.md`（判定に使う）、`docs/benchmarks.md`、`README.md`、`viewer/webgl.html` の#how、#pack（見出しの割合も）、`viewer/index.html` の#traffic（点の数 `--n`、`--m` も）、#logic と#file の大きさと割合、#exact、#use、`viewer/compare.html` の注記、`output.md` の「残っている制限」。全部そろえ、値には表を貼ったPRの番号を添える。PCの構成（CPU、GPU、OS、Node、Rust）をPRに書く
 
 ## 置き場所
 
@@ -95,7 +95,7 @@ npm run setup            # npm の依存、.venv、Playwright
 bench/
   run.mjs        npm run metrics の本体。前後を測って表と判定を出す
   file.mjs       変換の指標（1つの checkout の変換ツールで静岡を変換する）
-  cesium.py      表示の指標。CesiumJS の入口を1形式ずつ（?measure=<形式>）、このPCの GPU で描く。bench/h2.mjs が HTTP/2 で配り、回線は Chrome の回線のまね（CDP。要求ごとの遅れと、全体で1本の速さ）。--net、--cpu、--site、--cpu-draw（CPU で描く）
+  cesium.py      表示の指標。比較のページ（`viewer/compare.html`）を1形式ずつ（?measure=<形式>）、このPCの GPU で描く。bench/h2.mjs が HTTP/2 で配り、回線は Chrome の回線のまね（CDP。要求ごとの遅れと、全体で1本の速さ）。--net、--cpu、--site、--cpu-draw（CPU で描く）
   decode.mjs     展開だけの速さ（npm run bench:decode）
   load.py        負荷テスト（npm run bench:load）。load.mjs はそのページの中身で、サイトには載せない
   server.mjs     サーバーの負荷（npm run bench:server）。ranges.py は、そこで頼む範囲をブラウザで記録する
@@ -107,4 +107,4 @@ bench/
 
 ## 測るもの
 
-表示は、CesiumJS の入口（`viewer/index.html?measure=<形式>`）で1形式ずつ、経路の始めを開いてから5か所へ移動する。既定はこのPCの GPU で描き、GPUを使えない環境では `--cpu-draw` でSwiftShader（CPU描画）を選べる。結果の条件にはGPUかCPU描画かも出るため、別の描き方の結果を混ぜない。SRP は既定の描き方（途中の段は粗い座標、最後の段は精密、#104）の `srp` と、全部精密の `srp-exact` の両方を測り、最後の視点で精密に描いた点の割合と、粗い座標のずれ（画素）も出す。表の判定は `srp` で決める。条件は3つ：5 Mbps・往復100 ms、100 Mbps・往復20 ms、100 Mbpsで画面の処理を4分の1に落としたもの（展開のWorkerは遅くならない。スマホの再現はまだ）。指標の一覧と採用の基準は `docs/metrics.md`。
+表示は、比較のページ（`viewer/compare.html?measure=<形式>`）で1形式ずつ、経路の始めを開いてから5か所へ移動する。既定はこのPCの GPU で描き、GPUを使えない環境では `--cpu-draw` でSwiftShader（CPU描画）を選べる。結果の条件にはGPUかCPU描画かも出るため、別の描き方の結果を混ぜない。SRP は既定の描き方（途中の段は粗い座標、最後の段は精密、#104）の `srp` と、全部精密の `srp-exact` の両方を測り、最後の視点で精密に描いた点の割合と、粗い座標のずれ（画素）も出す。表の判定は `srp` で決める。条件は3つ：5 Mbps・往復100 ms、100 Mbps・往復20 ms、100 Mbpsで画面の処理を4分の1に落としたもの（展開のWorkerは遅くならない。スマホの再現はまだ）。指標の一覧と採用の基準は `docs/metrics.md`。
