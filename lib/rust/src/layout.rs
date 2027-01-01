@@ -97,6 +97,24 @@ pub struct Survey<'a> {
 /// The second number of the version that is written, and of the oldest one that can still be read
 pub const VERSION: u8 = 10;
 pub const OLDEST: u8 = 8;
+/// Trial for #165, not decided: the version whose units carry a CRC32
+pub const CHECKED: u8 = 11;
+#[derive(Clone, Copy, PartialEq)]
+enum Check {
+    /// version 0.10, as before
+    Off,
+    /// 4 bytes behind every unit that is read on its own
+    Unit,
+    /// the same numbers in the index pages. Only to measure the size: no reader
+    Page,
+}
+fn check() -> Check {
+    match std::env::var("SRP_CHECK").as_deref() {
+        Ok("unit") => Check::Unit,
+        Ok("page") => Check::Page,
+        _ => Check::Off,
+    }
+}
 
 /// Consecutive levels of one subtree. Inside a page, every run and region follows the Hilbert order of the nodes
 struct Page {
@@ -107,6 +125,13 @@ struct Page {
     /// step -> where its run starts in core; where the other regions start
     runs: Vec<(usize, u64)>,
     at: [u64; 4],
+}
+
+/// CRC32 of a header without the pointer to the next part (216), which appending changes, and without the sum itself (248)
+pub(crate) fn head_sum(h: &[u8]) -> u32 {
+    let mut c = crc32fast::Hasher::new();
+    [&h[..216], &h[224..248], &h[252..256]].iter().for_each(|b| c.update(b));
+    c.finalize()
 }
 
 /// Place of a node on a Hilbert curve over the whole root square. Nodes that are close on the ground end up close in the file
@@ -152,7 +177,7 @@ impl Survey<'_> {
     }
 
     /// The raw page; the pages below it are written first
-    fn write_page(&self, pages: &[Page], p: usize, start: &[u64; 6], out: &mut (Vec<Vec<u8>>, u64), z: &mut Compressor) -> Vec<u8> {
+    fn write_page(&self, pages: &[Page], p: usize, start: &[u64; 6], out: &mut (Vec<Vec<u8>>, u64), z: &mut Compressor, sums: &[Vec<u32>]) -> Vec<u8> {
         let p = &pages[p];
         let mut b = vec![];
         let count: usize = p.levels.iter().map(Vec::len).sum();
@@ -177,13 +202,17 @@ impl Survey<'_> {
                 b.extend_from_slice(&(g.step as u32 | g.points << 8).to_le_bytes());
                 b.extend_from_slice(&(g.len as u32).to_le_bytes());
             }
+            sums.get(q).into_iter().flatten().for_each(|v| b.extend_from_slice(&v.to_le_bytes()));
         }
         for &q in &p.below {
-            let raw = self.write_page(pages, q, start, out, z);
+            let raw = self.write_page(pages, q, start, out, z, sums);
             let packed = squeeze(z, &raw);
             b.extend_from_slice(&(start[5] + out.1).to_le_bytes());
             b.extend_from_slice(&(packed.len() as u32).to_le_bytes());
             b.extend_from_slice(&(raw.len() as u32).to_le_bytes());
+            if check() != Check::Off {
+                b.extend_from_slice(&crc32fast::hash(&packed).to_le_bytes());
+            }
             out.1 += packed.len() as u64;
             out.0.push(packed);
         }
@@ -195,7 +224,7 @@ impl Survey<'_> {
         self.coded.iter().any(|c| c.grid > 0)
     }
 
-    fn info(&self) -> String {
+    fn info(&self, version: u8) -> String {
         let q = &self.inputs[0];
         let color = match self.color {
             Color::Rgb(b) => format!(r#"{{"from":"rgb","bytes":[{},{},{}],"low":{LOW}}}"#, b[0], b[1], b[2]),
@@ -223,7 +252,7 @@ impl Survey<'_> {
         let extra = extra_bytes(q).filter(|e| self.inputs.iter().all(|i| extra_bytes(i).as_ref() == Some(e))).map_or(String::new(), |e| format!(r#","extra":{e}"#));
         format!(
             r#"{{"format":"SRP","version":"0.{}","pointFormat":{},"recordLength":{},"color":{color},"fields":[{fields}],"time":{{"unit":{},"periods":[{periods}]}},"layers":[{layers}],"trees":[{trees}]{steps},"wkt":{wkt}{epsg}{extra}{}}}"#,
-            VERSION, q.pf, q.rl, js(self.clock.unit), self.stats
+            version, q.pf, q.rl, js(self.clock.unit), self.stats
         )
     }
 
@@ -248,6 +277,16 @@ impl Survey<'_> {
             }
             now = next;
         }
+        let how = check();
+        let version = if how == Check::Off { VERSION } else { CHECKED };
+        let tail = |len: usize| if how == Check::Unit && len > 0 { 4 } else { 0 };
+        let mut sums: Vec<Vec<u32>> = vec![];
+        if how == Check::Page {
+            for c in self.coded {
+                let units = c.segs.iter().map(|g| (g.at, g.len)).chain([c.fine, c.class, c.style, c.cold]).filter(|u| u.1 > 0);
+                sums.push(units.map(|u| Ok(crc32fast::hash(&codes.read(u.0, u.1)?))).collect::<Res<_>>()?);
+            }
+        }
         // where everything goes
         let mut size = [0u64, 0, attrs.len() as u64, 0, 0];
         let (mut order, mut runs) = (vec![], vec![vec![]; 64]);
@@ -260,7 +299,7 @@ impl Survey<'_> {
                 order.push(q);
                 c.segs.iter().for_each(|g| runs[g.step as usize].push((i, g)));
                 for (s, part) in size[1..].iter_mut().zip([c.fine, c.class, c.style, c.cold]) {
-                    *s += part.1 as u64;
+                    *s += (part.1 + tail(part.1)) as u64;
                 }
             }
         }
@@ -271,14 +310,14 @@ impl Survey<'_> {
                 if list.last().map_or(true, |l| l.0 != k) {
                     list.push((k, size[0]));
                 }
-                size[0] += g.len as u64;
+                size[0] += (g.len + tail(g.len)) as u64;
             }
             if k == PER - 1 {
                 first = size[0];
             }
         }
         // the directory holds places that depend on its own size: repeat until it fits
-        let info = self.info();
+        let info = self.info(version);
         let (mut room, mut tries) = (0usize, 0);
         let (start, below, directory, used) = loop {
             let mut start = [0u64; 6];
@@ -291,7 +330,7 @@ impl Survey<'_> {
             raw.extend_from_slice(info.as_bytes());
             raw.extend(le(&self.model.freq));
             for t in 0..self.trees.len() {
-                let p = self.write_page(&pages, t, &start, &mut below, &mut z);
+                let p = self.write_page(&pages, t, &start, &mut below, &mut z, &sums);
                 raw.extend_from_slice(&(p.len() as u32).to_le_bytes());
                 raw.extend(p);
             }
@@ -331,7 +370,7 @@ impl Survey<'_> {
         let mut h = [0u8; HEADER as usize];
         let mut put = |o: usize, b: &[u8]| h[o..o + b.len()].copy_from_slice(b);
         put(0, b"SRP\x1a");
-        put(4, &[0, VERSION]);
+        put(4, &[0, version]);
         put(6, &[PER as u8]);
         put(8, &(self.points as u64).to_le_bytes());
         put(16, &(self.nodes.len() as u64).to_le_bytes());
@@ -357,9 +396,27 @@ impl Survey<'_> {
         put(192, &self.step0.to_le_bytes());
         put(200, &start[2].to_le_bytes());
         put(208, &(attrs.len() as u32).to_le_bytes());
+        if how != Check::Off {
+            let mut m = crc32fast::Hasher::new();
+            m.update(&(json.len() as u32).to_le_bytes());
+            m.update(json.as_bytes());
+            m.update(&data);
+            // 232 the metadata, 236 the table for the attributes, 240 features that a reader must know, 244 those it may skip, 248 this header
+            put(232, &m.finalize().to_le_bytes());
+            put(236, &crc32fast::hash(&attrs).to_le_bytes());
+            let sum = head_sum(&h);
+            h[248..252].copy_from_slice(&sum.to_le_bytes());
+        }
 
         let body = |out: &mut dyn Write| -> Res<()> {
-            let copy = |out: &mut dyn Write, (at, len): (u64, usize)| -> Res<()> { Ok(out.write_all(&codes.read(at, len)?)?) };
+            let copy = |out: &mut dyn Write, (at, len): (u64, usize)| -> Res<()> { {
+                let b = codes.read(at, len)?;
+                out.write_all(&b)?;
+                if tail(len) > 0 {
+                    out.write_all(&crc32fast::hash(&b).to_le_bytes())?;
+                }
+                Ok(())
+            } };
             out.write_all(&h)?;
             out.write_all(&directory)?;
             for (_, g) in runs.iter().flatten() {
@@ -478,7 +535,7 @@ fn last_part_of(f: &File, path: &std::path::Path) -> Res<(u64, u64)> {
             return Err(bad("the file is incomplete").into());
         }
         let h = slice(f, at, at + HEADER)?;
-        if &h[..4] != b"SRP\x1a" || h[4] != 0 || !(OLDEST..=VERSION).contains(&h[5]) {
+        if &h[..4] != b"SRP\x1a" || h[4] != 0 || !(OLDEST..=CHECKED).contains(&h[5]) {
             return Err(bad("not an SRP file of the version that this converter writes").into());
         }
         let (length, next) = (u64_at(&h, 152), u64_at(&h, 216));

@@ -1,7 +1,7 @@
 //! Reads an .srp file again, the same way as lib/core/format.mjs. `verify` compares every node with the checksum of its original records,
 //! `restore` writes the LAS file of one source. The file is read node by node, never as a whole.
 use crate::codec::{self, Tables, ACTX, NCTX};
-use crate::layout::{OLDEST, VERSION};
+use crate::layout::{head_sum, CHECKED, OLDEST};
 use crate::node::Coarse;
 use crate::util::*;
 use libdeflater::{DecompressionError, Decompressor};
@@ -187,6 +187,10 @@ struct Head {
     base: u64,
     /// the class has a region of its own (from version 0.10 on)
     split: bool,
+    /// the header, the pages, the metadata and every unit have a CRC32 (trial for #165)
+    checked: bool,
+    meta_crc: u32,
+    attr_crc: u32,
     points: u64,
     nodes: u64,
     root: [i64; 3],
@@ -203,8 +207,15 @@ fn head(b: &[u8], base: u64) -> Res<Head> {
     if u32_at(b, 0) != 0x1a505253 {
         return Err("not an SRP file".into());
     }
-    if b[4] != 0 || !(OLDEST..=VERSION).contains(&b[5]) {
-        return Err(format!("SRP {}.{} is not supported by this 0.{VERSION} reader", b[4], b[5]).into());
+    if b[4] != 0 || !(OLDEST..=CHECKED).contains(&b[5]) {
+        return Err(format!("SRP {}.{} is not supported by this 0.{CHECKED} reader", b[4], b[5]).into());
+    }
+    let checked = b[5] >= CHECKED;
+    if checked && head_sum(b) != u32_at(b, 248) {
+        return Err("the file is damaged: its header does not match its checksum".into());
+    }
+    if checked && u32_at(b, 240) != 0 {
+        return Err("the file needs a newer reader".into());
     }
     if b[84] > 32 {
         return Err(damaged());
@@ -213,6 +224,9 @@ fn head(b: &[u8], base: u64) -> Res<Head> {
     Ok(Head {
         base,
         split: b[5] > 9,
+        checked,
+        meta_crc: u32_at(b, 232),
+        attr_crc: u32_at(b, 236),
         points: u64_at(b, 8),
         nodes: u64_at(b, 16),
         root: [0, 4, 8].map(|i| i32_at(b, 72 + i) as i64),
@@ -249,7 +263,7 @@ struct Nd {
     cold: (u64, usize),
     mask: u8,
     kids: Vec<usize>,
-    page: Option<(u64, usize, usize)>,
+    page: Option<(u64, usize, usize, u32)>,
 }
 pub struct Part {
     h: Head,
@@ -325,7 +339,11 @@ fn part(f: &File, size: u64, base: u64) -> Res<Part> {
     let mut o = 4 + jl;
     let model = Tables::new(&u16s(dir.get(o..o + NCTX * 128).ok_or_else(damaged)?)).ok_or_else(damaged)?;
     o += NCTX * 128;
-    let attr = inflate(&read(f, size, h.attr.0, h.attr.1 as u64)?, ACTX * 128, ACTX * 128)?;
+    let az = read(f, size, h.attr.0, h.attr.1 as u64)?;
+    if h.checked && crc32fast::hash(&az) != h.attr_crc {
+        return Err("the file is damaged: a table does not match its checksum".into());
+    }
+    let attr = inflate(&az, ACTX * 128, ACTX * 128)?;
     let attrs = Tables::new(&u16s(attr.get(..ACTX * 128).ok_or_else(damaged)?)).ok_or_else(damaged)?;
     let mut p = Part { h, info, meta: J::Null, blocks: 0, nodes: vec![], order: vec![], pages: 0, model, attrs, crcs: vec![], size, counted: 0, paged: 0, unpacked: 0 };
     let mut roots = vec![];
@@ -346,6 +364,9 @@ fn part(f: &File, size: u64, base: u64) -> Res<Part> {
         }
     }
     let m = p.h.meta;
+    if p.h.checked && crc32fast::hash(&slice(f, m, base.saturating_add(p.h.file_len).max(m))?) != p.h.meta_crc {
+        return Err("the file is damaged: its metadata does not match its checksum".into());
+    }
     let jl = u32_at(&read(f, size, m, 4)?, 0) as u64;
     p.meta = json(&read(f, size, m + 4, jl)?)?;
     p.blocks = m + 4 + jl;
@@ -360,14 +381,18 @@ fn part(f: &File, size: u64, base: u64) -> Res<Part> {
 }
 impl Part {
     fn load(&mut self, f: &File, q: usize) -> Res<()> {
-        if let Some((off, len, raw)) = self.nodes[q].page {
+        if let Some((off, len, raw, sum)) = self.nodes[q].page {
             // pages lie apart in their part. Pointed to over and over, one large page would be read again and again (#223)
             self.paged += len as u64;
             self.unpacked += raw as u64;
             if self.paged > self.h.file_len || self.unpacked > most(self.h.file_len) {
                 return Err(PAGES.into());
             }
-            let page = inflate(&read(f, self.size, off, len as u64)?, raw, raw)?;
+            let packed = read(f, self.size, off, len as u64)?;
+            if self.h.checked && crc32fast::hash(&packed) != sum {
+                return Err("the file is damaged: an index page does not match its checksum".into());
+            }
+            let page = inflate(&packed, raw, raw)?;
             self.page(Some(q), &page)?;
             self.pages += 1;
         }
@@ -375,6 +400,20 @@ impl Part {
             self.load(f, k)?;
         }
         Ok(())
+    }
+    /// A unit of a node: a step of core, fine, class, style or cold
+    fn unit(&self, f: &File, at: u64, len: usize) -> Res<Vec<u8>> {
+        let mut b = read(f, self.size, at, (len + self.tail(len)) as u64)?;
+        if b.len() > len {
+            if crc32fast::hash(&b[..len]) != u32_at(&b, len) {
+                return Err(damaged());
+            }
+            b.truncate(len);
+        }
+        Ok(b)
+    }
+    fn tail(&self, len: usize) -> usize {
+        if self.h.checked && len > 0 { 4 } else { 0 }
     }
     /// None if the metadata has no block of this name
     fn block(&self, f: &File, name: &str) -> Res<Option<Vec<u8>>> {
@@ -483,17 +522,18 @@ impl Part {
             for (k, len) in nd.step.iter().zip(&nd.seg_len) {
                 let a = run.get_mut(&(*k as u32)).ok_or_else(damaged)?;
                 nd.seg.push(*a);
-                *a += *len as u64;
+                *a += (*len as usize + if self.h.checked && *len > 0 { 4 } else { 0 }) as u64;
             }
             for (r, place) in [&mut nd.fine, &mut nd.class, &mut nd.style, &mut nd.cold].into_iter().enumerate() {
                 place.0 = at[r];
-                at[r] += place.1 as u64;
+                at[r] += (place.1 + if self.h.checked && place.1 > 0 { 4 } else { 0 }) as u64;
             }
         }
-        need(o + 16 * last.len())?;
+        let each = if self.h.checked { 20 } else { 16 };
+        need(o + each * last.len())?;
         for q in last {
-            self.nodes[q].page = Some((u64at(o), u32_at(b, o + 8) as usize, u32_at(b, o + 12) as usize));
-            o += 16;
+            self.nodes[q].page = Some((u64at(o), u32_at(b, o + 8) as usize, u32_at(b, o + 12) as usize, if each > 16 { u32_at(b, o + 16) } else { 0 }));
+            o += each;
         }
         Ok(out)
     }
@@ -502,9 +542,9 @@ impl Part {
     fn records(&self, f: &File, nd: &Nd) -> Res<(Vec<u8>, Option<Vec<u8>>)> {
         let (h, n, lb) = (&self.h, nd.n, nd.lb);
         let rl = self.info["recordLength"].num() as usize;
-        let segs: Vec<Vec<u8>> = nd.seg.iter().zip(&nd.seg_len).map(|(&a, &l)| read(f, self.size, a, l as u64)).collect::<Res<_>>()?;
+        let segs: Vec<Vec<u8>> = nd.seg.iter().zip(&nd.seg_len).map(|(&a, &l)| self.unit(f, a, l as usize)).collect::<Res<_>>()?;
         let (pos, rgba) = codec::display_points(nd.cubic, nd.axis, &segs, &nd.count, &self.model).ok_or_else(damaged)?;
-        let fine = read(f, self.size, nd.fine.0, nd.fine.1 as u64)?;
+        let fine = self.unit(f, nd.fine.0, nd.fine.1)?;
         let mut low = vec![0u32; 3 * n];
         if lb > 0 {
             let (mut acc, mut have, mut p) = (0u64, 0, 0);
@@ -584,7 +624,7 @@ impl Part {
         let n = nd.n;
         let mut out = vec![];
         for (at, len) in [nd.class, nd.style] {
-            let style = read(f, self.size, at, len as u64)?;
+            let style = self.unit(f, at, len)?;
             if style.len() >= 4 && style[0] > 0 {
                 let has = style[0];
                 let (mut i, c) = codec::style_values(nd.cubic, nd.axis, &style[4..], has, &nd.count, pos, &self.attrs).ok_or_else(damaged)?;
@@ -600,7 +640,7 @@ impl Part {
                 }
             }
         }
-        let cold = read(f, self.size, nd.cold.0, nd.cold.1 as u64)?;
+        let cold = self.unit(f, nd.cold.0, nd.cold.1)?;
         if cold.is_empty() {
             return Ok(out);
         }
