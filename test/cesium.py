@@ -246,6 +246,10 @@ async def main():
                     f.write(whole[:size])
                 r = await page.evaluate("open_({}, 'cut.srp').then(() => 'opened', x => x.message)")
                 check(f'a file cut off {name} is reported', 'incomplete copy' in r, r)
+            with open(p('cut.srp'), 'wb') as f:
+                f.write(b'version https://git-lfs.github.com/spec/v1')
+            r = await page.evaluate("open_({}, 'cut.srp').then(() => 'opened', x => x.message)")
+            check('a short file that is not SRP is reported as such', 'not an SRP file' in r, r)
             all_of_it = SHOW.replace('60000', '20000'), [{}, .0001]
             for name, after, wrong, header in (('the file opens after one wrong answer', 0, 1, True), ('tiles come after a wrong answer', 2, 1, True), ('a server that hides Content-Range', 0, 0, False)):
                 Odd.after, Odd.wrong, Odd.header, Odd.asked = after, wrong, header, 0
