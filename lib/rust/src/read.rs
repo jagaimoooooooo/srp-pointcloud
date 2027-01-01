@@ -268,6 +268,8 @@ pub struct Part {
     size: u64,
     /// bytes of the index pages read so far
     paged: u64,
+    /// what these unpack to
+    unpacked: u64,
     /// points in the nodes read so far
     counted: u64,
 }
@@ -293,6 +295,10 @@ fn open(f: &File) -> Res<Vec<Part>> {
 }
 const PAGES: &str = "the file is damaged: its index pages are larger than the part";
 const TOO_MANY: &str = "the file is damaged: it does not have as many nodes as its header says";
+/// What the index pages of a part of this length may unpack to: far above what real files need. See takePage in format.mjs (#229)
+fn most(file_len: u64) -> u64 {
+    file_len.saturating_mul(8).saturating_add(1 << 20)
+}
 fn part(f: &File, size: u64, base: u64) -> Res<Part> {
     let ends = |need: u64| format!("file ends at {size}, this part needs {need} bytes: incomplete copy?");
     if size < base.saturating_add(HEADER) {
@@ -321,7 +327,7 @@ fn part(f: &File, size: u64, base: u64) -> Res<Part> {
     o += NCTX * 128;
     let attr = inflate(&read(f, size, h.attr.0, h.attr.1 as u64)?, ACTX * 128, ACTX * 128)?;
     let attrs = Tables::new(&u16s(attr.get(..ACTX * 128).ok_or_else(damaged)?)).ok_or_else(damaged)?;
-    let mut p = Part { h, info, meta: J::Null, blocks: 0, nodes: vec![], order: vec![], pages: 0, model, attrs, crcs: vec![], size, counted: 0, paged: 0 };
+    let mut p = Part { h, info, meta: J::Null, blocks: 0, nodes: vec![], order: vec![], pages: 0, model, attrs, crcs: vec![], size, counted: 0, paged: 0, unpacked: 0 };
     let mut roots = vec![];
     for _ in 0..p.info["trees"].list().len() {
         let len = u32_at(dir.get(o..o + 4).ok_or_else(damaged)?, 0) as usize;
@@ -357,7 +363,8 @@ impl Part {
         if let Some((off, len, raw)) = self.nodes[q].page {
             // pages lie apart in their part. Pointed to over and over, one large page would be read again and again (#223)
             self.paged += len as u64;
-            if self.paged > self.h.file_len {
+            self.unpacked += raw as u64;
+            if self.paged > self.h.file_len || self.unpacked > most(self.h.file_len) {
                 return Err(PAGES.into());
             }
             let page = inflate(&read(f, self.size, off, len as u64)?, raw, raw)?;
