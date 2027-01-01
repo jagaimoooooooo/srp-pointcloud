@@ -8,7 +8,7 @@
 
 ```sh
 npm install
-gh release download shizuoka-data-v0.8.1 --dir viewer --pattern shizuoka-08ND8704.srp
+gh release download shizuoka-data-v0.8.1 --dir viewer --pattern shizuoka-08ND8704.srp   # 版0.8の見本。今の版は npm run convert で自分のLAZから作る
 npm run example:cesium
 ```
 

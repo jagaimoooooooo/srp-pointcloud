@@ -35,7 +35,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: 比較デモの点群（前に作ったものがあれば使う。公開元につながらないときも止まらない）
+        id: demo
+        uses: actions/cache@v4
+        with:
+          path: |
+            viewer/demo-*.bin
+            viewer/tiles-*.bin
+          key: demo-rust1.100.1-${{ hashFiles('scripts/demo-data.sha256', 'scripts/build_demo.py', 'scripts/to_format7.py', 'scripts/demo_tiles.mjs', 'package-lock.json', 'requirements-dev.txt', 'lib/rust/**', 'lib/core/codec.c') }} # test.yml と pages.yml で同じ。変換ツールを変えたら作り直す
       - name: 比較デモの点群を、公開されているLAZから作る（VIRTUAL SHIZUOKA、CC BY 4.0、図郭08ND8704）
+        if: steps.demo.outputs.cache-hit != 'true'
         run: |
           npm ci --ignore-scripts
           python -m pip install -q -r requirements-dev.txt

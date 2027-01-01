@@ -77,7 +77,7 @@ npm run setup            # npm の依存、.venv、Playwright
 
 データ（手順1、4、5）は、変換の出力が変わったら必ず作り直す（`metrics` の表で「出力のバイト列」が変わった、または版を上げた）。前のデータのままだと、Pagesの `sha256sum --check` や、新しい読み取りでの比較デモが落ちる。基準の値（手順6）は、採用して値が変わるときだけ書き換える。ビューワーだけの変更なら、データは作り直さない。ただし表示の時間などが変わることはあるので、基準の値は `metrics` の表で確かめ、変わったら書き換える。
 
-バイト列は `srp-convert` の版（`Cargo.lock`）と Rust の版で決まる。CI は Rust 1.100.1 で作り直して照合するので、手元も同じ版で作る（`rustup default 1.100.1`）。CIの照合（`sha256sum --check`）は FAILED と出すだけで値を出さないので、CIから値を写すことはできない。合わないときは、手元の Rust の版を確かめて作り直す。
+バイト列は `srp-convert` の版（`Cargo.lock`）と Rust の版で決まる。COPCは `lazrs` の版でも変わるので、`requirements-dev.txt` で固定した。CI は Rust 1.100.1 で作り直して照合するので、手元も同じ版で作る（`rustup default 1.100.1`）。CIの照合（`sha256sum --check`）は FAILED と出すだけで値を出さないので、CIから値を写すことはできない。合わないときは、手元の Rust の版を確かめて作り直す。
 
 1. `npm run metrics -- --build` を回す。比較デモの5ファイルを元のLAZから作り直し（`build:demo -- --source <LAZ>`）、そのデータのまま測る。`--source` なしの `build:demo` は、同じLAZを公開元から取ってきて作る
 2. 出た表（`bench/.local/last.md`）を、すぐPR本文に貼る。後で `--only=file` などを回すと `last.md` が上書きされる。`build:demo` が端末に出す各ファイルのバイト数も貼る（`last.md` にも `.json` にも残らない）
