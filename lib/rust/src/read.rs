@@ -266,6 +266,8 @@ pub struct Part {
     crcs: Vec<u32>,
     /// of the whole file
     size: u64,
+    /// bytes of the index pages read so far
+    paged: u64,
     /// points in the nodes read so far
     counted: u64,
 }
@@ -289,6 +291,7 @@ fn open(f: &File) -> Res<Vec<Part>> {
         }
     }
 }
+const PAGES: &str = "the file is damaged: its index pages are larger than the part";
 const TOO_MANY: &str = "the file is damaged: it does not have as many nodes as its header says";
 fn part(f: &File, size: u64, base: u64) -> Res<Part> {
     let ends = |need: u64| format!("file ends at {size}, this part needs {need} bytes: incomplete copy?");
@@ -318,7 +321,7 @@ fn part(f: &File, size: u64, base: u64) -> Res<Part> {
     o += NCTX * 128;
     let attr = inflate(&read(f, size, h.attr.0, h.attr.1 as u64)?, ACTX * 128, ACTX * 128)?;
     let attrs = Tables::new(&u16s(attr.get(..ACTX * 128).ok_or_else(damaged)?)).ok_or_else(damaged)?;
-    let mut p = Part { h, info, meta: J::Null, blocks: 0, nodes: vec![], order: vec![], pages: 0, model, attrs, crcs: vec![], size, counted: 0 };
+    let mut p = Part { h, info, meta: J::Null, blocks: 0, nodes: vec![], order: vec![], pages: 0, model, attrs, crcs: vec![], size, counted: 0, paged: 0 };
     let mut roots = vec![];
     for _ in 0..p.info["trees"].list().len() {
         let len = u32_at(dir.get(o..o + 4).ok_or_else(damaged)?, 0) as usize;
@@ -352,6 +355,11 @@ fn part(f: &File, size: u64, base: u64) -> Res<Part> {
 impl Part {
     fn load(&mut self, f: &File, q: usize) -> Res<()> {
         if let Some((off, len, raw)) = self.nodes[q].page {
+            // pages lie apart in their part. Pointed to over and over, one large page would be read again and again (#223)
+            self.paged += len as u64;
+            if self.paged > self.h.file_len {
+                return Err(PAGES.into());
+            }
             let page = inflate(&read(f, self.size, off, len as u64)?, raw, raw)?;
             self.page(Some(q), &page)?;
             self.pages += 1;
