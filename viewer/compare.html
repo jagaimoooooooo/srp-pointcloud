@@ -30,9 +30,9 @@ aside{padding:8px 24px 20px;border-left:1px solid var(--rule);overflow-y:auto}as
 <figure><div class="view" id="v-tiles"></div><span class="bar"><i id="b-tiles"></i></span><figcaption><b>3D Tiles</b><span class="took" id="c-tiles">準備中</span><span id="s-tiles" role="status"></span><small id="d-tiles"></small></figcaption></figure>
 <figure><div class="view" id="v-copc"></div><span class="bar"><i id="b-copc"></i></span><figcaption><b>COPC</b><span class="took" id="c-copc">準備中</span><span id="s-copc" role="status"></span><small id="d-copc"></small></figcaption></figure><p class="credit">点群：<a href="https://registry.opendata.aws/virtual_shizuoka/">VIRTUAL SHIZUOKA</a>（静岡県、<a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>）を変換</p></main>
 <aside id="panel" aria-label="設定"><fieldset id="pre"><legend>条件を選ぶ</legend></fieldset><fieldset id="net"><legend>回線、Mbps</legend></fieldset><fieldset id="lag"><legend>往復、ms</legend></fieldset><fieldset id="cpu"><legend>描画の処理</legend></fieldset><fieldset id="sse"><legend>細かさ</legend></fieldset><fieldset id="ink"><legend>点の色</legend></fieldset>
-<p>秒数は、視点が決まってから、この端末で点がそろうまでの実測です。回線は形式ごとに同じ速さに絞っています。元の回線より速くはなりません。</p>
-<p>描画を4倍にすると、1コマごとに、かかった時間の3倍を待ち時間として足します。このときは1形式ずつ順番に測ります。</p>
-<details><summary>点群と計測について</summary><p>静岡駅の北、400×300 mの航空レーザー点群763万点を、同じ区切り方で3つの形式にしました。どれもCesiumJSが、同じ細かさの指定で描きます（3D Tilesはmeshopt圧縮）。条件をそろえた計測値は<a href="./#traffic">トップページ</a>にあります。</p><p>SRPは表示の途中で、粗い位置を使います。基準の計測の最後の視点では、1軸あたりのずれの上限は平均0.65画素、最大6.6画素でした。</p><p>もっと広い範囲は<a href="cesium/">静岡市中心部の6,218万点（SRPだけ）</a>で見られます。</p>
+<p>秒数は、視点が決まってから点がそろうまでの時間を、この端末で実際に測ったものです。回線の速さには、どの形式にも同じ上限をかけています。実際の回線より速くはなりません。</p>
+<p>「4倍の時間」を選ぶと、1コマ描くたびに、かかった時間の3倍だけ待ちます。互いに影響しないように、1形式ずつ順番に測ります。</p>
+<details><summary>点群と計測について</summary><p>静岡駅周辺の400×300 mを測った航空レーザー点群763万点を、同じ分け方で3つの形式のファイルにしました。SRPは版0.8の形式、3D Tilesはmeshoptで圧縮したものです。どれもCesiumJSで、同じ細かさを指定して描きます。SRPは塊の途中の段で読むのを止められるので、同じ細かさを指定しても、表示する点がほかの形式より少なくなることがあります。同じPCで1形式ずつ測った値は<a href="./#traffic">トップページ</a>にあります。</p><p>SRPは最も細かい段の点だけを正確な位置で描き、ほかの点は少し粗い位置で描きます。トップページの計測では、最後の視点のずれの上限は1軸あたり平均0.65画素、最大6.6画素でした。</p><p>もっと広い範囲は<a href="cesium/">静岡市中心部の6,218万点（SRPだけ）</a>で見られます。</p>
 <p>点群は<a href="https://registry.opendata.aws/virtual_shizuoka/">VIRTUAL SHIZUOKA 静岡県 3次元点群データ</a>（静岡県、<a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>）の2021年度 航空レーザー測量、図郭08ND8704（JGD2024版）を変換したものです。COPCに合わせて点の形式を7に移したので、走査角は0.006度の単位に丸めています。Virtual Shizuoka, 3D Point Cloud Data was accessed on 2026-12-25 from https://registry.opendata.aws/virtual_shizuoka.</p><p>描画は<a href="https://cesium.com/platform/cesiumjs/">CesiumJS</a>（Apache 2.0）、COPCの展開は<a href="https://github.com/hobuinc/laz-perf">laz-perf</a>（Apache 2.0）、文字はFigtree（SIL OFL 1.1、<a href="OFL.txt">OFL.txt</a>）です。</p></details></aside>
 <div class="seek"><button id="play" type="button">飛ぶ</button><input id="t" type="range" min="0" max="1000" value="0" aria-label="道のり"><span id="now"></span><button id="again" type="button">読み直す</button></div>
 </div>
@@ -75,7 +75,7 @@ if (MEASURE) { put(0); const T0 = performance.now(); // the measurement counts f
 
 function compare() {
   const SET = { net: [['5', 5], ['20', 20], ['100', 100], ['全速', 0]], lag: [['なし', 0], ['20', 20], ['100', 100], ['300', 300]], cpu: [['そのまま', 1], ['4倍の時間', 4]], sse: [['粗い', 5], ['標準', 2.5], ['細かい', 1.5]], ink: [['白', 'white'], ['写真', 'photo'], ['高さ', 'height']] },
-    PRE = [['遅い回線', '5 Mbps、往復100 ms', { net: 5, lag: 100, cpu: 1 }], ['描画の遅い端末', '100 Mbps、描画に4倍の時間', { net: 100, lag: 20, cpu: 4 }], ['いまの環境のまま', '速いほど、差は見えにくくなる', { net: 0, lag: 0, cpu: 1 }]];
+    PRE = [['遅い回線', '5 Mbps、往復100 ms', { net: 5, lag: 100, cpu: 1 }], ['描画の遅い端末', '100 Mbps、描画に4倍の時間', { net: 100, lag: 20, cpu: 4 }], ['いまの環境のまま', '制限なし。速いほど差は小さい', { net: 0, lag: 0, cpu: 1 }]];
   const now = { net: 5, lag: 100, cpu: 1, sse: 2.5, ink: 'white', only: '' }, still = matchMedia('(prefers-reduced-motion: reduce)'), line = slowLines({ srp: /\/demo-srp\.bin$|^demo-srp\.bin$/, tiles: /\/tiles-meshopt/, copc: /\/demo-copc\.bin$|^demo-copc\.bin$/ });
   const shown = () => KEYS.filter(k => !now.only || k === now.only), state = Object.fromEntries(KEYS.map(k => [k, { text: '準備中' }])), book = {}; // book: how often a format was opened
   let t = 0, playing = false, last = 0, lead = null, run = 0, rest = 0;
@@ -112,7 +112,7 @@ function compare() {
   const say = (id, x) => { if ($(id).textContent !== x) $(id).textContent = x; }, num = n => n >= 1e4 ? `${(n / 1e4).toFixed(0)}万` : `${n}`;
   function tell() { const all = shown(), whole = all.filter(k => state[k].time != null && !lost[k]), best = Math.min(...whole.map(k => state[k].time)), ended = all.every(k => state[k].time != null), first = whole.find(k => state[k].time === best), spent = k => state[k].time ?? (state[k].t0 && !state[k].broken ? (performance.now() - state[k].t0) / 1e3 : 0), axis = [2, 5, 10, 20, 40, 80, 160, 320].find(x => x >= Math.max(...all.map(spent))) ?? 640;
     for (const k of all) { const x = state[k], s = src[k], d = x.time - best; say('c-' + k, x.moving ? '移動中' : x.broken || !x.t0 ? '' : spent(k).toFixed(1) + ' 秒'); $('b-' + k).style.setProperty('--x', x.moving ? 0 : Math.min(1, spent(k) / axis));
-      say('s-' + k, x.moving ? '' : x.time == null ? x.text : lost[k] ? `${lost[k]}か所が読めませんでした` : all.length < 2 ? 'そろった' : !ended && now.cpu > 1 ? 'そろった' : k === first ? '最初にそろった' : d < .05 ? 'ほぼ同時' : `${NAME[first]}より${d.toFixed(1)}秒遅い`); say('d-' + k, s ? `${(s.io.bytes / 1e6).toFixed(1)} MB、${s.io.reqs}回、${num(sets[k]?.statistics.numberOfPointsSelected ?? 0)}点` : ''); } }
+      say('s-' + k, x.moving ? '' : x.time == null ? x.text : lost[k] ? `${lost[k]}か所が読めませんでした` : all.length < 2 ? 'そろった' : !ended && now.cpu > 1 ? 'そろった' : k === first ? '最初にそろった' : d < .05 ? 'ほぼ同時' : `${NAME[first]}より${d.toFixed(1)}秒遅い`); say('d-' + k, s ? `通信${(s.io.bytes / 1e6).toFixed(1)} MB（${s.io.reqs}回）、${num(sets[k]?.statistics.numberOfPointsSelected ?? 0)}点` : ''); } }
   put(0); mark(); change({}); setInterval(tell, 100); tell();
 }
 </script></body></html>
