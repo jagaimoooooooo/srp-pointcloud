@@ -78,4 +78,4 @@ npm run build:codec && npm run build:cesium   # lib/core/codec.c を変えた後
 
 ## ライセンス
 
-このリポジトリのコードは [MIT License](LICENSE) です。次の同梱物は、それぞれの条件に従います。laz-perf（Apache License 2.0）と、`viewer/menu.js`・`menu.css`・`opening.css` の元の taste-skill（MIT License、Leonxlnx）の条文は `viewer/licenses/` に、`viewer/font.css` に埋め込んだ Figtree（SIL OFL 1.1）の条文は `viewer/OFL.txt` に、CesiumJSの条文は `npm run build:cesium` で作る `viewer/cesium/vendor/cesium/LICENSE.md` にあります。デモの点群は、VIRTUAL SHIZUOKA 静岡県 3次元点群データ（静岡県、CC BY 4.0）を変換したものです。出典は `viewer/shizuoka-center.json` と `viewer/shizuoka-08ND8704.json` にあります。
+このリポジトリのコードは [MIT License](LICENSE) です。次の同梱物は、それぞれの条件に従います。laz-perf（Apache License 2.0）と、`viewer/menu.js`・`menu.css`・`opening.css` の元の taste-skill（MIT License、Leonxlnx）の条文は `viewer/licenses/` に、`viewer/font.css` に埋め込んだ Figtree（SIL OFL 1.1）の条文は `viewer/OFL.txt` に、CesiumJSの条文は `npm run build:cesium` で作る `viewer/cesium/vendor/cesium/LICENSE.md` にあります。デモの点群は、[VIRTUAL SHIZUOKA 静岡県 3次元点群データ](https://registry.opendata.aws/virtual_shizuoka/)（静岡県、[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ja)）を変換したものです。出典は `viewer/shizuoka-center.json` と `viewer/shizuoka-08ND8704.json` にあります。
