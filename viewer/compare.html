@@ -7,7 +7,8 @@
 <link rel="icon" href="data:,">
 <script>if (!/[?&]measure=/.test(location.search)) document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500&display=swap' })); // a measurement asks no other host</script><link rel="stylesheet" href="font.css"><link rel="stylesheet" href="site.css">
 <style>
-.app{display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) 312px;height:100vh;height:100svh;min-height:600px;overflow:hidden;font-size:16px;line-height:1.6}
+/* 328px: the options stay on one line beside a scroll bar that takes room (Windows) */
+.app{display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) 328px;height:100vh;height:100svh;min-height:600px;overflow:hidden;font-size:16px;line-height:1.6}
 .app button{white-space:nowrap}.app button[aria-pressed=false]{color:var(--mute)}.app button:hover{color:var(--ink)}.app button[aria-pressed=true]{text-decoration:underline var(--mark) 2px;text-underline-offset:.45em}
 header{grid-column:1/-1;display:flex;align-items:center;gap:28px;padding:8px 24px;border-bottom:1px solid var(--rule)}header>a{font-size:24px;font-weight:500;line-height:44px;letter-spacing:-.03em;text-decoration:none}h1{font-size:16px;line-height:44px}#more{display:none}
 fieldset{position:relative;display:flex;flex-wrap:wrap;gap:0 14px;margin:0;padding:0 0 0 82px;border:0}legend{position:absolute;left:0;top:0;padding:0;font-size:13px;line-height:44px;color:var(--mute)}#net legend,#lag legend{padding-top:4px;line-height:18px}fieldset button{min-width:32px;text-align:left}.hid{width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}#only{gap:0 18px;margin-left:auto;padding:0;font-size:15px}
