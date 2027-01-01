@@ -4,7 +4,7 @@ import asyncio, base64, json, os, re, shutil, struct, subprocess, sys, tempfile,
 import numpy as np
 from playwright.async_api import async_playwright
 from browser import WINDOWS_CHROME, Handler, serve
-from las import NATIVE as PROG, make
+from las import bomb, NATIVE as PROG, make
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 HTML = """<!doctype html><div id="map" style="width:640px;height:400px"></div><script>window.CESIUM_BASE_URL='cesium/'</script><script src="cesium/Cesium.js"></script>
@@ -250,6 +250,15 @@ async def main():
                 f.write(b'version https://git-lfs.github.com/spec/v1')
             r = await page.evaluate("open_({}, 'cut.srp').then(() => 'opened', x => x.message)")
             check('a short file that is not SRP is reported as such', 'not an SRP file' in r, r)
+            with open(p('small.srp'), 'rb') as f:
+                small = f.read()
+            for name, why, b in (('unpacks to far more than the part', 'larger than the part', bomb(small, 1, bytes(9 * len(small) + (1 << 20)), 1000)), ('is longer than it says', 'longer than it says', None)):  # (#229)
+                if b is None:  # the length that the root says for the page below it
+                    b = bomb(small, 1, bytes(99999), 1000, short=90000)
+                with open(p('cut.srp'), 'wb') as f:
+                    f.write(b)
+                r = await page.evaluate("async () => { const s = await open_({}, 'cut.srp'), nd = s.parts[0].known.find(q => q.page); return s.page(0, nd).then(() => 'read', x => x.message); }")
+                check(f'an index page that {name} is refused', why in r, r)
             all_of_it = SHOW.replace('60000', '20000'), [{}, .0001]
             for name, after, wrong, header in (('the file opens after one wrong answer', 0, 1, True), ('tiles come after a wrong answer', 2, 1, True), ('a server that hides Content-Range', 0, 0, False)):
                 Odd.after, Odd.wrong, Odd.header, Odd.asked = after, wrong, header, 0

@@ -6,7 +6,7 @@ appended surveys, a flipped byte and a file that is cut off. usage: python3 test
 import base64, json, os, pathlib, signal, struct, subprocess, sys, tempfile, time, zlib
 import lazrs
 import numpy as np
-from las import LEN, NATIVE, PROG, body, load, make, pack
+from las import LEN, NATIVE, PROG, body, bomb, load, make, pack
 
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'lib', 'node')  # verify.mjs and restore.mjs: the second reader
 WASM = PROG.endswith('.mjs')  # SRP_CONVERT=lib/rust/wasm/convert-node.mjs: the WebAssembly module, without append and --dump
@@ -475,43 +475,18 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         for q in (run('verify', p('bad.srp')), subprocess.run([NATIVE, 'verify', p('bad.srp')], capture_output=True, text=True)):
             check(f'{what} is refused', q.returncode == 1 and any(why in line for line in q.stderr.split('\n') if line.lower().startswith('error: ')), q.stderr[-300:])  # not the line of code that Node.js shows above the message
     # pages of empty nodes that all point to the same next page: 6 pages make 300 thousand nodes, each one more 8 times as many. Both readers stop at the number in the header (#221)
-    def bomb(s, pages=6, padding=0, count=None):
-        node = lambda mask: struct.pack('<6BHIII', mask, 0, 0, 255, 0, 1, 0, 0, 0, 0)  # no points
-        def page(nodes, mask, to):
-            children = nodes if mask else 0
-            return struct.pack('<HHIII4Q', 1, 0, nodes, children, 0, 0, 0, 0, 0) + node(mask) * nodes + to * children
-        def packed(raw):
-            c = zlib.compressobj(9, zlib.DEFLATED, -15)
-            return c.compress(raw) + c.flush()
-        off, size = struct.unpack_from('<QI', s, 88)
-        d = zlib.decompress(s[off:off + size], -15)
-        o = 4 + struct.unpack_from('<I', d)[0] + 426 * 128
-        out, to = bytearray(s), b''
-        for k in range(pages):  # the last one first
-            raw = page(8, 255 if k else 0, to)
-            if not k:
-                raw += os.urandom(padding)  # readers stop at the last node
-            z = packed(raw)
-            to = struct.pack('<QII', len(out), len(z), len(raw))
-            out += z
-        root = page(1, 255, to)
-        d = d[:o] + struct.pack('<I', len(root)) + root + d[o + 4 + struct.unpack_from('<I', d, o)[0]:]
-        z = packed(d)
-        struct.pack_into('<QII', out, 88, len(out), len(z), len(d))
-        out += z
-        struct.pack_into('<Q', out, 152, len(out))
-        struct.pack_into('<I', out, 184, zlib.crc32(z))
-        if count:
-            struct.pack_into('<Q', out, 16, count)
-        return bytes(out)
     with open(p('bad.srp'), 'wb') as f:
         f.write(bomb(before))
     for q in (run('verify', p('bad.srp')), subprocess.run([NATIVE, 'verify', p('bad.srp')], capture_output=True, text=True, timeout=60)):
         check('pages that multiply empty nodes are refused', q.returncode == 1 and any('as many nodes as its header says' in line for line in q.stderr.split('\n') if line.lower().startswith('error: ')), q.stderr[-300:])
     with open(p('bad.srp'), 'wb') as f:  # one large page, pointed to 8 times: more is read than the part holds (#223)
-        f.write(bomb(before, 2, padding=len(before), count=1000))
+        f.write(bomb(before, 2, padding=os.urandom(len(before)), count=1000))
     for q in (run('verify', p('bad.srp')), subprocess.run([NATIVE, 'verify', p('bad.srp')], capture_output=True, text=True, timeout=60)):
         check('a large page read over and over is refused', q.returncode == 1 and any('index pages are larger than the part' in line for line in q.stderr.split('\n') if line.lower().startswith('error: ')), q.stderr[-300:])
+    with open(p('bad.srp'), 'wb') as f:  # one short page that unpacks to a thousand times its length (#229)
+        f.write(bomb(before, 1, padding=bytes(9 * len(before) + (1 << 20)), count=1000))
+    for q in (run('verify', p('bad.srp')), subprocess.run([NATIVE, 'verify', p('bad.srp')], capture_output=True, text=True, timeout=60)):
+        check('a page that unpacks to far more than the part is refused', q.returncode == 1 and any('index pages are larger than the part' in line for line in q.stderr.split('\n') if line.lower().startswith('error: ')), q.stderr[-300:])
     r = run('append', p('cut.srp'), p('e4.las'))
     check('nothing is appended to a cut file', r.returncode != 0 and load(p('cut.srp')) == after[:-9], r.stderr[-300:])
 

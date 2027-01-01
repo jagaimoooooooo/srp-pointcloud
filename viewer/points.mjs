@@ -1,12 +1,12 @@
 // The coarse steps of an .srp file, for the pictures of index.html: read by Range and decoded in the page, without CesiumJS
 import * as SRP from './cesium/vendor/lib/core/format.mjs';
-const GAP = 16384, AX = [0, 1, 2], inflate = async b => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+const GAP = 16384, AX = [0, 1, 2];
 const pause = () => new Promise(ok => setTimeout(ok));
 export class Points {
   // head: how much to read at once. The index and the first steps lie at the start of the file, so one request can hold both
   static async open(url, head = 65536) { const s = Object.assign(new Points(), { url: new URL(url, location.href).href, size: 0, bytes: 0, got: [] }), wasm = fetch(new URL('./cesium/vendor/lib/core/codec.wasm', import.meta.url)).then(r => { if (!r.ok) throw new Error(`codec.wasm: HTTP ${r.status}`); return r.arrayBuffer(); }); wasm.catch(() => {});
     await s.read(0, head); const H = s.H = SRP.readHeader(s.cut(0, SRP.HEADER)), end = H.dirOff + H.dirLen; if (end > head) { await s.read(head, end); const all = new Uint8Array(end); for (const g of s.got) all.set(g.data.subarray(0, end - g.at), g.at); s.got = [{ at: 0, data: all }]; }
-    const z = s.cut(H.dirOff, end); if (SRP.crc32(z) !== H.dirCrc) throw new Error('the directory of the file is damaged'); SRP.readDirectory(H, await inflate(z)); s.K = await SRP.createCodec(await wasm); s.K.setModel(H.model); return s; }
+    const z = s.cut(H.dirOff, end); if (SRP.crc32(z) !== H.dirCrc) throw new Error('the directory of the file is damaged'); SRP.readDirectory(H, await SRP.inflate(z, H.dirRaw)); s.K = await SRP.createCodec(await wasm); s.K.setModel(H.model); return s; }
   async read(a, b) { const r = await fetch(this.url, { headers: { Range: `bytes=${a}-${b - 1}` } }); if (r.status !== 206) throw new Error(r.ok ? 'the server does not answer byte ranges' : `HTTP ${r.status}`); this.size = +/\/(\d+)$/.exec(r.headers.get('Content-Range') || '')?.[1] || this.size; const data = new Uint8Array(await r.arrayBuffer()); this.bytes += data.length; this.got.push({ at: a, data }); }
   has(a, b) { return this.got.find(g => a >= g.at && b <= g.at + g.data.length); }
   cut(a, b) { const g = this.has(a, b); if (!g) throw new Error('the file ends too early'); return g.data.subarray(a - g.at, b - g.at); }
