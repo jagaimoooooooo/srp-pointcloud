@@ -238,6 +238,14 @@ async def main():
             r = await page.evaluate("open_().then(() => 'opened', x => x.message)")
             check('a server without byte ranges is reported', 'byte ranges' in r, r)
             page = await view(kind=Odd)
+            with open(p('a.srp'), 'rb') as f:
+                whole = f.read()
+            end = struct.unpack_from('<Q', whole, 152)[0]
+            for name, size in (('right behind its first part', end), ('in the header of its second part', end + 100), ('in the index of its second part', end + 300)):  # (#217)
+                with open(p('cut.srp'), 'wb') as f:
+                    f.write(whole[:size])
+                r = await page.evaluate("open_({}, 'cut.srp').then(() => 'opened', x => x.message)")
+                check(f'a file cut off {name} is reported', 'incomplete copy' in r, r)
             all_of_it = SHOW.replace('60000', '20000'), [{}, .0001]
             for name, after, wrong, header in (('the file opens after one wrong answer', 0, 1, True), ('tiles come after a wrong answer', 2, 1, True), ('a server that hides Content-Range', 0, 0, False)):
                 Odd.after, Odd.wrong, Odd.header, Odd.asked = after, wrong, header, 0
