@@ -1,195 +1,196 @@
 ---
 version: alpha
 name: SRP
-description: 点群形式SRPの紹介サイトとデモ。測量図の紙と紺の地に、路面標示の朱色を1つだけ使う。
+description: 点群形式SRPの紹介サイトとデモ。いつも暗い紺の地に、細い大きな文字と実データの点群を置き、オレンジを1つだけ使う。
 colors:
-  primary: "oklch(68% 0.19 43)"
-  on-primary: "oklch(20% 0.04 43)"
-  deep: "oklch(19% 0.032 243)"
-  deep-2: "oklch(26% 0.034 243)"
-  on-deep: "oklch(95% 0.008 235)"
-  mute-deep: "oklch(77% 0.018 238)"
-  rule-deep: "oklch(40% 0.03 243)"
+  primary: "oklch(70% 0.135 45)"
+  primary-2: "oklch(81% 0.07 52)"
+  on-primary: "oklch(20% 0.04 41)"
+  deep: "oklch(18.5% 0.027 245)"
+  tile: "oklch(23.2% 0.031 244)"
+  tile-2: "oklch(28.8% 0.036 242)"
+  rule: "oklch(35.3% 0.035 240)"
+  ink: "oklch(95% 0.008 242)"
+  mute: "oklch(75.3% 0.021 239)"
   cool: "oklch(70% 0.035 238)"
   cool-2: "oklch(58% 0.03 238)"
-  light:
-    paper: "oklch(96.8% 0.006 235)"
-    sheet: "oklch(93.6% 0.009 235)"
-    ink: "oklch(24% 0.035 245)"
-    mute: "oklch(45% 0.03 242)"
-    rule: "oklch(84% 0.014 238)"
-    mark-ink: "oklch(51% 0.165 38)"
-  dark:
-    paper: "oklch(20% 0.025 245)"
-    sheet: "oklch(25% 0.028 245)"
-    ink: "oklch(94% 0.008 235)"
-    mute: "oklch(76% 0.02 238)"
-    rule: "oklch(37% 0.03 243)"
-    mark-ink: "oklch(74% 0.16 48)"
 typography:
   headline-display:
-    fontFamily: Zen Kaku Gothic New
-    fontSize: 66px
-    fontWeight: 900
-    lineHeight: 1.18
-    letterSpacing: 0em
+    fontFamily: Figtree
+    fontSize: 200px
+    fontWeight: 400
+    lineHeight: 1.05
+    letterSpacing: -0.06em
   headline-lg:
-    fontFamily: Zen Kaku Gothic New
-    fontSize: 46px
-    fontWeight: 900
+    fontFamily: Figtree
+    fontSize: 80px
+    fontWeight: 400
+    lineHeight: 1.18
+    letterSpacing: -0.04em
+  headline-md:
+    fontFamily: Figtree
+    fontSize: 48px
+    fontWeight: 400
     lineHeight: 1.25
+    letterSpacing: -0.03em
   headline-sm:
-    fontFamily: Zen Kaku Gothic New
-    fontSize: 19px
-    fontWeight: 900
-    lineHeight: 1.5
+    fontFamily: Figtree
+    fontSize: 27px
+    fontWeight: 400
+    lineHeight: 1.4
+    letterSpacing: -0.02em
+  figure:
+    fontFamily: Figtree
+    fontSize: 96px
+    fontWeight: 400
+    lineHeight: 1
+    letterSpacing: -0.055em
   body-md:
-    fontFamily: Zen Kaku Gothic New
+    fontFamily: Figtree
     fontSize: 17px
     fontWeight: 400
-    lineHeight: 1.75
-    fontFeature: '"palt" 0'
+    lineHeight: 1.8
   body-sm:
-    fontFamily: Zen Kaku Gothic New
+    fontFamily: Figtree
     fontSize: 15px
     fontWeight: 400
-    lineHeight: 1.5
+    lineHeight: 1.6
   label-md:
-    fontFamily: Zen Kaku Gothic New
-    fontSize: 16px
-    fontWeight: 700
-    lineHeight: 1.3
+    fontFamily: Figtree
+    fontSize: 17px
+    fontWeight: 500
+    lineHeight: 28px
   caption:
-    fontFamily: Zen Kaku Gothic New
+    fontFamily: Figtree
     fontSize: 14px
     fontWeight: 400
     lineHeight: 1.6
   code:
     fontFamily: ui-monospace
-    fontSize: 15px
-    fontWeight: 500
-    lineHeight: 1.6
+    fontSize: 16px
+    fontWeight: 400
+    lineHeight: 1.8
 rounded:
   none: 0px
   sm: 4px
 spacing:
-  s1: 4px
-  s2: 8px
-  s3: 12px
-  s4: 16px
-  s5: 24px
-  s6: 32px
-  s7: 48px
-  s8: 72px
-  s9: 120px
-  page-max: 1240px
-omitted:
-  - section: motion
-    reason: 装飾の動きは使わない
+  section: clamp(88px, 10vw, 150px)
+  gutter: max(16px, 3.2vw)
+  page-max: 1440px
 components:
-  button:
-    backgroundColor: transparent
-    textColor: inherit
-    typography: "{typography.label-md}"
-    rounded: "{rounded.sm}"
-    padding: 8px 24px
-    height: 48px
   button-primary:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.on-primary}"
-  select:
-    backgroundColor: "{colors.deep-2}"
-    textColor: "{colors.on-deep}"
-    rounded: "{rounded.sm}"
+    typography: "{typography.label-md}"
+    rounded: "{rounded.none}"
+    padding: 10px 24px
     height: 48px
-  demo-screen:
+  button-text:
+    backgroundColor: transparent
+    textColor: "{colors.ink}"
+    height: 44px
+  band:
+    backgroundColor: "{colors.tile}"
+    textColor: "{colors.ink}"
+  point-screen:
     backgroundColor: "{colors.deep}"
-    textColor: "{colors.on-deep}"
-    rounded: "{rounded.sm}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.none}"
+  file-map:
+    backgroundColor: "{colors.tile-2}"
+    textColor: "{colors.primary}"
   floating-panel:
-    backgroundColor: "color-mix(in oklch, oklch(19% 0.032 243) 90%, transparent)"
-    textColor: "{colors.on-deep}"
+    backgroundColor: "color-mix(in oklch, oklch(18.5% 0.027 245) 90%, transparent)"
+    textColor: "{colors.ink}"
     rounded: "{rounded.sm}"
     padding: 12px 16px
-  file-map:
-    backgroundColor: "{colors.deep-2}"
-    textColor: "{colors.primary}"
-    height: 26px
 ---
 
 # SRPのデザイン
 
-対象は `viewer/`（紹介サイト、デモ、`viewer/cesium/`）です。`examples/` は `lib/` の使い方を示す最小の画面なので、対象にしません。実装の値は各HTMLのCSSにあり、変えるときは両方を直します。
+対象は `viewer/`（紹介サイト、デモ、`viewer/cesium/`）です。`examples/` は `lib/` の使い方を示す最小の画面なので、対象にしません。共通の値は `viewer/site.css`、ページごとの値は各HTMLのCSSにあります。変えるときは、この文書と両方を直します。
 
 ## Overview
 
-測量図と路面標示が下地です。明るい紙色の地に文章を置き、点群を映す画面は濃紺にします。主役は実データの描画と、その下の「ファイルのどこを読んだか」を示す帯です。飾りのための絵、影、グラデーションは足しません。Hallmarkの指針（AIらしい定型表現を避ける）にも合わせます。
+主役は実データの点群です。暗い紺の地に点群を大きく映し、細くて大きな文字と数字を重ねます。箱やカードで囲まず、余白と1pxの罫線で分けます。飾りのための絵、影は足しません。Hallmarkの指針（AIらしい定型表現を避ける）にも合わせます。
+
+ページは4つです。`index.html` がトップ、`compare.html` が3形式を見比べる画面、`webgl.html` が形式の詳しい説明、`cesium/` が静岡市中心部の地図です。点群を動かして見比べる場所は `compare.html` の1か所にまとめます。
 
 ## Colors
 
-色は `oklch()` で書き、CSSの変数名はトークン名と同じです（`primary` だけ `--mark`、`on-primary` は `--on-mark`）。
+色は `oklch()` で書き、CSSの変数名はトークン名と同じです（`primary` は `--mark`、`primary-2` は `--mark-2`、`on-primary` は `--on-mark`）。端末の明暗の設定にかかわらず、いつも暗い配色にします。
 
-- **朱（primary）:** ただ1つの強調色。主な操作、SRPを表す棒と帯、フォーカスの枠に使う。明暗で変わる地の上の文字には `mark-ink` を使う
-- **紺（deep、deep-2）:** 点群の画面とその操作部、フッター。端末の明暗にかかわらず暗いまま
-- **紙（paper、sheet）と墨（ink、mute、rule）:** 文章の地と文字。端末の設定に合わせて明暗を切り替える（`light-dark()`。`data-theme` で固定もできる）
-- **青灰（cool、cool-2）:** 比較相手（3D Tiles、COPC）の棒と帯。SRPより目立たせない
+- **オレンジ（primary）:** ただ1つの強調色。鮮やかさを抑えた値で、主な操作のボタン、SRPを表す数字、点の図、帯、選んでいる項目の下線、フォーカスの枠に使う。広い面を塗らない
+- **薄いオレンジ（primary-2）:** しくみの図の2段目の点だけ
+- **紺（deep、tile、tile-2）:** 地、地を分ける帯、ファイル全体を表す帯
+- **白（ink）と灰（mute、rule）:** 文字、説明文、罫線
+- **青灰（cool、cool-2）:** 比較相手（3D Tiles、COPC）の図と帯。SRPより目立たせない
 
-点群の図の地の色は、`deep` のほかに `scripts/shots.py` と `scripts/figures.py` にも値があります。`deep` を変えるときは一緒に直します。
+WebGLで描く点の色は、`viewer/top.mjs`、`viewer/logic.mjs`、`viewer/compare.html` のシェーダーに、上の色を0から1の値で書いています。点群の図の地の色は、`deep` のほかに `scripts/shots.py` と `scripts/figures.py` にも値があります。色を変えるときは一緒に直します。
 
-CesiumJSのページの地球の色（`#2b3a47`）と分類色は、`viewer/cesium/index.html` の値を正とします。地図とデータの色なので、画面の色には使いません。
+CesiumJSの地図のページの地球の色（`#2b3a47`）と分類色は、`viewer/cesium/index.html` の値を正とします。地図とデータの色なので、画面の色には使いません。
 
 ## Typography
 
-書体は Zen Kaku Gothic New（400、500、700、900）で、代わりはヒラギノ角ゴ、游ゴシックです。`viewer/cesium/` はWebフォントを読まず、端末の書体で14px / 1.6にします。
+欧文と数字は Figtree（`viewer/font.css` に埋め込み）、和文は Zen Kaku Gothic New（400、500）で、代わりはヒラギノ角ゴ、游ゴシックです。`viewer/cesium/` はWebフォントを読まず、端末の書体で14px / 1.6にします。
 
-- 見出しは900（`viewer/cesium/` の `h1` は太さを指定せず700）。`headline-display` は `clamp(38px, 5.4vw, 66px)`、`headline-lg` は `clamp(30px, 4vw, 46px)`
-- 本文は `p` の幅を34emまでにする（注記の `.terms` は46em）
-- 数字は `tabular-nums`。並べて比べる値の桁がそろう
-- コードは `ui-monospace`、代わりは SFMono-Regular、Consolas
+- 見出しと大きな数字は400。太くせず、大きさと字間（-.02em から -.06em）で差をつける
+- トップの `h1` は `clamp(54px, min(12.2vw, 21vh), 200px)`、`h2` は `clamp(32px, 5.2vw, 80px)`、続く小さな節の `h2` は `clamp(28px, 3.2vw, 48px)`
+- 太字（600）は、表の「その行で一番よい値」にだけ使う
+- 文章の幅は、主な説明で42em、注記で52emまで
+- 数字は `tabular-nums`。コードは `ui-monospace`
 - 日本語の見出しは、語の途中で折れないように `span` で区切る
 
 ## Layout
 
-- 中央寄せで最大 `page-max`。左右の余白は `max(16px, 3.2vw)`
-- 余白は `s1`〜`s9`。560px以下では `s8` を48px、`s9` を72pxに詰める
-- 文章と図の2列（`.hero`、`.two`、`.end`、`#bars`）は820px以下、フッターは700px以下で1列にする
+- 中央寄せで最大 `page-max`、左右の余白は `gutter`、節の間は `section`
+- 点群の画面（トップの最初の画面、しくみの図、`compare.html`）は、画面の幅と高さをいっぱいに使う
+- 2列と3列は820px以下で1列にする。`compare.html` は700px未満で3つの画面を縦に並べ、820px以下で設定を「設定」ボタンの中に入れる
 - 横スクロールを出さない。幅1280と390で確かめる
 
 ## Elevation & Depth
 
-影は使いません。区切りは、地の色の違い（paper、sheet、deep）と1pxの罫線（rule）で示します。点群に重ねる `floating-panel`（90%の紺）と `viewer/cesium/` の出典欄（85%の紺）は、下を少し透かします。
+影は使いません。区切りは、地の色の違い（deep、tile）と1pxの罫線（rule）で示します。点群に文字を重ねる所は、地の色から透明へのぼかしか、`floating-panel`（90%の紺）で読みやすくします。
 
 ## Shapes
 
-角丸は4pxだけです。棒グラフ、帯、区画の区切りは角を丸めません。
+ボタン、帯、画像は角を丸めません。角丸4pxは、`viewer/cesium/` の地図に重ねる操作部だけです。点は丸く描きます。
 
 ## Motion & Micro-interaction
 
-装飾の動きは付けません。押したボタンが1px下がり、ページ内リンクは滑らかに移動します。`prefers-reduced-motion` では、滑らかな移動やアニメーションを止めます。
+動きは、点群としくみを説明するためだけに使います。
+
+- トップの点群は、粗い段から順に現れ、ゆっくり向きを変える。「止める」ボタンを付ける
+- しくみの図は画面に固定し、スクロールの位置で「分ける」「並べる」「選んで読む」と進む。視点は小さな白い点で示し、名前の札は付けない
+- 通信量の点の図は、スクロールで左から現れる
+- `prefers-reduced-motion` では、自動の動きを止めて最後の状態を見せる
 
 ## Voice & Content Strategy
 
 - **調子:** 本文は、です・ます。短く、事実だけを書く。感嘆符と宣伝の言い回しは使わない
-- **数字:** 測った値だけを、条件と一緒に書く。劣る点も隠さない
+- **数字:** 測った値だけを、条件と一緒に書く。劣る点も隠さない。トップの表は、相手が勝つ行も同じ見せ方にする
+- **その場の実測:** `compare.html` の秒数は、見ている端末で読んで描いた時間だけを出す。見積もりを混ぜず、設定の説明で結果を約束しない
 - **用語:** 「塊」「段」「索引」「精密座標」「区画」。形式名は SRP、COPC、3D Tiles
-- **ボタンとリンク:** 押すと起こることを動詞で書く（「デモを動かす」「仕様を読む」「計測する」）
-- **待ちと失敗:** 何をしているか、何が失敗したかを書く（「点群を開いています」「属性を読めませんでした（理由）」）
+- **ボタンとリンク:** 押すと起こることを動詞で書く（「3つの形式を見比べる」「読み直す」「コピー」）
+- **待ちと失敗:** 何をしているか、何が失敗したかを書く（「読み込み中」「順番待ち」「開けませんでした（理由）」）
 - **単位:** 数値と単位の間は、英字の単位なら半角空けする（`800 m`、`491 MB`）。大きい点数は「万点」「億点」
+- **出典:** 点群か、その画像を見せるページには、データ名、静岡県、入手元、CC BY 4.0 へのリンク、変換したことを書く
 
 ## Components
 
-- **button:** 地は透明、文字色は周りから継ぐ。1pxの枠（紙の地では `ink`、紺の地では `mute-deep`）、高さ48px（コピーのボタンは44px）。ホバーは下線、無効は不透明度0.6。`button-primary` は1つの画面で主な操作にだけ使う
-- **select と range:** 高さ48px（`viewer/cesium/` の select は44px）。range の色は朱
-- **demo-screen:** 点群の画面と画像の地。下に `file-map` を付けられる
-- **file-map:** ファイル全体を1本の帯にし、読んだ位置を、SRPは朱、比較相手は `cool` と `cool-2` で塗る
-- **表と比較の棒:** 罫線は行の上だけ。SRPの行は太字と朱で示す
-- **focus:** 3pxの朱の枠、外側に3px（`viewer/cesium/` は2px）。明暗で変わる地の上では `mark-ink`、紺の地（足もと）の上では `mark` にして、地との対比を3:1以上にする
+- **button-primary:** 主な操作にだけ使う。ホバーは下線、押すと1px下がる
+- **button-text:** 文字だけのボタン。選択肢は、選んでいるものを白とオレンジの下線、ほかを灰にする
+- **point-screen:** 点群を映す面。WebGLかデータが使えないときは、トップは静止画、しくみの図は文章だけにする
+- **file-map:** ファイル全体を1本の帯にし、読んだ位置をオレンジで塗る
+- **点の図（`.lane`）:** 点1つを約10 KBとして、通信量を点の数で示す
+- **表（`.t`）:** 罫線は行の下だけ。列の見出しはSRPだけオレンジ
+- **focus:** 3pxのオレンジの枠、外側に3px（`viewer/cesium/` は2px）
 
 ## Do's and Don'ts
 
-- 朱は強調する場所に絞る。2つ目の強調色を足さない
-- 色は変数を使い、ページに直接の色を足さない
+- オレンジは強調する場所に絞る。全面の帯に使わず、2つ目の強調色も足さない
+- 色は変数を使い、ページに直接の色を足さない（WebGLの色は、上の「Colors」の場所だけ）
 - 画像は実データの描画を使い、どのデータかを `figcaption` か出典に書く
 - ボタン、select、range は高さ44px以上にする
-- 影、グラデーション、大きな角丸、アイコンの飾り、同じ形のカードの並びを使わない
-- 文字と地の対比は WCAG AA（本文で4.5:1）を保つ
+- 影、大きな角丸、アイコンの飾り、同じ形のカードの並びを使わない
+- 文字と地の対比は WCAG AA（本文で4.5:1、大きな文字で3:1）を保つ

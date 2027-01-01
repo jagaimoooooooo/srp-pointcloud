@@ -36,7 +36,7 @@ function measure(dir, label) {
     for (const [key, net, cpu] of LINES) {
       const all = [];
       for (let i = 0; i < runs; i++) {
-        // CesiumJS (#102): each format alone in viewer/index.html?measure=, one JSON line each (bench/cesium.py)
+        // CesiumJS (#102): each format alone in viewer/compare.html?measure=, one JSON line each (bench/cesium.py)
         log(`[${label}] 表示 ${key} ${i + 1}/${runs}`); const got = sh(py, [path.join(root, 'bench', 'cesium.py'), '--net', net, '--cpu', cpu, ...(cpuDraw ? ['--cpu-draw'] : []), '--site', path.join(dir, 'viewer')], { cwd: root }).trim().split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(l)), bad = got.filter(x => x.error);
         if (!got.length || bad.length) throw new Error(`[${label}] ページでエラーが出た。この計測は使えない：${bad.map(x => `${x.key} ${x.error}`).slice(0, 3).join(' / ') || '結果が無い'}`); all.push({ results: Object.fromEntries(got.map(x => [x.key, x])) });
       }

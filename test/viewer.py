@@ -1,4 +1,4 @@
-"""The site in a real browser, 1280 and 390 pixels wide: the comparison on the entry opens all three formats, the explanation has its figures, and the
+"""The site in a real browser, 1280 and 390 pixels wide: the entry draws its points, the comparison opens all three formats, the explanation has its figures, and the
 centre of Shizuoka is shown completely. No page may report an error. usage: python3 test/viewer.py (first: npm run build:cesium)"""
 import asyncio, os, sys
 from playwright.async_api import async_playwright
@@ -8,11 +8,42 @@ HOME = 'shizuoka-center.srp'
 
 
 async def entry(page, base):
-    """the entry (viewer/index.html, CesiumJS since #93): all three formats open and draw points at the start of the route"""
+    """viewer/index.html: the points at the top (a picture where the file of the centre is missing), the figure of the three steps, and old links"""
+    await page.goto(base + 'index.html')
+    bad, r, file = [], {}, os.path.isfile(os.path.join(PUBLIC, HOME))
+    try:
+        await page.wait_for_function("document.querySelector('#read:not([hidden])') || document.querySelector('.hero > img')?.naturalWidth", timeout=30000)
+        r['top'] = await page.evaluate("document.querySelector('#read').innerText || 'picture'")
+        if file != ('MB' in r['top']):
+            bad.append('points at the top')
+        seen = []
+        for part, what in ((.12, '#logic-n'), (.5, '#logic-sum'), (.97, '#logic-read')):
+            await page.evaluate("f => { const b = document.querySelector('#logic-tall').getBoundingClientRect(); scrollTo({ top: scrollY + b.top + (b.height - innerHeight) * f, behavior: 'instant' }); }", part)
+            await page.wait_for_function("id => { const e = document.querySelector(id); return e.textContent && e.offsetParent; }", arg=what, timeout=30000)
+            seen.append(await page.inner_text(what))
+        r['figure'] = seen
+    except Exception as e:
+        bad.append(f'figure: {str(e)[:200]}')
+    await page.evaluate("document.querySelectorAll('img').forEach(i => { i.loading = 'eager'; })")
+    await page.wait_for_function("[...document.images].every(i => i.complete)", timeout=20000)
+    r.update(await page.evaluate("({ broken: [...document.images].filter(i => !i.naturalWidth).map(i => i.src), wide: document.documentElement.scrollWidth > innerWidth })"))
+    bad += [k for k in ('broken', 'wide') if r[k]]
+    for old, new in {'index.html?srp=' + HOME: 'cesium/', 'index.html#spec': 'webgl.html#spec', 'index.html#demo': 'compare.html', 'index.html?measure=none': 'compare.html?measure=none', 'webgl.html?compare': 'compare.html', 'webgl.html?srp=' + HOME: 'cesium/', 'webgl.html#results': '#traffic', 'webgl.html#use': '#use'}.items():
+        await page.goto('about:blank')  # or a change of the hash alone would not load the page again
+        await page.goto(base + old)
+        try:
+            await page.wait_for_url(base + new, timeout=10000)
+        except Exception:
+            bad.append(f'{old} leads to {page.url}')
+    return r, bad
+
+
+async def compare(page, base):
+    """viewer/compare.html (CesiumJS): all three formats open and draw points at the start of the route, and once more after a change of the settings"""
     # Track each tileset before it is added to the scene and starts requesting tiles.
     await page.add_init_script("""(() => {
       const failures = [];
-      window.__entryTileFailures = failures;
+      window.__tileFailures = failures;
       Object.defineProperty(window, '__cmp', { configurable: true, set(cmp) {
         Object.defineProperty(window, '__cmp', { configurable: true, enumerable: true, writable: true, value: cmp });
         for (const k of ['copc', 'tiles', 'srp']) {
@@ -23,34 +54,38 @@ async def entry(page, base):
         }
       } });
     })();""")
-    await page.goto(base + 'index.html')
+    await page.goto(base + 'compare.html')
     try:
         await page.wait_for_function("window.__cmp&&['copc','tiles','srp'].every(k=>{const t=__cmp.sets[k];return t&&t.tilesLoaded&&t.statistics.numberOfPointsSelected>0})", timeout=120000, polling=500)
     except Exception:
         pass
-    r = await page.evaluate("(()=>{const failures=window.__entryTileFailures??[], probe='__entry_failure_probe__';window.__cmp?.sets.srp?.tileFailed.raiseEvent({message:probe});const failureMonitor=failures.some(e=>e.format==='srp'&&e.message===probe);if(failureMonitor)failures.splice(failures.findIndex(e=>e.format==='srp'&&e.message===probe),1);return{formats:Object.fromEntries(['copc','tiles','srp'].map(k=>{const t=window.__cmp?.sets[k];return[k,{points:t?.statistics.numberOfPointsSelected??0,loaded:!!t?.tilesLoaded,note:document.getElementById('c-'+k).textContent}]})),tileFailures:[...failures],failureMonitor}})()")
+    r = await page.evaluate("(()=>{const failures=window.__tileFailures??[], probe='__failure_probe__';window.__cmp?.sets.srp?.tileFailed.raiseEvent({message:probe});const failureMonitor=failures.some(e=>e.format==='srp'&&e.message===probe);if(failureMonitor)failures.splice(failures.findIndex(e=>e.format==='srp'&&e.message===probe),1);return{formats:Object.fromEntries(['copc','tiles','srp'].map(k=>{const t=window.__cmp?.sets[k];return[k,{points:t?.statistics.numberOfPointsSelected??0,loaded:!!t?.tilesLoaded,note:['c-','s-','d-'].map(x=>document.getElementById(x+k).textContent).join(' ')}]})),tileFailures:[...failures],failureMonitor}})()")
     bad = [k for k, v in r['formats'].items() if not (v['points'] > 0 and v['loaded'])]
     if not r['failureMonitor']:
         bad.append('tile failure monitor')
     if r['tileFailures']:
         bad.append(f'tile failures: {r["tileFailures"]}')
+    try:  # the settings: the last of the conditions, then one format alone
+        await page.evaluate("[...document.querySelectorAll('#pre button')].at(-1).click()")
+        await page.wait_for_function("['copc','tiles','srp'].every(k=>/そろった|遅い|ほぼ同時/.test(document.getElementById('s-'+k).textContent))", timeout=90000, polling=500)
+        r['again'] = await page.evaluate("['srp','tiles','copc'].map(k=>['c-','s-','d-'].map(x=>document.getElementById(x+k).textContent).join(' '))")
+        await page.evaluate("document.querySelectorAll('#only button')[1].click()")
+        await page.wait_for_function("document.getElementById('s-srp').textContent==='そろった' && document.querySelectorAll('.views figure:not([hidden])').length===1", timeout=60000, polling=500)
+    except Exception as e:
+        bad.append(f'settings: {str(e)[:200]}')
+    if await page.evaluate("document.documentElement.scrollWidth > innerWidth"):
+        bad.append('wider than the screen')
     return r, bad
 
 
 async def explain(page, base):
-    """webgl.html: pictures, file maps, the slider and the bars. Links to the WebGL viewer, gone since #102, lead to the pages that took its place"""
+    """webgl.html: pictures, file maps and the slider"""
     await page.goto(base + 'webgl.html')
     await page.evaluate("document.querySelectorAll('img').forEach(i => { i.loading = 'eager'; })")
     await page.wait_for_function("[...document.images].every(i => i.complete)", timeout=20000)
     r = await page.evaluate("""(() => { const seen = []; for (const v of [0, 1, 2, 3, 4]) { const s = document.getElementById('step'); s.value = v; s.oninput(); seen.push(document.getElementById('s-b').textContent + ' ' + document.querySelectorAll('#s-map i').length); }
-      return { broken: [...document.images].filter(i => !i.naturalWidth).map(i => i.src), seen, bars: document.querySelectorAll('#bars .r').length, wide: document.documentElement.scrollWidth > innerWidth }; })()""")
-    bad = [k for k, ok in {'pictures': not r['broken'], 'slider': len(set(r['seen'])) == 5, 'bars': r['bars'] == 12, 'wider than the screen': not r['wide']}.items() if not ok]
-    for old, new in {'webgl.html?compare': '', 'webgl.html?srp=' + HOME: 'cesium/', 'index.html?srp=' + HOME: 'cesium/', 'index.html#spec': 'webgl.html#spec'}.items():
-        await page.goto(base + old)
-        try:
-            await page.wait_for_url(base + new, timeout=10000)
-        except Exception:
-            bad.append(f'{old} leads to {page.url}')
+      return { broken: [...document.images].filter(i => !i.naturalWidth).map(i => i.src), seen, wide: document.documentElement.scrollWidth > innerWidth }; })()""")
+    bad = [k for k, ok in {'pictures': not r['broken'], 'slider': len(set(r['seen'])) == 5, 'wider than the screen': not r['wide']}.items() if not ok]
     return r, bad
 
 
@@ -76,7 +111,7 @@ async def main():
     errors, bad, base = [], [], serve()
     async with async_playwright() as p:
         for width, height in ((1280, 800), (390, 844)):
-            for check in (explain, entry, centre):
+            for check in (entry, explain, compare, centre):
                 if check is centre and not os.path.isfile(os.path.join(PUBLIC, HOME)):
                     print(f'centre: skipped, {HOME} is not in viewer/')
                     continue

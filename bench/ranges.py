@@ -1,5 +1,5 @@
 """Writes down which byte ranges a visitor of the comparison page reads from demo-srp.bin, for bench/server.mjs (#172): the opening and the fixed
-views of the measurement (viewer/index.html?measure=srp), in the order in which CesiumJS asks for them. A view for which nothing more has to be read is left
+views of the measurement (viewer/compare.html?measure=srp), in the order in which CesiumJS asks for them. A view for which nothing more has to be read is left
 out at the end. `sent`: the requests as srp-cesium.mjs sends them; the first `alone` of them went out before the first tile: the header, then, as soon as
 its first bytes were here, the others together (#188).
 `wanted`: the pieces they were joined from, to measure what the joining is worth. Drawn on the CPU. Which pieces are joined depends a little on how
@@ -14,7 +14,7 @@ from browser import PUBLIC, launch, serve
 
 COUNT = """window.__view = 0; window.__sent = []; window.__wanted = []; const real = fetch; window.fetch = (u, o) => { const m = /bytes=(\\d+)-(\\d+)/.exec(o?.headers?.Range || ''); if (m) __sent.push([__view, +m[1], +m[2] + 1]); return real(u, o); };"""
 # (file, text, the same with a note of what happens there)
-EDITS = {'index.html': ('put, t0: T0', 'put: v => { window.__view++; put(v); }, t0: T0'), 'srp-cesium.mjs': ('return new Promise((ok, no) => { if (!this.q.length)', 'window.__wanted?.push([window.__view, a, b]); return new Promise((ok, no) => { if (!this.q.length)')}
+EDITS = {'compare.html': ('put, t0: T0', 'put: v => { window.__view++; put(v); }, t0: T0'), 'srp-cesium.mjs': ('return new Promise((ok, no) => { if (!this.q.length)', 'window.__wanted?.push([window.__view, a, b]); return new Promise((ok, no) => { if (!this.q.length)')}
 
 
 async def main(out):
@@ -41,7 +41,7 @@ async def main(out):
 
         for name, (old, new) in EDITS.items():
             await page.route(f'**/{name}*', edit(name, old, new))
-        await page.goto(serve(PUBLIC) + 'index.html?measure=srp', timeout=120000)
+        await page.goto(serve(PUBLIC) + 'compare.html?measure=srp', timeout=120000)
         for _ in range(300):
             if errors:
                 sys.exit(errors[0])

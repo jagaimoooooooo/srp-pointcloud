@@ -1,0 +1,18 @@
+/* The look of the site (DESIGN.md): index.html, compare.html, webgl.html */
+:root{color-scheme:dark;
+--deep:oklch(18.5% .027 245);--tile:oklch(23.2% .031 244);--tile-2:oklch(28.8% .036 242);--rule:oklch(35.3% .035 240);--ink:oklch(95% .008 242);--mute:oklch(75.3% .021 239);
+--mark:oklch(70% .135 45);--mark-2:oklch(81% .07 52);--on-mark:oklch(20% .04 41);--cool:oklch(70% .035 238);--cool-2:oklch(58% .03 238);
+--face:"Figtree","Zen Kaku Gothic New","Hiragino Sans","Yu Gothic",system-ui,sans-serif;--code:ui-monospace,"SFMono-Regular",Consolas,monospace}
+*{box-sizing:border-box;min-width:0}html{scroll-behavior:smooth;background:var(--deep)}
+body{margin:0;overflow-x:clip;background:var(--deep);color:var(--ink);font:400 17px/1.8 var(--face);font-variant-numeric:tabular-nums}
+h1,h2,h3{margin:0;font-weight:400;text-wrap:balance}h1 span,h2 span{display:inline-block}
+h2{font-size:clamp(32px,5.2vw,80px);line-height:1.18;letter-spacing:-.04em}h2.s{font-size:clamp(28px,3.2vw,48px);line-height:1.25;letter-spacing:-.03em}h3{font-size:clamp(20px,1.9vw,27px);line-height:1.4;letter-spacing:-.02em}
+p{margin:0;text-wrap:pretty}img{display:block;max-width:100%}a{color:inherit;text-underline-offset:.25em}.nb{white-space:nowrap}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;min-height:44px;cursor:pointer;touch-action:manipulation}
+:focus-visible{outline:3px solid var(--mark);outline-offset:3px}.go :focus-visible,.go:focus-visible{outline-color:var(--on-mark)}
+.w{width:100%;max-width:1440px;margin-inline:auto;padding-inline:max(16px,3.2vw)}.sec{padding-top:clamp(88px,10vw,150px)}
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:12px;font-size:15px;line-height:44px;white-space:nowrap}.top a{text-decoration:none}.top a:hover{text-decoration:underline}.top>a{font-size:24px;font-weight:500;letter-spacing:-.03em}.top nav{display:flex;gap:clamp(14px,2.4vw,34px)}
+.btn{display:inline-flex;align-items:center;min-height:48px;padding:10px 24px;font-weight:500;line-height:28px;text-decoration:none;white-space:nowrap}.btn:hover{text-decoration:underline}.btn:active{transform:translateY(1px)}.btn.hot{background:var(--mark);color:var(--on-mark)}
+.t{width:100%;border-collapse:collapse}.t th,.t td{padding:12px 12px 12px 0;border-bottom:1px solid var(--rule);text-align:left;font-weight:400;vertical-align:baseline;line-height:1.5}
+.foot{padding-block:clamp(88px,10vw,150px) 48px;color:var(--mute);font-size:14px}.foot p{max-width:64em;overflow-wrap:anywhere}.foot p+p{margin-top:8px}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
