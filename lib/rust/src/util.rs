@@ -115,8 +115,18 @@ pub fn on_stop(temp: &std::sync::Arc<Temp>) -> Res<()> {
     })?)
 }
 
+/// The name at the end of a chain of links
+fn end_of(link: &Path) -> PathBuf {
+    let mut p = link.to_path_buf();
+    for _ in 0..40 {
+        let Ok(to) = fs::read_link(&p) else { break };
+        p = p.parent().unwrap_or(Path::new("")).join(to);
+    }
+    p
+}
+
 /// Where the output goes. It is written in the temporary folder and takes its name when it is complete: until then an older file of that name
-/// stays as it was. If that is not possible (a device, a link whose file is not there yet, the WebAssembly module), it is written directly
+/// stays as it was. If that is not possible (a device, the WebAssembly module), it is written directly
 pub struct Place {
     /// behind a link: the file it leads to
     pub path: PathBuf,
@@ -133,7 +143,12 @@ impl Place {
             Err(_) => return at(out, true),
             Ok(m) if m.is_symlink() => match fs::canonicalize(out) {
                 Ok(p) => p,
-                Err(_) => return at(out, false),
+                // a link to a file that is not there yet: that file is written aside too, so nothing half made is left (#199).
+                // Not /proc/self/fd/1 on a pipe: it can be opened, but has no real path
+                Err(_) => return match fs::metadata(out) {
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => at(&end_of(out), true),
+                    _ => at(out, false),
+                },
             },
             Ok(_) => out.into(),
         };
