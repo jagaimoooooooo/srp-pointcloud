@@ -466,8 +466,9 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     with open(p('cut.srp'), 'wb') as f:
         f.write(after[:-9])
     check('cut file is refused', run('verify', p('cut.srp')).returncode != 0)
-    # both readers give the same reason: cut right behind the first part, and a header with a wrong number of points or a length that cannot be
+    # both readers give the same reason: cut right behind the first part, and a header with a wrong number of points or nodes or a length that cannot be
     for what, b, why in (('cut behind the first part', after[:len(before)], 'incomplete copy'), ('wrong number of points', before[:8] + struct.pack('<Q', struct.unpack_from('<Q', before, 8)[0] - 1) + before[16:], 'the file is damaged'),
+                         *((f'wrong number of nodes ({n:+}, part {k})', s[:o] + struct.pack('<Q', struct.unpack_from('<Q', s, o)[0] + n) + s[o + 8:], 'as many nodes as its header says') for k, s, o in ((1, before, 16), (2, after, struct.unpack_from('<Q', after, 216)[0] + 16)) for n in (1, -1)),
                          ('length 0', before[:152] + bytes(8) + before[160:], 'the file is damaged')):
         with open(p('bad.srp'), 'wb') as f:
             f.write(b)
