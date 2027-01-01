@@ -359,6 +359,9 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
 
     r = subprocess.run(['node', os.path.join(os.path.dirname(SRC), '..', 'test', 'damaged.mjs'), p('l.srp')], capture_output=True, text=True)
     check('a node with keys outside of it is stopped, the others still decode', r.returncode == 0, (r.stdout + r.stderr[-300:]).strip())
+    if not WASM:  # it is about the program and Node.js, not about how the file was made
+        r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fuzz.py')], capture_output=True, text=True)
+        check('900 damaged files: no crash, no endless loop, no wrong points (#165)', r.returncode == 0, (r.stdout[-3000:] + r.stderr[-300:]).strip())
 
     # files with steps of 1 mm, 1 cm and 2.5 cm in one: the low bits that the coarser ones leave out are not written (#70)
     fine = lambda b: struct.unpack_from('<Q', b, 224)[0] - struct.unpack_from('<Q', b, 120)[0]
@@ -463,6 +466,13 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     with open(p('cut.srp'), 'wb') as f:
         f.write(after[:-9])
     check('cut file is refused', run('verify', p('cut.srp')).returncode != 0)
+    # both readers give the same reason: cut right behind the first part, and a header with a wrong number of points or a length that cannot be
+    for what, b, why in (('cut behind the first part', after[:len(before)], 'incomplete copy'), ('wrong number of points', before[:8] + struct.pack('<Q', struct.unpack_from('<Q', before, 8)[0] - 1) + before[16:], 'the file is damaged'),
+                         ('length 0', before[:152] + bytes(8) + before[160:], 'the file is damaged')):
+        with open(p('bad.srp'), 'wb') as f:
+            f.write(b)
+        for q in (run('verify', p('bad.srp')), subprocess.run([NATIVE, 'verify', p('bad.srp')], capture_output=True, text=True)):
+            check(f'{what} is refused', q.returncode == 1 and any(why in line for line in q.stderr.split('\n') if line.lower().startswith('error: ')), q.stderr[-300:])  # not the line of code that Node.js shows above the message
     r = run('append', p('cut.srp'), p('e4.las'))
     check('nothing is appended to a cut file', r.returncode != 0 and load(p('cut.srp')) == after[:-9], r.stderr[-300:])
 
