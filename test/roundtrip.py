@@ -537,6 +537,11 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         node = lambda out: subprocess.run(['node', os.path.join(SRC, 'restore.mjs'), k('link.srp'), k(out)], capture_output=True, text=True, timeout=120)
         r = node('back.las')  # the Node.js tool too (#162)
         check('restore.mjs fails half way: the older file stays', r.returncode != 0 and load(k('back.las')) == las and names() == before, r.stderr[-300:])
+        if os.name != 'nt':  # a link to a file that is not there yet: nothing half written at its end (#199)
+            os.symlink('gone.las', k('dangling.las'))
+            for tool, q in (('restore', prog('restore', k('link.srp'), k('dangling.las'))), ('restore.mjs', node('dangling.las'))):
+                check(f'{tool} fails half way through a link to no file: nothing is left', q.returncode != 0 and os.path.islink(k('dangling.las')) and names() == sorted(before + ['dangling.las']), f'{names()} {q.stderr[-300:]}')
+            os.remove(k('dangling.las'))
         if os.name != 'nt':  # Ctrl+C in the middle: the old file stays, nothing is left over (#162)
             make(k('many.las'), 7, 0, 64, 400000)
             prog(k('many.las'), k('many.srp'))
@@ -565,6 +570,32 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         check('restore.mjs onto an SRP file is refused', r.returncode != 0 and 'there is an SRP file' in r.stderr and load(k('old.srp')) == now and names() == before, r.stderr[-300:])
         if os.name != 'nt':
             import resource
+            os.symlink('sub', k('dir'))  # the end of a chain of links, behind a linked folder
+            os.mkdir(k('sub'))
+            os.symlink('../made.las', k('sub/inner.las'))
+            os.symlink('dir/inner.las', k('chain.las'))
+            prog(k('in.las'), k('fresh.srp'))
+            for tool, restore in (('restore', lambda *a: prog('restore', *a)), ('restore.mjs', lambda *a: subprocess.run(['node', os.path.join(SRC, 'restore.mjs'), *a], capture_output=True, text=True, timeout=120))):
+                q = restore(k('fresh.srp'), k('chain.las'))
+                check(f'{tool} through links to no file: they stay links, the file is made', q.returncode == 0 and os.path.islink(k('chain.las')) and os.path.islink(k('sub/inner.las')) and load(k('made.las'))[:4] == b'LASF', q.stderr[-300:])
+                os.remove(k('made.las'))
+            for n in ('chain.las', 'sub/inner.las', 'dir', 'fresh.srp'):
+                os.remove(k(n))
+            os.rmdir(k('sub'))
+            os.makedirs(k('other/sub'))  # ".." behind a linked folder: the folder above where the link leads, not where it stands
+            os.symlink('other/sub', k('dir'))
+            os.symlink('dir/../made.las', k('up.las'))
+            put('made.las', b'not the output')
+            prog(k('in.las'), k('fresh.srp'))
+            for tool, restore in (('restore', lambda *a: prog('restore', *a)), ('restore.mjs', lambda *a: subprocess.run(['node', os.path.join(SRC, 'restore.mjs'), *a], capture_output=True, text=True, timeout=120))):
+                for state in ('no file', 'a file'):
+                    q = restore(k('fresh.srp'), k('up.las'))
+                    check(f'{tool} through a link with "..", {state} there', q.returncode == 0 and load(k('other/made.las'))[:4] == b'LASF' and load(k('made.las')) == b'not the output', q.stderr[-300:])
+                os.remove(k('other/made.las'))
+            for n in ('up.las', 'dir', 'made.las', 'fresh.srp'):
+                os.remove(k(n))
+            os.rmdir(k('other/sub'))
+            os.rmdir(k('other'))
             make(k('new.las'), 7, 0, 63, 20000)
             b = bytearray(load(k('new.las'))) + struct.pack('<H16sHQ32s', 0, b'test', 7, 3000000, b'') + np.random.default_rng(1).bytes(3000000)
             struct.pack_into('<QI', b, 235, len(b) - 3000060, 1)  # the output is much larger than each of the files in between
