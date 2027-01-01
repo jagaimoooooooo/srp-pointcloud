@@ -289,6 +289,7 @@ fn open(f: &File) -> Res<Vec<Part>> {
         }
     }
 }
+const TOO_MANY: &str = "the file is damaged: it does not have as many nodes as its header says";
 fn part(f: &File, size: u64, base: u64) -> Res<Part> {
     let ends = |need: u64| format!("file ends at {size}, this part needs {need} bytes: incomplete copy?");
     if size < base.saturating_add(HEADER) {
@@ -300,6 +301,10 @@ fn part(f: &File, size: u64, base: u64) -> Res<Part> {
     }
     if size < base.saturating_add(h.file_len) {
         return Err(ends(base.saturating_add(h.file_len)).into());
+    }
+    // every node has a checksum of 4 bytes in its part, so a larger number cannot be true
+    if h.nodes > h.file_len / 4 {
+        return Err(TOO_MANY.into());
     }
     let dz = read(f, size, h.dir.0, h.dir.1 as u64)?;
     if crc32fast::hash(&dz) != h.dir_crc {
@@ -339,7 +344,7 @@ fn part(f: &File, size: u64, base: u64) -> Res<Part> {
         return Err("the file is damaged: its nodes do not hold the points that its header says".into());
     }
     if p.nodes.len() as u64 != p.h.nodes {
-        return Err("the file is damaged: it does not have as many nodes as its header says".into());
+        return Err(TOO_MANY.into());
     }
     p.crcs = p.block(f, "crc32")?.ok_or("the file has no checksums")?.chunks_exact(4).map(|c| u32_at(c, 0)).collect();
     Ok(p)
@@ -439,6 +444,10 @@ impl Part {
                     } else {
                         next.extend(kids_of(&nd).into_iter().map(|(d, x, y, z)| (d, x, y, z, Some(i))));
                     }
+                }
+                // stop here: a few pages that point to the same page over and over would make billions of empty nodes (#221)
+                if self.nodes.len() as u64 >= self.h.nodes {
+                    return Err(TOO_MANY.into());
                 }
                 self.nodes.push(nd);
                 if let Some(p) = parent {
