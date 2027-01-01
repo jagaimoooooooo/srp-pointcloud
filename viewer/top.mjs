@@ -1,5 +1,4 @@
 // The picture at the top of index.html: the coarse steps of the file of the centre of Shizuoka, read by Range and drawn as they arrive
-import { Points, screen, fit } from './points.mjs';
 const $ = id => document.getElementById(id), still = matchMedia('(prefers-reduced-motion: reduce)'), SOUTH = 600; // metres: the part of the survey in view
 const VS = `attribute vec3 p; attribute vec4 c; uniform vec3 mid; uniform vec4 view; uniform vec4 lens; uniform vec3 look; varying vec3 v;
 void main() { vec3 q = p - mid; float s = sin(view.x), o = cos(view.x), h = q.x * s + q.y * o, sp = sin(view.y), cp = cos(view.y), d = view.z + h * cp - q.z * sp;
@@ -11,7 +10,7 @@ for (const b of document.querySelectorAll('.use button')) b.onclick = async () =
 fetch('updated.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(u => { if (!u) return; $('updated').textContent = `最終更新：${new Date(u.time).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', dateStyle: 'long', timeStyle: 'short' })}（日本時間）、更新者：${u.author}`; $('updated').hidden = false; }).catch(() => {});
 fetch('srp-tools.zip', { method: 'HEAD' }).then(r => { $('dl').hidden = !r.ok; }).catch(() => {});
 // ---------- the picture
-const el = $('town'), button = $('spin'); let g, raf = 0, last = 0, clock = 3, swing = 0, shown = 0, turning = true, visible = true, drag = null;
+const el = $('town'), button = $('spin'); let g, fit, raf = 0, last = 0, clock = 3, swing = 0, shown = 0, turning = true, visible = true, drag = null;
 function frame(now) { raf = 0; const { gl, u } = g, dt = Math.min(.05, (now - last) / 1000), [w, h, r] = fit(el), a = w / h, tall = a < 1, dist = tall ? 560 : 400, F = 2; last = now; if (!w || !h) return;
   shown = turning ? Math.min(g.n, shown + dt * (6e3 + shown * .9)) : g.n; if (turning) clock += dt; gl.viewport(0, 0, w, h); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.uniform3f(u.mid, tall ? 520 : 470, 215, 25); gl.uniform4f(u.view, -.3 + Math.sin(clock * .11) * .3 + swing, tall ? .42 : .34, dist, 0); gl.uniform4f(u.lens, F / a, F, tall ? .36 : .27, 1.9 * Math.min(2.4, (17e4 / Math.max(1, shown)) ** .33) * F * h / 2); gl.uniform3f(u.look, clock * 75 % 900 - 60, dist, 6 * r);
@@ -22,7 +21,7 @@ const wake = (fresh = true) => { if (!g || raf) return; if (fresh) last = perfor
 const spin = on => { turning = on; button.textContent = on ? '止める' : '動かす'; wake(); };
 button.onclick = () => spin(!turning); still.onchange = () => { if (still.matches) spin(false); };
 el.onpointerdown = e => { drag = [e.clientX, swing]; el.setPointerCapture(e.pointerId); }; el.onpointermove = e => { if (drag) { swing = drag[1] + (e.clientX - drag[0]) * .003; wake(); } }; el.onpointerup = el.onpointercancel = () => { drag = null; };
-try {
+try { const { Points, screen, fit: f } = await import('./points.mjs'); fit = f; // here, not at the top: the rest of the page must work without cesium/vendor/, which is not in Git
   g = screen(el, VS); new ResizeObserver(() => wake()).observe(el); new IntersectionObserver(x => { visible = x.at(-1).isIntersecting; if (visible) wake(); }).observe(el); if (still.matches) spin(false);
   const s = await Points.open('shizuoka-center.srp'), { H } = s, say = () => { $('read').lastChild.textContent = `${(H.points / 1e4).toLocaleString('ja-JP', { maximumFractionDigits: 0 })}万点のファイル（${Math.round(s.size / 1e6)} MB）から、${(s.bytes / 1e6).toFixed(2)} MBだけ読んで描いています。`; }, small = el.clientWidth < 700, save = navigator.connection?.saveData;
   // the steps to read, by distance: coarse ones everywhere, then finer ones near the middle of the view

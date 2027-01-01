@@ -71,6 +71,12 @@ async def compare(page, base):
         r['again'] = await page.evaluate("['srp','tiles','copc'].map(k=>['c-','s-','d-'].map(x=>document.getElementById(x+k).textContent).join(' '))")
         await page.evaluate("document.querySelectorAll('#only button')[1].click()")
         await page.wait_for_function("document.getElementById('s-srp').textContent==='そろった' && document.querySelectorAll('.views figure:not([hidden])').length===1", timeout=60000, polling=500)
+        await page.click('#play')  # a click on a pane ends the flight, and the clock starts again
+        await page.wait_for_timeout(500)
+        await page.click('#v-srp', position={'x': 30, 'y': 300})
+        await page.wait_for_function("document.getElementById('play').textContent==='飛ぶ' && document.getElementById('s-srp').textContent==='そろった'", timeout=60000, polling=250)
+        await page.evaluate("__cmp.sets.srp.tileFailed.raiseEvent({message:'probe'})")  # in a later view than the one that opened the file
+        await page.wait_for_function("document.getElementById('s-srp').textContent.includes('読めませんでした')", timeout=5000)
     except Exception as e:
         bad.append(f'settings: {str(e)[:200]}')
     if await page.evaluate("document.documentElement.scrollWidth > innerWidth"):

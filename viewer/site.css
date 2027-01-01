@@ -9,10 +9,10 @@ h1,h2,h3{margin:0;font-weight:400;text-wrap:balance}h1 span,h2 span{display:inli
 h2{font-size:clamp(32px,5.2vw,80px);line-height:1.18;letter-spacing:-.04em}h2.s{font-size:clamp(28px,3.2vw,48px);line-height:1.25;letter-spacing:-.03em}h3{font-size:clamp(20px,1.9vw,27px);line-height:1.4;letter-spacing:-.02em}
 p{margin:0;text-wrap:pretty}img{display:block;max-width:100%}a{color:inherit;text-underline-offset:.25em}.nb{white-space:nowrap}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;min-height:44px;cursor:pointer;touch-action:manipulation}
-:focus-visible{outline:3px solid var(--mark);outline-offset:3px}.go :focus-visible,.go:focus-visible{outline-color:var(--on-mark)}
+:focus-visible{outline:3px solid var(--mark);outline-offset:3px}
 .w{width:100%;max-width:1440px;margin-inline:auto;padding-inline:max(16px,3.2vw)}.sec{padding-top:clamp(88px,10vw,150px)}
 .top{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:12px;font-size:15px;line-height:44px;white-space:nowrap}.top a{text-decoration:none}.top a:hover{text-decoration:underline}.top>a{font-size:24px;font-weight:500;letter-spacing:-.03em}.top nav{display:flex;gap:clamp(14px,2.4vw,34px)}
 .btn{display:inline-flex;align-items:center;min-height:48px;padding:10px 24px;font-weight:500;line-height:28px;text-decoration:none;white-space:nowrap}.btn:hover{text-decoration:underline}.btn:active{transform:translateY(1px)}.btn.hot{background:var(--mark);color:var(--on-mark)}
 .t{width:100%;border-collapse:collapse}.t th,.t td{padding:12px 12px 12px 0;border-bottom:1px solid var(--rule);text-align:left;font-weight:400;vertical-align:baseline;line-height:1.5}
-.foot{padding-block:clamp(88px,10vw,150px) 48px;color:var(--mute);font-size:14px}.foot p{max-width:64em;overflow-wrap:anywhere}.foot p+p{margin-top:8px}
+.foot{padding-block:clamp(88px,10vw,150px) 48px;color:var(--mute);font-size:14px}.foot p{max-width:52em;overflow-wrap:anywhere}.foot p+p{margin-top:8px}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
