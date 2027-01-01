@@ -2,12 +2,12 @@
 
 usage: python3 scripts/build_demo.py [--source 08ND8704_org.laz] [--out dir]
 --source  LAS, LAZ or COPC with point format 7, or LAS/LAZ with point format 2 or 3, which scripts/to_format7.py moves to 7 first
-          (default: the current viewer/demo-copc.bin)
+          (default: the tile of the site, VIRTUAL SHIZUOKA 08ND8704, CC BY 4.0, 48 MB from the public bucket. Then compare with scripts/demo-data.sha256)
 --out     where the files go (default: viewer)
 The converter thins the points in the order of the input, so another order of the same points gives a slightly different tree:
-the site's files come from the original LAZ (see viewer/shizuoka-08ND8704.json), not from demo-copc.bin.
+the site's files come from the original LAZ, not from demo-copc.bin.
 """
-import argparse, json, os, shutil, struct, subprocess, sys, tempfile
+import argparse, json, os, shutil, struct, subprocess, sys, tempfile, urllib.request
 import lazrs
 import numpy as np
 
@@ -17,6 +17,7 @@ from to_format7 import read_head, read_points, to_format7, wkt_only
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 PUBLIC = os.path.join(ROOT, 'viewer')
 RL = 36  # record length of point format 7
+TILE = 'https://virtual-shizuoka.s3.ap-northeast-1.amazonaws.com/JGD2024/2021/02/LP/Original/08/ND/87/08ND8704_org.laz'  # as in build_center.mjs
 
 
 def node(script, *args):
@@ -136,11 +137,16 @@ def split_tiles(tmp, out, mode, parts):
 
 if __name__ == '__main__':
     a = argparse.ArgumentParser()
-    a.add_argument('--source', default=os.path.join(PUBLIC, 'demo-copc.bin'))
+    a.add_argument('--source', default=None)
     a.add_argument('--out', default=PUBLIC)
     a = a.parse_args()
     os.makedirs(a.out, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='srp-demo-') as tmp:
+        if not a.source:
+            a.source = os.path.join(tmp, os.path.basename(TILE))
+            print('fetching', TILE, flush=True)
+            with urllib.request.urlopen(TILE, timeout=60) as r, open(a.source, 'wb') as f:
+                shutil.copyfileobj(r, f)
         head, vlrs, pf, rl, _ = read_head(a.source)
         if pf & 63 in (2, 3):
             print('point format', pf & 63, '-> 7 (scripts/to_format7.py)')

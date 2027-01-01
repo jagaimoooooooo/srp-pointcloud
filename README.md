@@ -68,7 +68,7 @@ SRPの値は版0.8のデータで測ったものです。今の版0.10は、別�
 
 ```sh
 npm run setup                          # npm ci、.venv に requirements-dev.txt（試験、計測、WebAssemblyのビルドに使う）、変換ツール srp-convert（Rust の cargo が要る）
-gh release download shizuoka-data-v0.10 --dir viewer --pattern '*.bin'   # 比較デモの点群（約280 MB）
+npm run build:demo                     # 比較デモの点群（約280 MB）を、公開されているLAZから作る（1分ほど）
 npm run build:center                   # 中心部の点群（502 MB）を、公開されているLAZ 8ファイルから作る（数分）
 npm test                               # 全LAS形式の往復試験とデモデータの照合（Windowsでも動く）
 npm run test:viewer                    # ブラウザで3形式を表示（Chromeが必要）

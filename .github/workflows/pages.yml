@@ -1,14 +1,14 @@
-# viewer/ を GitHub Pages に載せる。点群は Git に入れない。比較デモの5ファイルは Releases（タグ shizuoka-data-v0.10）から取り、
-# 中心部の shizuoka-center.srp は、公開されているLAZからその場で変換して作る（約5分。作ったものはキャッシュに残し、次からは使い回す）
+# viewer/ を GitHub Pages に載せる。点群は Git に入れない。比較デモの5ファイルと
+# 中心部の shizuoka-center.srp は、公開されているLAZからその場で変換して作る（中心部は約5分。作ったものはキャッシュに残し、次からは使い回す）
 # プルリクエストでは、点群を作って SHA-256 が合うかと、ブラウザでの表示（test:viewer）を確かめ、公開はしない
 name: pages
 
 on:
   push:
     branches: [main]
-    paths: ['viewer/**', 'lib/cesium/**', 'lib/core/**', 'scripts/demo-data.sha256', 'scripts/build_center.mjs', 'scripts/build_cesium.mjs', 'scripts/package.mjs', '.github/workflows/pages.yml']
+    paths: ['viewer/**', 'lib/cesium/**', 'lib/core/**', 'scripts/demo-data.sha256', 'scripts/build_center.mjs', 'scripts/build_demo.py', 'scripts/to_format7.py', 'scripts/demo_tiles.mjs', 'scripts/build_cesium.mjs', 'scripts/package.mjs', '.github/workflows/pages.yml']
   pull_request:
-    paths: ['viewer/cesium/**', 'scripts/demo-data.sha256', 'scripts/build_center.mjs', 'scripts/build_cesium.mjs', 'scripts/package.mjs', 'scripts/srp.mjs', 'lib/**', 'test/viewer.py', 'test/browser.py', 'package.json', 'package-lock.json', 'requirements-dev.txt', 'scripts/py.mjs', '.github/workflows/pages.yml']
+    paths: ['viewer/cesium/**', 'scripts/demo-data.sha256', 'scripts/build_center.mjs', 'scripts/build_demo.py', 'scripts/to_format7.py', 'scripts/demo_tiles.mjs', 'scripts/build_cesium.mjs', 'scripts/package.mjs', 'scripts/srp.mjs', 'lib/**', 'test/viewer.py', 'test/browser.py', 'package.json', 'package-lock.json', 'requirements-dev.txt', 'scripts/py.mjs', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -17,9 +17,6 @@ permissions:
 concurrency:
   group: pages-${{ github.ref }}
   cancel-in-progress: true
-
-env:
-  DATA_TAG: shizuoka-data-v0.10 # 比較デモの3形式。VIRTUAL SHIZUOKA（CC BY 4.0）の図郭08ND8704を変換したもの。出典は viewer/shizuoka-08ND8704.json
 
 jobs:
   site:
@@ -35,10 +32,16 @@ jobs:
         run: |
           git log -1 --first-parent --format='{"time":"%cI","author":"%an","commit":"%h"}' -- viewer lib/core format > viewer/updated.json
           cat viewer/updated.json
-      - name: 比較デモの点群を Releases から取ってくる
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release download "$DATA_TAG" --dir viewer --pattern '*.bin'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 比較デモの点群を、公開されているLAZから作る（VIRTUAL SHIZUOKA、CC BY 4.0、図郭08ND8704）
+        run: |
+          npm ci --ignore-scripts
+          python -m pip install -q -r requirements-dev.txt
+          rustup toolchain install 1.100.1 --profile minimal # 変換ツール srp-convert（lib/rust）。converter.yml と同じ版。点群のSHA-256はこの版で取った
+          rustup default 1.100.1
+          npm run build:demo
       - name: 静岡市中心部の点群（前に作ったものがあれば使う）
         id: center
         uses: actions/cache@v4
@@ -59,10 +62,6 @@ jobs:
           npm ci --ignore-scripts
           npm run build:cesium
       # test.yml には shizuoka-center.srp が無く、中心部のページの確認は飛ばされる。点群がそろうここで確かめる（#142）。PRだけ（公開は止めない）
-      - if: github.event_name == 'pull_request'
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
       - name: npm run test:viewer（中心部のページも開いて、点が描けることと点を押した結果を確かめる）
         if: github.event_name == 'pull_request'
         run: |
