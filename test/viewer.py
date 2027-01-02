@@ -123,7 +123,7 @@ async def blind(page, base):
     await page.goto(base + 'cesium/')
     r = {}
     try:
-        await page.wait_for_function("document.getElementById('net').textContent.includes('開けませんでした') && made && !alive.size", timeout=60000, polling=250)
+        await page.wait_for_function("document.getElementById('net').textContent.includes('WebGLが使えない') && !document.getElementById('info').textContent && made && !alive.size", timeout=60000, polling=250)
     except Exception as e:
         r['error'] = str(e)[:200]
     r.update(await page.evaluate("({ made, alive: alive.size, net: document.getElementById('net').textContent })"))
