@@ -37,6 +37,15 @@ impl<T: Wire> Wire for Vec<T> {
         (0..usize::get(from)).map(|_| T::get(from)).collect()
     }
 }
+impl<T: Wire> Wire for Option<T> {
+    fn put(&self, out: &mut Vec<u8>) {
+        self.is_some().put(out);
+        self.iter().for_each(|v| v.put(out));
+    }
+    fn get(from: &mut &[u8]) -> Self {
+        bool::get(from).then(|| T::get(from))
+    }
+}
 impl<T: Wire, const N: usize> Wire for [T; N] {
     fn put(&self, out: &mut Vec<u8>) {
         self.iter().for_each(|v| v.put(out));

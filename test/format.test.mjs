@@ -71,7 +71,7 @@ test('SRPでないファイルと、対応していない版は読まない', ()
   assert.throws(() => SRP.readHeader(b), /not supported/);
   b[5] = 7; // 版0.7は取得順の時刻の文脈が少ない
   assert.throws(() => SRP.readHeader(b), /not supported/);
-  b[5] = 11;
+  b[5] = 12;
   assert.throws(() => SRP.readHeader(b), /not supported/);
 });
 
@@ -89,6 +89,20 @@ test('次の部分が今の部分より後ろに無いファイルは読まな�
 test('WebAssemblyの復号器を初期化できる', async () => {
   const K = await SRP.createCodec(await readFile(new URL('../lib/core/codec.wasm', import.meta.url)));
   assert.equal(typeof K.decode, 'function');
+});
+
+test('時刻の並びに同じ点が2回出たら、そこで止める', async () => { // 前は塊の表の外を読み書きした
+  const K = await SRP.createCodec(await readFile(new URL('../lib/core/codec.wasm', import.meta.url))), freq = new Uint16Array(102 * 64);
+  for (let c = 0; c < 102; c++) freq[c * 64 + 63] = 2048; // どの文脈でも記号63だけ：点の番号が生のビットで入る
+  K.setModel(new Uint16Array(SRP.MODEL / 2), freq); const b = new Uint8Array(4096), pos = new Uint32Array(100).fill(0);
+  assert.equal(K.path(b, { ax: 2 }, pos, 0, 0, 0).order.length, 1); // 番号0が続く
+});
+
+test('同じ場所に65,536点より多くても、近い順の番号から点が分かる', async () => {
+  const K = await SRP.createCodec(await readFile(new URL('../lib/core/codec.wasm', import.meta.url))), freq = new Uint16Array(102 * 64);
+  for (let c = 0; c < 102; c++) freq[c * 64 + (c < 18 ? 14 : 1)] = 2048; // 番号はいつも12（記号14）、時刻は前と同じ
+  K.setModel(new Uint16Array(SRP.MODEL / 2), freq);
+  assert.deepEqual([...K.path(new Uint8Array(4096), { ax: 2 }, new Uint32Array(65540), 0, 0, 0, 14).order.subarray(0, 3)], [12, 13, 14]); // 距離が同じなら前の点から。残りの先頭から12番目
 });
 
 test('壊れた塊のキーは decB の前に止める', async () => {

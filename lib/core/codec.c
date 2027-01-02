@@ -1,4 +1,4 @@
-// SRP v0.7 draft codec: thinning, display points, near-neighbour attributes, points in time order. Lossless. Build: see build.sh
+// SRP draft codec, versions 0.8 to 0.11: thinning, display points, near-neighbour attributes, points in time order. Lossless. Build: see build.sh
 // Display points of a node come in segments. Block A of a segment says where the new points sit among the known ones (a count for every gap,
 // then the place inside the gap). Block B has height and colour, predicted from the three nearest points of earlier segments, so the points
 // of one segment do not depend on each other. Only the first segment of a node, which has nothing earlier, looks at its own last points.
@@ -25,7 +25,8 @@ IN u32 weight(u32 d) { if (d < 4096) return WGT[d]; u32 w = 65536 / (2 * d + 1);
 // contexts of the display model. Planar nodes: key = 20 bits (a, b), height h apart. Cubic nodes: key = 30 bits (a, b, h)
 enum { FIRST = 0, INGAP = 31, GAPS = 62, CUBIC = 155, HGT = 310, HGT0 = 337, COL = 338, COL0 = 422 };
 // contexts of the attribute model
-enum { RANK = 0, SAME = 18, MULT = 20, REST = 30, FINE_ = 34, INTY = 40, CLS = 70, PRED = 80, PRR = 93, JN = 94, JS = 95, JE = 98, JR = 101 };
+enum { RANK = 0, SAME = 18, MULT = 20, REST = 30, FINE_ = 34, INTY = 40, CLS = 70, PRED = 80, PRR = 93, JN = 94, JS = 95, JE = 98, JR = 101,
+  GRP = 102, LOWG = 110, LOWR = 162, LOWB = 210 }; // from GRP on: version 0.11
 
 // ---- bits and tokens
 static u64 bb; static int bn; static u8 *bp;
@@ -157,31 +158,87 @@ void EX(fillPt)(int n, int ax, const u32 *pos, Pt *pt) { const int sa = ax == 0 
 
 // ---- intensity and class, in stored order, from the same three neighbours
 IN int predI(const u16 *I, const Near *r, const Pt *p, int *ctx) { if (!r->n) { *ctx = INTY + 29; return 0; } u64 s = 0, w = 0; u32 dm = ~0u; int lo = 65536, hi = 0; for (int k = 0; k < r->n; k++) { const Pt *q = r->p[k]; int x = q->a - p->a, y = q->b - p->b, z = q->h - p->h; u32 d = x * x + y * y + z * z, g = weight(d); dm = d < dm ? d : dm; int v = I[r->i[k]]; s += (u64)g * v; w += g; lo = min(lo, v); hi = max(hi, v); } *ctx = INTY + min(width(hi - lo), 8) * 3 + (dm < 20 ? 0 : dm < 167 ? 1 : 2); return (int)((2 * s + w) / (2 * w)); }
-IN int predK(const u8 *C, const Near *r, int *ctx) { if (!r->n) { *ctx = CLS; return 1; } int a = C[r->i[0]], b = r->n > 1 ? C[r->i[1]] : a, c = r->n > 2 ? C[r->i[2]] : b, v = b == c ? b : a, same = (a == v) + (b == v) + (c == v); *ctx = CLS + same + (v == 2 ? 4 : 0); return v; }
+// base, mark: the contexts, and the value that has a set of its own
+IN int predK(const u8 *C, const Near *r, int *ctx, const int base, const int mark) { if (!r->n) { *ctx = base; return mark - 1; } int a = C[r->i[0]], b = r->n > 1 ? C[r->i[1]] : a, c = r->n > 2 ? C[r->i[2]] : b, v = b == c ? b : a, same = (a == v) + (b == v) + (c == v); *ctx = base + same + (v == mark ? 4 : 0); return v; }
 int EX(tokStyle)(int cub, int nseg, const int *cnt, const Pt *pt, const u16 *I, const u8 *C, int *hd, Pt *cp, int *ci, u16 *tok, u8 *raw, int *count) { openRaw(raw); const u16 *t0 = tok; int at = 0;
-  for (int s = 0; s < nseg; s++) { grid(pt, at, hd, cp, ci); for (int e = at + cnt[s]; at < e; at++) { Near r = near3(pt, at, pt[at].a, pt[at].b, pt[at].h, cub); int c; if (I) { int v = predI(I, &r, &pt[at], &c); *tok++ = numTok(zig((short)(I[at] - v)) & 0xffff, c); } if (C) { int v = predK(C, &r, &c); if (C[at] == v) *tok++ = (u16)(c << 6); else if (C[at] < 62) *tok++ = (u16)(c << 6 | (2 + C[at])); else { *tok++ = (u16)(c << 6 | 1); put(C[at], 8); } } } }
+  for (int s = 0; s < nseg; s++) { grid(pt, at, hd, cp, ci); for (int e = at + cnt[s]; at < e; at++) { Near r = near3(pt, at, pt[at].a, pt[at].b, pt[at].h, cub); int c; if (I) { int v = predI(I, &r, &pt[at], &c); *tok++ = numTok(zig((short)(I[at] - v)) & 0xffff, c); } if (C) { int v = predK(C, &r, &c, CLS, 2); if (C[at] == v) *tok++ = (u16)(c << 6); else if (C[at] < 62) *tok++ = (u16)(c << 6 | (2 + C[at])); else { *tok++ = (u16)(c << 6 | 1); put(C[at], 8); } } } }
   while ((tok - t0) & 3) *tok++ = CLS << 6; *count = (int)(tok - t0); return closeRaw(raw); }
 #define NEXT(ctx) { u32 x_ = xs[ti & 3]; FILL(); SYM(x_, ctx, t); xs[ti++ & 3] = x_; }
 void EX(decStyle)(int cub, int nseg, const int *cnt, const u8 *in, const u32 *T, const Pt *pt, u16 *I, u8 *C, int *hd, Pt *cp, int *ci) { OPEN(in) u32 xs[4] = {x0, x1, x2, x3}; int ti = 0, at = 0;
-  for (int s = 0; s < nseg; s++) { grid(pt, at, hd, cp, ci); for (int e = at + cnt[s]; at < e; at++) { Near r = near3(pt, at, pt[at].a, pt[at].b, pt[at].h, cub); int c; if (I) { int v = predI(I, &r, &pt[at], &c); NEXT(c) I[at] = (u16)(v + zag(numVal(t, &acc, &used))); } if (C) { int v = predK(C, &r, &c); NEXT(c) if (!t) C[at] = v; else if (t > 1) C[at] = t - 2; else { FILL(); C[at] = (u8)acc; used += 8; } } } } }
+  for (int s = 0; s < nseg; s++) { grid(pt, at, hd, cp, ci); for (int e = at + cnt[s]; at < e; at++) { Near r = near3(pt, at, pt[at].a, pt[at].b, pt[at].h, cub); int c; if (I) { int v = predI(I, &r, &pt[at], &c); NEXT(c) I[at] = (u16)(v + zag(numVal(t, &acc, &used))); } if (C) { int v = predK(C, &r, &c, CLS, 2); NEXT(c) if (!t) C[at] = v; else if (t > 1) C[at] = t - 2; else { FILL(); C[at] = (u8)acc; used += 8; } } } } }
+
+// ---- version 0.11: the scanner of every point, and its intensity from neighbours of the same scanner. Two scanners over one place measure on
+// different scales, so a neighbour of the other one tells nothing. Step after step: the scanners of its points, then scanner after scanner the
+// intensities. I: numbers in the list of values of the scanner (null: none). ng = 1: one scanner, nothing is said about it.
+// Q, J: room for the points of one scanner
+IN int only(const Pt *pt, const u16 *I, const u8 *G, int k, int at, int end, Pt *Q, u16 *J, int *known) { int m = 0; for (int i = 0; i < end; i++) { if (i == at) *known = m; Q[m] = pt[i]; J[m] = I[i]; m += G[i] == k; } if (at >= end) *known = m; return m; }
+int EX(tokScan)(int cub, int nseg, const int *cnt, const Pt *pt, const u16 *I, const u8 *G, int ng, int *hd, Pt *cp, int *ci, Pt *Q, u16 *J, u16 *tok, u8 *raw, int *count) { openRaw(raw); const u16 *t0 = tok; int at = 0;
+  for (int s = 0; s < nseg; s++) { const int end = at + cnt[s]; if (ng > 1) { grid(pt, at, hd, cp, ci); for (int i = at; i < end; i++) { Near r = near3(pt, i, pt[i].a, pt[i].b, pt[i].h, cub); int c, v = predK(G, &r, &c, GRP, 1); *tok++ = (u16)(c << 6 | (G[i] == v ? 0 : 1 + G[i])); } }
+    if (I) for (int k = 0; k < ng; k++) { int q = at, m = end; const Pt *p = pt; const u16 *V = I; if (ng > 1) { m = only(pt, I, G, k, at, end, Q, J, &q); p = Q; V = J; } if (q == m) continue; grid(p, q, hd, cp, ci);
+      for (int i = q; i < m; i++) { Near r = near3(p, i, p[i].a, p[i].b, p[i].h, cub); int c, v = predI(V, &r, &p[i], &c); *tok++ = numTok(zig((short)(V[i] - v)) & 0xffff, c); } }
+    at = end; }
+  while ((tok - t0) & 3) *tok++ = GRP << 6; *count = (int)(tok - t0); return closeRaw(raw); }
+// returns 0 if a scanner is not one of the ng
+int EX(decScan)(int cub, int nseg, const int *cnt, const u8 *in, const u32 *T, const Pt *pt, u16 *I, u8 *G, int ng, int *hd, Pt *cp, int *ci, Pt *Q, u16 *J) { OPEN(in) u32 xs[4] = {x0, x1, x2, x3}; int ti = 0, at = 0;
+  for (int s = 0; s < nseg; s++) { const int end = at + cnt[s]; if (ng > 1) { grid(pt, at, hd, cp, ci); for (int i = at; i < end; i++) { Near r = near3(pt, i, pt[i].a, pt[i].b, pt[i].h, cub); int c, v = predK(G, &r, &c, GRP, 1); NEXT(c) v = t ? (int)t - 1 : v; if (v >= ng) return 0; G[i] = (u8)v; } }
+    if (I) for (int k = 0; k < ng; k++) { int q = at, m = end; const Pt *p = pt; u16 *V = I; if (ng > 1) { m = only(pt, I, G, k, at, end, Q, J, &q); p = Q; V = J; } if (q == m) continue; grid(p, q, hd, cp, ci);
+      for (int i = q; i < m; i++) { Near r = near3(p, i, p[i].a, p[i].b, p[i].h, cub); int c, v = predI(V, &r, &p[i], &c); NEXT(c) V[i] = (u16)(v + zag(numVal(t, &acc, &used))); }
+      if (ng > 1) for (int i = at, j = q; i < end; i++) if (G[i] == k) I[i] = J[j++]; }
+    at = end; }
+  return 1; }
+
+// ---- version 0.11: the lower 2 bits of the colours, from the whole colours of the same three neighbours. The upper bits are known, so the context
+// says where the predicted colour lies from the first of the four that are left. pt.c: r, g, b as 8:8:8; the decoder adds the low bits as it goes.
+// L: r | g << 2 | b << 4
+typedef struct { int r, b, sr, sb; } Diff;
+IN int clampTo(int v, int lo, int hi) { return min(max(v, lo), hi) - lo; }
+IN Diff diffs(const Near *n) { Diff o = { 0, 0, 3, 3 }; if (!n->n) return o; u32 w = 0, sr = 0, sb = 0; int r0 = 512, r1 = 0, b0 = 512, b1 = 0; for (int k = 0; k < n->n; k++) { const u32 c = n->p[k]->c, g = weight(n->d[k]); const int y = (int)(c >> 8 & 255) - 256, r = (int)(c & 255) - y, b = (int)(c >> 16 & 255) - y; w += g; sr += g * (u32)r; sb += g * (u32)b; r0 = min(r0, r); r1 = max(r1, r); b0 = min(b0, b); b1 = max(b1, b); }
+  o.r = (int)((2 * (u64)sr + w) / (2 * (u64)w)) - 256; o.b = (int)((2 * (u64)sb + w) / (2 * (u64)w)) - 256; o.sr = min(width(r1 - r0), 3); o.sb = min(width(b1 - b0), 3); return o; }
+// the contexts of the three. hr, hg, hb: the upper bits; g, r: the whole values, once they are known
+IN int lowG(const Diff *d, int hr, int hg, int hb) { return LOWG + clampTo((hr - d->r + hb - d->b - 2 * hg + 1) >> 1, -6, 6) * 4 + max(d->sr, d->sb); }
+IN int lowR(const Diff *d, int hr, int g) { return LOWR + clampTo(g + d->r - hr, -4, 7) * 4 + d->sr; }
+IN int lowB(const Diff *d, int hb, int g, int r) { const int e = r - g - d->r; return LOWB + clampTo(g + d->b + (e > 0) - (e < 0) - hb, -4, 7) * 4 + d->sb; }
+#define UPPER(c) const int hr = (c) & 252, hg = (c) >> 8 & 252, hb = (c) >> 16 & 252;
+int EX(tokLow)(int cub, int nseg, const int *cnt, const Pt *pt, int *hd, Pt *cp, int *ci, u16 *tok) { const u16 *t0 = tok; int at = 0;
+  for (int s = 0; s < nseg; s++) { grid(pt, at, hd, cp, ci); for (int e = at + cnt[s]; at < e; at++) { Near n = near3(pt, at, pt[at].a, pt[at].b, pt[at].h, cub); const Diff d = diffs(&n); const u32 c = pt[at].c; UPPER(c) const int r = c & 255, g = c >> 8 & 255;
+    *tok++ = (u16)(lowG(&d, hr, hg, hb) << 6 | (g & 3)); *tok++ = (u16)(lowR(&d, hr, g) << 6 | (r & 3)); *tok++ = (u16)(lowB(&d, hb, g, r) << 6 | (c >> 16 & 3)); } }
+  while ((tok - t0) & 3) *tok++ = LOWG << 6; return (int)(tok - t0); }
+void EX(decLow)(int cub, int nseg, const int *cnt, const u8 *in, const u32 *T, Pt *pt, u8 *L, int *hd, Pt *cp, int *ci) { OPEN(in) (void)rp; (void)acc; (void)used; u32 xs[4] = {x0, x1, x2, x3}; int ti = 0, at = 0;
+#define NEXTLOW(ctx) { u32 x_ = xs[ti & 3]; SYM(x_, ctx, t); xs[ti++ & 3] = x_; t &= 3; }
+  for (int s = 0; s < nseg; s++) { grid(pt, at, hd, cp, ci); for (int e = at + cnt[s]; at < e; at++) { Near n = near3(pt, at, pt[at].a, pt[at].b, pt[at].h, cub); const Diff d = diffs(&n); const u32 c = pt[at].c; UPPER(c)
+    NEXTLOW(lowG(&d, hr, hg, hb)) const int g = hg | (int)t; NEXTLOW(lowR(&d, hr, g)) const int r = hr | (int)t; NEXTLOW(lowB(&d, hb, g, r)) const int b = hb | (int)t; pt[at].c = (u32)(r | g << 8 | b << 16); L[at] = (u8)((r & 3) | (g & 3) << 2 | (b & 3) << 4); } } }
+// pt.c from the colours of decB, for decLow. v: RGBA with the upper 6 bits of every colour
+void EX(fillColor)(int n, const u32 *v, Pt *pt) { for (int i = 0; i < n; i++) pt[i].c = (v[i] & 0x3f3f3f) << 2; }
 
 // ---- time order. The next point in time is named by its rank: how many unused points lie closer to the place where the scan is expected to be.
 // Times are steps of a clock (unit, found by the converter; 0 = steps of the last bit) and a multiple of the pulse period plus a small rest
-static int *HD, *NX, *PV; static void gridAll(int n, const Pt *pt, int *hd, int *nx, int *pv) { HD = hd; NX = nx; PV = pv; GS = 3; while (GS < 9 && (1 << 2 * (10 - GS)) * 2 > n) GS++; int c = 1 << 2 * (10 - GS); for (int i = 0; i < c; i++) hd[i] = -1; for (int i = 0; i < n; i++) { int q = (pt[i].b >> GS << (10 - GS)) + (pt[i].a >> GS); nx[i] = hd[q]; pv[i] = -1 - q; if (hd[q] >= 0) pv[hd[q]] = i; hd[q] = i; } }
-IN void take(int i) { int p = PV[i], n = NX[i]; if (p < 0) HD[-1 - p] = n; else NX[p] = n; if (n >= 0) PV[n] = p; }
 #define REACH 12
+#define CELL 1 // the cells are 2^CELL times as wide as those of GS
 #define DIST(j) ((u64)((pt[j].a - a) * (pt[j].a - a) + (pt[j].b - b) * (pt[j].b - b)) << 32 | (u32)(j))
-// The coder asks for ranks only. It counts in a grid with cells twice as wide as the one the decoder searches (the reach stays that of GS): E holds
-// the points of every cell side by side, pv the end of every cell, nx the place of every point. Cells that lie wholly inside or outside the circle
+// The coder asks for ranks only. Cells are twice as wide as GS says, which is what the reach goes by: E holds
+// the points of every cell side by side, pv the end of every cell, nx the place of every point, -1 once it is taken. Cells that lie wholly inside or outside the circle
 // are not looked into
-static void gridRank(int n, const Pt *pt, int *hd, int *nx, int *pv, Pt *E) { GS = 3; while (GS < 9 && (1 << 2 * (10 - GS)) * 2 > n) GS++; const int G = GS + 1; int c = 1 << 2 * (10 - G); for (int i = 0; i < c; i++) pv[i] = 0; for (int i = 0; i < n; i++) pv[(pt[i].b >> G << (10 - G)) + (pt[i].a >> G)]++; for (int i = 0, at = 0; i < c; i++) { hd[i] = at; at += pv[i]; pv[i] = hd[i]; } for (int i = 0; i < n; i++) { int k = pv[(pt[i].b >> G << (10 - G)) + (pt[i].a >> G)]++; E[k] = pt[i]; E[k].c = i; nx[i] = k; } }
-IN void takeRank(const Pt *pt, int i, int *nx, int *pv, Pt *E) { const int G = GS + 1; int k = nx[i], e = --pv[(pt[i].b >> G << (10 - G)) + (pt[i].a >> G)]; E[k] = E[e]; nx[E[k].c] = k; }
-static int rankOf(const Pt *pt, int a, int b, int i, const int *hd, const int *pv, const Pt *E) { u32 d = (u32)(DIST(i) >> 32), lim = (u32)(REACH - 1) << GS; if (d >= lim * lim) return -1; const int G = GS + 1; int S = 10 - G, W = 1 << S, last = (1 << G) - 1, q = (int)__builtin_sqrt((double)d) + 1; int r = 0;
+static void gridRank(int n, const Pt *pt, int *hd, int *nx, int *pv, Pt *E) { GS = 3; while (GS < 9 && (1 << 2 * (10 - GS)) * 2 > n) GS++; const int G = GS + CELL; int c = 1 << 2 * (10 - G); for (int i = 0; i < c; i++) pv[i] = 0; for (int i = 0; i < n; i++) pv[(pt[i].b >> G << (10 - G)) + (pt[i].a >> G)]++; for (int i = 0, at = 0; i < c; i++) { hd[i] = at; at += pv[i]; pv[i] = hd[i]; } for (int i = 0; i < n; i++) { int k = pv[(pt[i].b >> G << (10 - G)) + (pt[i].a >> G)]++; E[k] = pt[i]; E[k].c = i; nx[i] = k; } }
+IN void takeRank(const Pt *pt, int i, int *nx, int *pv, Pt *E) { const int G = GS + CELL; int k = nx[i], e = --pv[(pt[i].b >> G << (10 - G)) + (pt[i].a >> G)]; E[k] = E[e]; nx[E[k].c] = k; nx[i] = -1; }
+static int rankOf(const Pt *pt, int a, int b, int i, const int *hd, const int *pv, const Pt *E) { u32 d = (u32)(DIST(i) >> 32), lim = (u32)(REACH - 1) << GS; if (d >= lim * lim) return -1; const int G = GS + CELL; int S = 10 - G, W = 1 << S, last = (1 << G) - 1, q = (int)__builtin_sqrt((double)d) + 1; int r = 0;
   for (int y = max(b - q, 0) >> G; y <= min(b + q, 1023) >> G; y++) { int y0 = (y << G) - b, y1 = y0 + last, yn = max(max(y0, -y1), 0), yf = max(-y0, y1); for (int x = max(a - q, 0) >> G; x <= min(a + q, 1023) >> G; x++) { int x0 = (x << G) - a, x1 = x0 + last, xn = max(max(x0, -x1), 0), xf = max(-x0, x1), j = hd[(y << S) + x], e = pv[(y << S) + x]; if ((u32)(xn * xn + yn * yn) > d) continue; if ((u32)(xf * xf + yf * yf) < d) r += e - j; else for (; j < e; j++) { int u = E[j].a - a, v = E[j].b - b; u32 f = u * u + v * v; r += (f < d) | ((f == d) & ((int)E[j].c < i)); } } if (r >= 512) return -1; } return r; }
-static int byRank(const Pt *pt, int a, int b, int r, u64 *cand) { int S = 10 - GS, W = 1 << S, ca = a >> GS, cb = b >> GS, n = 0, seen = 0; for (int R = 0; R <= REACH; R++) {
-    for (int y = max(cb - R, 0); y <= min(cb + R, W - 1); y++) { int step = y == cb - R || y == cb + R || !R ? 1 : 2 * R; for (int x = ca - R; x <= ca + R; x += step) if (x >= 0 && x < W) for (int j = HD[(y << S) + x]; j >= 0; j = NX[j]) { u64 v = DIST(j); int k = n < r + 1 ? n++ : v < cand[r] ? r : -1; if (k >= 0) { while (k && cand[k - 1] > v) { cand[k] = cand[k - 1]; k--; } cand[k] = v; } } }
-    // everything closer than the edge of the square looked at so far is known
-    int e = min(min(a - ((ca - R) << GS), b - ((cb - R) << GS)), min(((ca + R + 1) << GS) - a, ((cb + R + 1) << GS) - b)); if (n > r && (u32)(cand[r] >> 32) < (u32)(e * e)) break; } return (int)(u32)cand[r]; }
+// The decoder finds the point with that rank in the same kind of grid: it widens a square of cells until nothing outside of it can be closer. Low ranks
+// keep a sorted list of the closest points; for higher ones a histogram of the distances says between which two the point lies, and only those are sorted.
+// cand: room for 512 and some more
+IN int insert(u64 *cand, int n, int most, u64 v) { int k = n < most ? n : v < cand[most - 1] ? most - 1 : -1; if (k < 0) return n; while (k && cand[k - 1] > v) { cand[k] = cand[k - 1]; k--; } cand[k] = v; return n < most ? n + 1 : n; }
+#define RING(DO) for (int y = max(cb - R, 0); y <= min(cb + R, W - 1); y++) { const int step = y == cb - R || y == cb + R || !R ? 1 : 2 * R; for (int x = ca - R; x <= ca + R; x += step) if (x >= 0 && x < W) for (int j = hd[(y << S) + x], e = pv[(y << S) + x]; j < e; j++) { const int u = E[j].a - a, v = E[j].b - b; const u32 d = (u32)(u * u + v * v); DO } }
+#define KEYOF ((u64)d << 32 | E[j].c)
+static int byRank(int a, int b, int r, const int *hd, const int *pv, const Pt *E, int left, u64 *cand) { const int G = GS + CELL, S = 10 - G, W = 1 << S, ca = a >> G, cb = b >> G; int n = 0;
+#define EDGE() const int e0 = min(min(a - ((ca - R) << G), b - ((cb - R) << G)), min(((ca + R + 1) << G) - a, ((cb + R + 1) << G) - b)); const u32 edge = (u32)(e0 * e0);
+  if (r >= left) return -1;
+  if (r < 12) { for (int R = 0; R < W; R++) { RING(n = insert(cand, n, r + 1, KEYOF);) EDGE() if (n > r && (u32)(cand[r] >> 32) < edge) break; } return (int)(u32)cand[r]; }
+  int h[256], R = 0, sh = 0, seen = 0; for (int i = 0; i < 256; i++) h[i] = 0;
+  // how far the square must reach at least, from the numbers of points in the cells
+  for (; R < W && seen <= r; R++) for (int y = max(cb - R, 0); y <= min(cb + R, W - 1); y++) { const int step = y == cb - R || y == cb + R || !R ? 1 : 2 * R; for (int x = ca - R; x <= ca + R; x += step) if (x >= 0 && x < W) seen += pv[(y << S) + x] - hd[(y << S) + x]; }
+  const int R1 = R; while ((((u32)(R1 + 1) << G) * ((u32)(R1 + 1) << G)) >> sh > 255) sh++;
+  for (R = 0; R < W; R++) { RING(h[min((int)(d >> sh), 255)]++;) if (R + 1 < R1) continue; EDGE() int q = 0, below = 0; while (q < 256 && below + h[q] <= r) below += h[q++]; if (q == 256 || (R + 1 < W && (u32)q << sh >= edge)) continue;
+    const int last = R, most = r - below + 1; n = 0; for (R = 0; R <= last; R++) RING(if (min((int)(d >> sh), 255) == q) n = insert(cand, n, most, KEYOF);) R = last; if ((u32)(cand[most - 1] >> 32) < edge || R + 1 == W) return (int)(u32)cand[most - 1]; }
+  return -1; }
 IN i64 bitsOf(double v) { i64 b; __builtin_memcpy(&b, &v, 8); return b; } IN double ofBits(i64 b) { double v; __builtin_memcpy(&v, &b, 8); return v; }
 IN i64 roundd(double v) { return (i64)__builtin_floor(v + .5); }
 IN int farClass(double dist, double per) { double m = per > 0 ? dist / per : 0; return per <= 0 ? 0 : 1 + (m < 1 ? 0 : m < 2 ? 1 : m < 3 ? 2 : m < 5 ? 3 : m < 8 ? 4 : m < 14 ? 5 : m < 30 ? 6 : m < 80 ? 7 : 8); }
@@ -214,8 +271,8 @@ int EX(tokPath)(int known, int *ranks, int n, const Pt *pt, const int *ord, cons
 #define LONG(v) { FILL(); int w_ = acc & 127; used += 7; FILL(); v = 0; if (w_ > 32) { v = acc & 0xffffffff; used += 32; FILL(); v |= (acc & ((1ull << (w_ - 32)) - 1)) << 32; used += w_ - 32; } else { v = acc & ((1ull << w_) - 1); used += w_; } }
 #define WIDE(ctx, v) { NEXT(ctx) if (t == 63) LONG(v) else v = posVal(t, &acc, &used); }
 // stop: stored index of the only point that is wanted (-1: all); nothing after it is decoded. Returns the number of points decoded
-int EX(decPath)(int n, int stop, const Pt *pt, const u8 *in, const u32 *T, int timed, double unit, double period, double line, int *hd, int *nx, int *pv, u64 *cand, int *ord, double *time) { OPEN(in) u32 xs[4] = {x0, x1, x2, x3}; int ti = 0; gridAll(n, pt, hd, nx, pv); int a = 512, b = 512, pa = 0, pb = 0, c = 17, same = 0, ib = width(n - 1); double per = 0; Track S = { 0, 0, 0, { 0, 0, 0 } };
-  for (int j = 0; j < n; j++) { NEXT(RANK + c) int i, r = -1; if (t == 63) { FILL(); i = (int)(acc & ((1ull << ib) - 1)); used += ib; } else { r = numVal(t, &acc, &used); if ((u32)r >= 512) return j; i = byRank(pt, a, b, r, cand); } /* the coder writes higher ranks as indices; cand has room for 520 */ if (i < 0 || i >= n) return j; ord[j] = i; take(i); int x = pt[i].a, y = pt[i].b;
+int EX(decPath)(int n, int stop, const Pt *pt, const u8 *in, const u32 *T, int timed, double unit, double period, double line, int *hd, int *nx, int *pv, Pt *E, u64 *cand, int *ord, double *time) { OPEN(in) u32 xs[4] = {x0, x1, x2, x3}; int ti = 0; gridRank(n, pt, hd, nx, pv, E); int a = 512, b = 512, pa = 0, pb = 0, c = 17, same = 0, ib = width(n - 1); double per = 0; Track S = { 0, 0, 0, { 0, 0, 0 } };
+  for (int j = 0; j < n; j++) { NEXT(RANK + c) int i, r = -1; if (t == 63) { FILL(); i = (int)(acc & ((1ull << ib) - 1)); used += ib; } else { r = numVal(t, &acc, &used); if ((u32)r >= 512) return j; i = byRank(a, b, r, hd, pv, E, n - j, cand); } /* the coder writes higher ranks as indices; cand has room for 520 */ if (i < 0 || i >= n || nx[i] < 0) return j; ord[j] = i; takeRank(pt, i, nx, pv, E); int x = pt[i].a, y = pt[i].b;
     if (timed) { if (!j) { u64 v; RAW64(v) time[0] = ofBits((i64)v); } else { double tp = time[j - 1]; NEXT(SAME + same) same = t; if (same) time[j] = tp; else { double dist = __builtin_sqrt((double)((x - pa) * (x - pa) + (y - pb) * (y - pb))); u64 v; i64 m, k; Guess g = guess(&S, x - pa, y - pb, line, period); NEXT(g.on ? PRED + g.pc : !(period > 0) ? MULT : MULT + farClass(dist, per))
           if (t == 62 && line > 0) { WIDE(JN, v) if (v >= 1ull << 62) return j; i64 nn = (i64)v; NEXT(JS + (v < 2 ? (int)v : 2)) int sl = (int)t; i64 e; if (sl > 2) return j; if (period > 0) { WIDE(JE + sl, v) i64 eq = zag64(v); WIDE(JR, v) e = roundd((double)eq * period) + zag64(v); } else { WIDE(JE + sl, v) e = zag64(v); } i64 rr = S.rho[sl] + e; keep(&S, sl, rr); k = rr + roundd((double)nn * line + g.dt); m = 20; }
           else if (g.on) { if (t == 63) LONG(v) else v = posVal(t, &acc, &used); if (period > 0) { m = g.bq + zag64(v); WIDE(PRR, v) k = roundd((double)m * period) + zag64(v); } else { k = g.bq + zag64(v); m = 0; } }

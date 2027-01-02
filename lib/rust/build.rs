@@ -2,14 +2,13 @@
 // state in global variables, one module per thread. Here all threads share one copy of the code, so these variables become thread-local.
 use std::{env, fs, path::PathBuf};
 
-const STATE: [&str; 4] = [
+const STATE: [&str; 3] = [
     "static u64 bb; static int bn; static u8 *bp;",
     "static int *CS, *CI; static Pt *CP; static int GS, GB, KN;",
-    "static int *HD, *NX, *PV;",
     "static u8 PBITS[64], CBITS[64]; static int ready;",
 ];
-const NAMES: [&str; 17] = [
-    "init", "sortKey", "tokA", "mergeKeys", "tokB", "cumulate", "encode", "tables", "tokStyle", "tokPath", "orderTile", "thinTile", "fillPt", "decA", "decB", "decStyle", "decPath",
+const NAMES: [&str; 22] = [
+    "init", "sortKey", "tokA", "mergeKeys", "tokB", "cumulate", "encode", "tables", "tokStyle", "tokPath", "orderTile", "thinTile", "fillPt", "decA", "decB", "decStyle", "decPath", "tokScan", "decScan", "tokLow", "decLow", "fillColor",
 ];
 
 fn main() {
@@ -22,13 +21,13 @@ fn main() {
     println!("cargo:rerun-if-changed=native/wasm_simd128.h");
     let mut code = fs::read_to_string(&path).expect("codec.c");
     // the tables behind `ready` are the same for everybody and are filled once, before any thread starts (Codec::init)
-    for s in &STATE[..3] {
+    for s in &STATE[..2] {
         assert!(code.contains(s), "codec.c has changed: \"{s}\" is not there any more. Look at the global variables and correct build.rs");
         code = code.replace(s, &s.replace("static ", "static _Thread_local "));
     }
-    assert!(code.contains(STATE[3]), "codec.c has changed: the tables are declared in another way");
+    assert!(code.contains(STATE[2]), "codec.c has changed: the tables are declared in another way");
     let globals = code.lines().filter_map(|l| l.split_once(';')).filter(|(l, _)| l.starts_with("static ") && !l.contains('(') && !l.contains("const ")).count();
-    assert!(globals == 4, "codec.c has {globals} lines of global variables instead of 4: decide which of them must be thread-local");
+    assert!(globals == 3, "codec.c has {globals} lines of global variables instead of 3: decide which of them must be thread-local");
     let mut head = String::from("#define export_name(x) used\n");
     for n in NAMES {
         head += &format!("#define {n} srp_{n}\n");

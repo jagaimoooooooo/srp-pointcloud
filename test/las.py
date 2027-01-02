@@ -13,7 +13,7 @@ else:
     NATIVE = PROG
 
 
-def make(path, pf, extra, seed, n=70000, shift=0, tight=False, step=1, offset=0, heap=0):
+def make(path, pf, extra, seed, n=70000, shift=0, tight=False, step=1, offset=0, scanners=False, heap=0):
     r = np.random.default_rng(seed)
     size = LEN[pf] + extra
     x, y = r.random(n), r.random(n)
@@ -34,6 +34,13 @@ def make(path, pf, extra, seed, n=70000, shift=0, tight=False, step=1, offset=0,
         rec[4000:4000 + heap, :12] = rec[2000, :12]
     s = 20 if pf > 5 else 18
     rec[:, s:s + 2] = r.integers(1, 4, n).astype('<u2').view(np.uint8).reshape(n, 2)
+    if scanners:  # sources 1 and 2 are strips of a scanner with low intensities, 3 of one with high ones, which leaves out most values. Each flies its own lines
+        low = rec[:, s] < 3
+        rec[:, 12:14] = np.where(low, r.normal(300, 40, n), np.round(r.normal(900, 150, n)) * 9).clip(1, 65535).astype('<u2').view(np.uint8).reshape(n, 2)
+        g = {6: 22, 7: 22, 8: 22, 9: 22, 10: 22, 1: 20, 3: 20, 4: 20, 5: 20}.get(pf)
+        if g:
+            t = np.where(low, 1000, 1500) + rec[:, s] * 100 + np.floor(x * 60) * .01 + y * .008
+            rec[:, g:g + 8] = (np.round(t / 2e-6) * 2e-6).astype('<f8').view(np.uint8).reshape(n, 8)
     minor = 4 if pf > 5 else 3 if pf in (4, 5) else 2
     hs = {4: 375, 3: 235, 2: 227}[minor]
     H = bytearray(hs)

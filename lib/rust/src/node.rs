@@ -2,6 +2,7 @@
 //! once the model of all nodes is known.
 use crate::clock::{last_bit, Clock};
 use crate::codec::{self, Codec, Model, Pt, ACTX, NCTX};
+use crate::scan::Scanners;
 use crate::tree::Leaf;
 use crate::util::*;
 use libdeflater::{CompressionLvl, Compressor};
@@ -37,6 +38,7 @@ pub struct Coding {
     pub color: Color,
     pub fields: Vec<Field>,
     pub clock: Clock,
+    pub scan: Scanners,
     /// coarser steps that points of the inputs may keep to: (k, r) for coordinates r + a multiple of k, the coarsest first
     pub steps: Vec<(i64, i64)>,
 }
@@ -95,12 +97,12 @@ pub struct Coded {
 struct Head {
     at: u64,
     sizes: Vec<usize>,
-    path: bool,
+    /// the time blocks, one per scanner: pulse period and scan period
+    times: Vec<(u8, f64)>,
     timed: bool,
-    period: u8,
-    line: f64,
     intensity: bool,
-    factor: u16,
+    /// where color_low belongs among the columns: in their list, and in their data
+    low: Option<(usize, usize)>,
 }
 
 /// One thread: working memory and the counts of all tokens it has seen
@@ -329,34 +331,41 @@ impl Coder {
         }
         let side = (1u64 << s) as f64;
         let area = cells as f64 * 4f64.powi(s.saturating_sub(6) as i32) / n as f64;
-        // style: intensity, divided by what all values share. The class has a region of its own, so that it can be read alone (#4)
-        let class_at = c.fields.iter().find(|f| f.name == "class").and_then(|f| f.offset).unwrap();
-        let mut int: Vec<u16> = seq.iter().map(|&i| u16_at(row(i as usize), 12)).collect();
+        // The class has a region of its own, so that it can be read alone (#4). style: the scanners, and the intensities as numbers in the list of their scanner
+        let at = |name: &str| c.fields.iter().find(|f| f.name == name).and_then(|f| f.offset);
+        let (class_at, source_at) = (at("class").unwrap(), at("source").unwrap());
+        let has = at("intensity").is_some();
         let class: Vec<u8> = seq.iter().map(|&i| row(i as usize)[class_at]).collect();
-        let mut factor = 0u16;
-        for &v in &int {
-            let mut y = v;
-            while y > 0 {
-                (factor, y) = (y, factor % y);
-            }
-        }
-        if factor > 1 {
-            int.iter_mut().for_each(|v| *v /= factor);
-        }
-        let has = c.fields.iter().any(|f| f.name == "intensity");
+        let group: Vec<u8> = seq.iter().map(|&i| c.scan.of(u16_at(row(i as usize), source_at))).collect();
         let mut parts = vec![fine, vec![]];
-        for (i, k) in [(None, Some(&class[..])), (has.then_some(&int[..]), None)] {
-            if i.is_none() && k.is_none() {
-                parts.extend([vec![], vec![]]);
-                continue;
-            }
-            let (t, r) = self.codec.style(cubic, &counts, &pt, i, k);
+        let (t, r) = self.codec.style(cubic, &counts, &pt, None, Some(&class));
+        t.iter().for_each(|&t| self.hist_a[t as usize] += 1);
+        parts.extend([token_bytes(t), r.to_vec()]);
+        if has {
+            let int: Vec<u16> = seq.iter().zip(&group).map(|(&i, &g)| c.scan.rank(g, u16_at(row(i as usize), 12))).collect();
+            let (t, r) = self.codec.scan(cubic, &counts, &pt, Some(&int), &group, c.scan.count());
             t.iter().for_each(|&t| self.hist_a[t as usize] += 1);
             parts.extend([token_bytes(t), r.to_vec()]);
+        } else {
+            parts.extend([vec![], vec![]]);
         }
-        let mut head = Head { intensity: has, factor: factor.max(1), ..Head::default() };
-        let order = self.time(c, &row, &seq, &pt, &mut head, &mut parts);
-        parts[1] = self.columns(c, &row, &seq, order.as_deref());
+        let mut head = Head { intensity: has, ..Head::default() };
+        let mut times = vec![];
+        let order = self.time(c, &row, &seq, &pt, &group, &mut head, &mut times);
+        let low;
+        (parts[1], low) = self.columns(c, &row, &seq, order.as_deref());
+        if let (Some(_), Color::Rgb(b)) = (low, &c.color) {
+            for (q, &i) in pt.iter_mut().zip(&seq) {
+                q.c = u32::from_le_bytes([row(i as usize)[b[0]], row(i as usize)[b[1]], row(i as usize)[b[2]], 0]);
+            }
+            let (t, r) = self.codec.low(cubic, &counts, &pt);
+            t.iter().for_each(|&t| self.hist_a[t as usize] += 1);
+            parts.extend([token_bytes(t), r.to_vec()]);
+        } else {
+            parts.extend([vec![], vec![]]);
+        }
+        head.low = low;
+        parts.append(&mut times);
         parts.append(&mut shown);
         let mut crc = crc32fast::Hasher::new();
         seq.iter().for_each(|&i| crc.update(&row(i as usize)[..rl]));
@@ -379,15 +388,32 @@ impl Coder {
         })
     }
 
-    /// Times: the points in time order and the gaps between them, in ticks and pulses. Returns that order, or none if there is nothing to gain
-    fn time<'a>(&mut self, c: &Coding, row: &impl Fn(usize) -> &'a [u8], seq: &[u32], pt: &[Pt], head: &mut Head, parts: &mut Vec<Vec<u8>>) -> Option<Vec<u32>> {
+    /// Times: the points in time order, scanner after scanner. Returns that order, or none if there is nothing to gain
+    #[allow(clippy::too_many_arguments)]
+    fn time<'a>(&mut self, c: &Coding, row: &impl Fn(usize) -> &'a [u8], seq: &[u32], pt: &[Pt], group: &[u8], head: &mut Head, parts: &mut Vec<Vec<u8>>) -> Option<Vec<u32>> {
         let at = c.fields.iter().find(|f| f.name == "gps")?.offset?;
         let t: Vec<f64> = seq.iter().map(|&i| f64_at(row(i as usize), at)).collect();
         if t.iter().all(|&v| v == t[0]) || t.iter().any(|v| !v.is_finite() || v.to_bits() == (-0f64).to_bits()) {
             return None;
         }
-        let mut order: Vec<u32> = (0..seq.len() as u32).collect();
         let ret: Vec<u8> = seq.iter().map(|&i| row(i as usize)[14] & 15).collect();
+        let mut all = Vec::with_capacity(seq.len());
+        for g in 0..c.scan.count() as u8 {
+            let list: Vec<u32> = (0..seq.len() as u32).filter(|&i| group[i as usize] == g).collect();
+            if list.is_empty() {
+                continue;
+            }
+            let mut own = codec::points(list.len());
+            own.iter_mut().zip(&list).for_each(|(q, &i)| *q = pt[i as usize]);
+            let order = self.strip(c, &own, &list.iter().map(|&i| t[i as usize]).collect::<Vec<_>>(), &list.iter().map(|&i| ret[i as usize]).collect::<Vec<_>>(), head, parts);
+            all.extend(order.iter().map(|&i| list[i as usize]));
+        }
+        head.timed = true;
+        Some(all)
+    }
+    /// The time block of one scanner: its points in time order and the gaps between them, in ticks and pulses
+    fn strip(&mut self, c: &Coding, pt: &[Pt], t: &[f64], ret: &[u8], head: &mut Head, parts: &mut Vec<Vec<u8>>) -> Vec<u32> {
+        let mut order: Vec<u32> = (0..t.len() as u32).collect();
         order.sort_unstable_by(|&a, &b| { let (i, j) = (a as usize, b as usize); t[i].total_cmp(&t[j]).then(ret[i].cmp(&ret[j])).then(a.cmp(&b)) });
         let t: Vec<f64> = order.iter().map(|&i| t[i as usize]).collect();
         let Clock { unit, periods } = &c.clock;
@@ -432,12 +458,14 @@ impl Coder {
         keep.0.iter().for_each(|&t| self.hist_a[t as usize] += 1);
         parts.push(token_bytes(&keep.0));
         parts.push(keep.1);
-        (head.path, head.timed, head.period, head.line) = (true, line > 0.0, pick as u8, line);
-        Some(order)
+        head.times.push((pick as u8, line));
+        order
     }
 
-    /// The columns of the cold region: 4 bytes each (kind | method << 4, length), then the data
-    fn columns<'a>(&mut self, c: &Coding, row: &impl Fn(usize) -> &'a [u8], seq: &[u32], order: Option<&[u32]>) -> Vec<u8> {
+    /// The columns of the cold region: 4 bytes each (kind | method << 4, length), then the data. color_low is coded with the model of the file, later: then
+    /// the second value says where it goes
+    fn columns<'a>(&mut self, c: &Coding, row: &impl Fn(usize) -> &'a [u8], seq: &[u32], order: Option<&[u32]>) -> (Vec<u8>, Option<(usize, usize)>) {
+        let mut low = None;
         let list: Vec<&Field> = c.fields.iter().filter(|f| f.region == Region::Cold && !(order.is_some() && f.name == "gps")).collect();
         let rows: Vec<u32> = order.map_or_else(|| seq.to_vec(), |o| o.iter().map(|&j| seq[j as usize]).collect());
         let (n, mut head, mut data, mut group) = (seq.len(), vec![], vec![], None::<Vec<u32>>);
@@ -449,7 +477,10 @@ impl Coder {
                 _ => rows.iter().for_each(|&i| col.extend_from_slice(&row(i as usize)[at..at + w])),
             }
             let (mut kind, mut method, mut best) = (0u8, 0u8, col[..w].to_vec());
-            if col[w..] != col[..(n - 1) * w] {
+            if col[w..] != col[..(n - 1) * w] && f.name == "color_low" {
+                low = Some((head.len(), data.len()));
+                (kind, best) = (4, vec![]);
+            } else if col[w..] != col[..(n - 1) * w] {
                 let mut low = usize::MAX;
                 let mut pick = vec![];
                 for m in 0..if group.is_some() { 4 } else { 2 } {
@@ -476,7 +507,10 @@ impl Coder {
             head.extend_from_slice(&(best.len() as u32).to_le_bytes()[..3]);
             data.append(&mut best);
         }
-        [head, data].concat()
+        if let Some((_, at)) = &mut low {
+            *at += head.len();
+        }
+        ([head, data].concat(), low)
     }
 
     /// Entropy coding with the model of the whole file
@@ -484,7 +518,7 @@ impl Coder {
         if q.segs.is_empty() {
             return Ok(());
         }
-        let Head { at, sizes, path, timed, period, line, intensity, factor } = std::mem::take(&mut q.head);
+        let Head { at, sizes, times, timed, intensity, low } = std::mem::take(&mut q.head);
         let b = spill.read(at, sizes.iter().sum())?;
         let mut o = 0;
         let p: Vec<&[u8]> = sizes.iter().map(|z| { o += z; &b[o - z..o] }).collect();
@@ -492,20 +526,28 @@ impl Coder {
         class.append(&mut self.codec.block((&tokens(p[2]), p[3]), attrs)?);
         let mut style = vec![];
         if intensity {
-            style.extend_from_slice(&[1, 0]);
-            style.extend_from_slice(&factor.to_le_bytes());
+            style.extend_from_slice(&[5, 0, 0, 0]);
             style.append(&mut self.codec.block((&tokens(p[4]), p[5]), attrs)?);
         }
-        let way = if path { self.codec.block((&tokens(p[6]), p[7]), attrs)? } else { vec![] };
-        let mut cold = vec![path as u8 | (timed as u8) << 1, period, 0, 0];
-        cold.extend_from_slice(&(way.len() as u32).to_le_bytes());
-        if timed {
+        let mut cold = vec![4 | timed as u8, times.len() as u8, 0, 0];
+        let mut ways = vec![];
+        for (&(period, line), p) in times.iter().zip(p[8..].chunks(2)) {
+            let way = self.codec.block((&tokens(p[0]), p[1]), attrs)?;
+            cold.extend_from_slice(&[period, 0, 0, 0]);
+            cold.extend_from_slice(&(way.len() as u32).to_le_bytes());
             cold.extend_from_slice(&line.to_le_bytes());
+            ways.extend(way);
         }
-        cold.extend_from_slice(&way);
+        cold.append(&mut ways);
+        let columns = cold.len();
         cold.extend_from_slice(p[1]);
+        if let Some((head, data)) = low {
+            let b = self.codec.block((&tokens(p[6]), p[7]), attrs)?;
+            cold[columns + head + 1..columns + head + 4].copy_from_slice(&(b.len() as u32).to_le_bytes()[..3]);
+            cold.splice(columns + data..columns + data, b);
+        }
         let mut all = vec![];
-        for (g, p) in q.segs.iter_mut().zip(p[if path { 8 } else { 6 }..].chunks(4)) {
+        for (g, p) in q.segs.iter_mut().zip(p[8 + 2 * times.len()..].chunks(4)) {
             let mut x = self.codec.block((&tokens(p[0]), p[1]), model)?;
             x.resize(x.len().next_multiple_of(4), 0);
             let y = self.codec.block((&tokens(p[2]), p[3]), model)?;
@@ -628,5 +670,5 @@ fn encode_ctx(col: &[u8], w: usize) -> Option<Vec<u8>> {
 }
 
 crate::wire!(Segment { step, points, at, len });
-crate::wire!(Head { at, sizes, path, timed, period, line, intensity, factor });
+crate::wire!(Head { at, sizes, times, timed, intensity, low });
 crate::wire!(Coded { segs, cubic, axis, zlo, zhi, spacing, grid, crc, fine, class, style, cold, head });
