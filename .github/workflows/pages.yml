@@ -88,7 +88,7 @@ jobs:
           path: viewer
 
   deploy:
-    if: github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' # PRでも、ほかのブランチで手で動かしても、公開しない
     needs: site
     runs-on: ubuntu-latest
     permissions:
