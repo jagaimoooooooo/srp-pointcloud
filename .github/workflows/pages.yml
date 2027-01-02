@@ -82,13 +82,13 @@ jobs:
           cp dist/srp-prototype.zip viewer/srp-tools.zip
           rm -r dist viewer/README.md
           du -sm viewer # Pagesのサイトは1 GBまで
-      - if: github.event_name != 'pull_request'
+      - if: github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3
         with:
           path: viewer
 
   deploy:
-    if: github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' # PRでも、ほかのブランチで手で動かしても、公開しない
     needs: site
     runs-on: ubuntu-latest
     permissions:
