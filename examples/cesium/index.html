@@ -38,6 +38,7 @@ try {
   });
   tileset.tileFailed.addEventListener(e => { info.textContent = `読み込めない部分がありました（${e.message}）`; });
   viewer.scene.primitives.add(tileset);
+  srp.sharpen(tileset, viewer.scene); // 視点が止まったら、1画素以上ずれうる点だけを精密にする
   if (!query.get('srp')) viewer.creditDisplay.addStaticCredit(new Cesium.Credit('<a href="https://registry.opendata.aws/virtual_shizuoka/">VIRTUAL SHIZUOKA</a>（静岡県、<a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>）をSRPに変換', true));
   viewer.camera.flyToBoundingSphere(tileset.boundingSphere, { duration: 0, offset: new Cesium.HeadingPitchRange(.4, -.65, tileset.boundingSphere.radius * 1.6) });
   info.textContent = '点をクリックすると、元の座標と属性を表示します';

@@ -58,6 +58,18 @@ SEEK = """async ([n, far]) => { const C = Cesium, file = new Uint8Array(await (a
   return { hits, bad }; }"""
 
 
+# sharpen() (#114): with rough places some points are more than 0.45 pixels off (the test survey is small); afterwards none is, those that need nothing keep their place, and few bytes are read. What Cesium draws is read back from its buffer
+SHARP = """async shift => { const s = await open_({ exact: false }), t = await s.tileset({ maximumScreenSpaceError: 12, cacheBytes: 2e9 }), C = Cesium, sc = viewer.scene, cam = viewer.camera, seen = new Map(), M4 = C.Matrix4, C3 = C.Cartesian3; if (shift) t.modelMatrix = M4.fromTranslation(new C3(5, -7, 11));
+  sc.primitives.removeAll(); sc.primitives.add(t); cam.flyToBoundingSphere(t.boundingSphere, { duration: 0, offset: new C.HeadingPitchRange(.4, -.5, t.boundingSphere.radius * .6) }); t.tileVisible.addEventListener(q => seen.set(q, 1));
+  const file = new Uint8Array(await (await fetch('a.srp')).arrayBuffer()), K = await SRP.createCodec(await (await fetch('lib/core/codec.wasm')).arrayBuffer()), draw = async f => { const end = performance.now() + 30000; for (let calm = 0; calm < 5 && performance.now() < end;) { viewer.render(); await new Promise(r => setTimeout(r, 20)); calm = f() ? calm + 1 : 0; } };
+  const look = () => { const H2 = sc.drawingBufferHeight / 2, k = H2 / Math.tan(cam.frustum.fovy / 2), W2 = sc.drawingBufferWidth / 2, px = p => { const d = C3.subtract(p, cam.positionWC, new C3()), z = C3.dot(d, cam.directionWC); return [C3.dot(d, cam.rightWC) / z * k, C3.dot(d, cam.upWC) / z * k, z]; }, r = { n: 0, over: 0, max: 0, all: [] }; seen.clear(); viewer.render();
+    for (const q of seen.keys()) { const m = /(\\d+)\\/(\\d+)\\/(\\w+)\\.glb/.exec(q.content?.url || ''); if (!m) continue; const H = s.parts[m[1]], nd = H.known[m[2]], all = m[3] === 'all', i0 = all ? 0 : +m[3], i1 = all ? nd.seg.length : i0 + 1, sum = n => nd.count.slice(0, n).reduce((a, b) => a + b, 0), n0 = sum(i0), n1 = sum(i1); K.setModel(H.model);
+      const d = K.decode(nd.seg.slice(0, i1).map((o, j) => file.slice(o, o + nd.segLen[j])), nd.count.slice(0, i1), nd), low = SRP.decodeFine(file.subarray(nd.fine, nd.fine + nd.fineLen), n1, nd.lb, nd.grid, d.pos), model = q.content._model, N = model.sceneGraph.components.nodes[0], b = N.primitives[0].attributes.find(a => a.semantic === 'POSITION').buffer, raw = new Uint8Array(b.sizeInBytes); b.getBufferData(raw, 0, 0, raw.length); const wide = raw.length / (n1 - n0) > 8, V = wide ? new Float32Array(raw.buffer) : new Uint16Array(raw.buffer), w = wide ? 3 : 4, T = M4.multiply(M4.multiply(model.modelMatrix, C.Axis.Y_UP_TO_Z_UP, new M4()), N.matrix, new M4());
+      for (let i = 0; i < n1 - n0; i++) { const e = px(C3.add(s.place(H, ...[0, 1, 2].map(a => SRP.nodeOrigin(H, nd, a) + (d.pos[n0 + i] >>> 10 * a & 1023) * 2 ** nd.lb + low[3 * (n0 + i) + a])), shift ? new C3(5, -7, 11) : C3.ZERO, new C3())), g = px(M4.multiplyByPoint(T, new C3(V[w * i], V[w * i + 1], V[w * i + 2]), new C3())); r.all.push(V[w * i] + ',' + V[w * i + 1] + ',' + V[w * i + 2]); if (e[2] <= 0 || Math.abs(e[0]) > W2 || Math.abs(e[1]) > H2) continue; const x = Math.hypot(g[0] - e[0], g[1] - e[1]); r.n++; if (x > .45) r.over++; r.max = Math.max(r.max, x); } } return r; };
+  await draw(() => t.tilesLoaded && !s.busy); const a = look(), b0 = s.io.bytes, stop = s.sharpen(t, sc, { pixels: .45, after: 50 }); let last = performance.now(), had = b0; await draw(() => { if (s.io.bytes !== had) { had = s.io.bytes; last = performance.now(); } return performance.now() - last > 1500; }); const b = look(), read = s.io.bytes - b0; stop();
+  const total = a.all.length, moved = a.all.filter((v, i) => v !== b.all[i]).length; cam.moveForward(t.boundingSphere.radius * .2); await draw(() => t.tilesLoaded && !s.busy); const b1 = s.io.bytes; await new Promise(r => setTimeout(r, 300)); viewer.render(); const quiet = s.io.bytes === b1; s.destroy(); delete a.all; delete b.all; return { a, b, moved, total, read, fine: s.parts.reduce((q, H) => q + H.known.reduce((v, nd) => v + (nd.fineLen || 0), 0), 0), quiet }; }"""
+
+
 async def old(page, p):  # in these files the class is in one block with the intensity: it is read and left out
     out = {}
     with open(os.path.join(ROOT, 'test', 'old.json')) as f:
@@ -213,6 +225,9 @@ async def main():
             check('the file is read before CesiumJS is there (#244)', r == [True, True], r)
             r = await page.evaluate(SHOW, [{'attributes': 'class'}, .0001])
             check('with the class: Cesium shows all points', r['done'] and not r['bad'] and r['shown'] == r['total'] == 100000, r)
+            for shift in (False, True):
+                r = await page.evaluate(SHARP, shift)
+                check('sharpen(): no point on the screen is further off than asked for, the others stay, and it stops' + (', moved tileset' if shift else '') + ' (#114)', r['a']['over'] > 5 and r['b']['over'] == 0 and r['a']['n'] == r['b']['n'] and 0 < r['moved'] < r['total'] and 0 < r['read'] < r['fine'] and r['quiet'], r)
             r = await page.evaluate(SHOW, [{}, 20])
             check('far away: only a part is loaded', r['done'] and not r['bad'] and 0 < r['shown'] < r['total'], r)
             r = await page.evaluate(SHOW, [{}, .0001])
