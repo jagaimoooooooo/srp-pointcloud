@@ -60,7 +60,7 @@ async def main():
             print(name, f"{len(asked)} requests, {read} bytes, {r['points']} points")
             if name == 'd4':
                 n = len(asked)
-                hit = await page.evaluate('click().then(h => h && h.xyz)')
+                hit = await page.evaluate('click().then(h => new Promise(ok => setTimeout(() => ok(h && h.xyz), 2000)))')  # the low bits for the next click are read after the answer (#251)
                 R['click'] = join(asked[n:])
                 S.append(sum(b - a for a, b in asked[n:]))  # S[4]: the bytes of the click
                 print('click', hit, S[4], 'bytes')
