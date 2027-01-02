@@ -209,6 +209,11 @@ async def main():
             os.utime(p('swap.srp'), (1, 1))
             r.append(await page.evaluate('held()'))
             check('a file replaced at the same address: nothing is taken over (#245)', r == [1, 0, 0], r)
+            r = await page.evaluate("""async () => { const real = window.fetch, s = await open_(), H = s.parts[0], nd = H.known.find(q => q.page), at = nd.page, out = []; let hurt = true;
+              s.segs.clear(); s.held = 0; nd.ahead = null; window.fetch = async (u, o) => { const a = await real(u, o); return hurt ? new Response(new Uint8Array((await a.arrayBuffer()).byteLength), { status: a.status, headers: a.headers }) : a; };
+              try { await s.page(0, nd).then(() => out.push('read'), () => out.push('failed')); hurt = false; out.push(s.segs.has(`${at.off}-${at.off + at.len}`), s.held); await s.page(0, nd).then(() => out.push('read'), x => out.push(x.message)); } finally { window.fetch = real; }
+              const n = async () => { const q = await open_({ from: s }), k = q.segs.size; q.destroy(); return k; }; out.push(await n() > 0); s.bad = true; out.push(await n()); s.destroy(); return out; }""")
+            check('an index page damaged on the way is asked for again, and points that could not be decoded are not taken over (#245)', r == ['failed', False, 0, 'read', True, 0], r)
             r = await page.evaluate("""async () => { const real = window.fetch; let give, asked; const later = new Promise(ok => { give = ok; }), head = new Promise(ok => { asked = ok; }); window.fetch = (u, o) => { if (/a\\.srp$/.test(u)) asked(true); return real(u, o); };
               try { const p = M.SrpSource.open('a.srp', { Cesium: later, project: M.japanPlane(8) }), early = await Promise.race([head, new Promise(ok => setTimeout(ok, 10000, false))]); give(Cesium); const s = await p, t = await s.tileset(), r = [early, t instanceof Cesium.Cesium3DTileset]; t.destroy(); s.destroy(); return r; } finally { window.fetch = real; } }""")
             check('the file is read before CesiumJS is there (#244)', r == [True, True], r)
