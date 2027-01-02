@@ -203,6 +203,12 @@ async def main():
               const a = await open_(), la = await read(a, true); await Promise.all(la.map(q => a.seg(0, q, 0))); const b = await open_({ from: a }), lb = await read(b), asked = b.io.reqs; let wrong = 0; for (const q of lb) { const v = await b.seg(0, q, 0); if (v.length !== q.segLen[0] || v.some((x, i) => x !== file[q.seg[0] + i])) wrong++; }
               const c = await open_({ from: a }, 'small.srp'), r = { nodes: lb.length, other: order(la) !== order(lb), wrong, asked: b.io.reqs - asked, held: b.held === [...b.segs.values()].reduce((t, v) => t + v.size, 0), strange: c.segs.size }; for (const s of [a, b, c]) s.destroy(); return r; }""")
             check('a source takes over what another one of the same file has read, and nothing of another file (#245)', r['nodes'] > 1 and r['other'] and not r['wrong'] and not r['asked'] and r['held'] and not r['strange'], r)
+            shutil.copy(p('small.srp'), p('swap.srp'))
+            r = [await page.evaluate("""async () => { window.was = await open_({}, 'swap.srp'); const nd = was.parts[0].known.find(q => q.seg.length); await was.seg(0, nd, 0); window.held = async () => { const s = await open_({ from: was }, 'swap.srp'), n = s.segs.size; s.destroy(); return n; }; return held(); }""")]
+            r.append(await page.evaluate("async () => { was.parts[0].dirCrc ^= 1; const n = await held(); was.parts[0].dirCrc ^= 1; return n; }"))
+            os.utime(p('swap.srp'), (1, 1))
+            r.append(await page.evaluate('held()'))
+            check('a file replaced at the same address: nothing is taken over (#245)', r == [1, 0, 0], r)
             r = await page.evaluate("""async () => { const real = window.fetch; let give, asked; const later = new Promise(ok => { give = ok; }), head = new Promise(ok => { asked = ok; }); window.fetch = (u, o) => { if (/a\\.srp$/.test(u)) asked(true); return real(u, o); };
               try { const p = M.SrpSource.open('a.srp', { Cesium: later, project: M.japanPlane(8) }), early = await Promise.race([head, new Promise(ok => setTimeout(ok, 10000, false))]); give(Cesium); const s = await p, t = await s.tileset(), r = [early, t instanceof Cesium.Cesium3DTileset]; t.destroy(); s.destroy(); return r; } finally { window.fetch = real; } }""")
             check('the file is read before CesiumJS is there (#244)', r == [True, True], r)
