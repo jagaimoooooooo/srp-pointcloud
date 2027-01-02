@@ -73,6 +73,7 @@ pub struct Segment {
     pub len: usize,
 }
 /// What the index says about a node, and where its parts are
+#[derive(Default)]
 pub struct Coded {
     pub segs: Vec<Segment>,
     pub cubic: bool,
@@ -220,6 +221,11 @@ impl Coder {
     /// Tokens, low bits, attribute columns and checksum of one node. rec: its records, each with input file and step behind it
     pub fn prep(&mut self, c: &Coding, nd: &Leaf, rec: &[u8], spill: &Store) -> Res<Coded> {
         let (rl, w, n, s) = (c.rl, c.rl + 2, nd.n, c.root - nd.d);
+        // Many points in one place go down many levels together, and the nodes on the way have none of their own (#234).
+        // They keep the whole height: a viewer looks for the nodes below only inside it
+        if n == 0 {
+            return Ok(Coded { zhi: 255, ..Default::default() });
+        }
         let lb = s.saturating_sub(HI);
         let o = [c.min[0] + (nd.x << s), c.min[1] + (nd.y << s), c.min[2] + (nd.z << s)];
         let row = |i: usize| &rec[i * w..(i + 1) * w];
@@ -475,6 +481,9 @@ impl Coder {
 
     /// Entropy coding with the model of the whole file
     pub fn code(&mut self, q: &mut Coded, model: &Model, attrs: &Model, spill: &Store, to: &Store) -> Res<()> {
+        if q.segs.is_empty() {
+            return Ok(());
+        }
         let Head { at, sizes, path, timed, period, line, intensity, factor } = std::mem::take(&mut q.head);
         let b = spill.read(at, sizes.iter().sum())?;
         let mut o = 0;

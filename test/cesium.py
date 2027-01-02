@@ -20,7 +20,7 @@ PLACES = """async opt => { const s = await open_(opt), wasm = await (await fetch
    for (let q = 0; q < a.count; q++, j++) { out.points++; const v = [0, 1, 2].map(c => (r.pos[j] >>> 10 * c & 1023) * k + low[3 * j + c]), x = [P[w * q], P[w * q + 1], P[w * q + 2]]; if (!nd.A.Q && x.some((y, c) => y !== v[c])) out.wrong++; if (q % 37 === 0) { const G = [0, 1, 2].map(e => M[e] * x[0] + M[4 + e] * x[1] + M[8 + e] * x[2] + M[12 + e]), T = s.local(H, ...nd.A.o.map((y, c) => y + v[c])); out.worst = Math.max(out.worst, Math.hypot(G[0] - T[0], -G[2] - T[1], G[1] - T[2])); } } } if (j !== nd.n) out.wrong++; } } s.destroy(); return out; }"""
 
 # lets Cesium choose and load the tiles. sse close to 0: everything
-SHOW = """async ([opt, sse]) => { const s = await open_(opt), t = await s.tileset({ maximumScreenSpaceError: sse, cacheBytes: 2e9 }), bad = []; t.tileFailed.addEventListener(e => bad.push(e.message)); viewer.scene.primitives.removeAll(); viewer.scene.primitives.add(t); viewer.camera.flyToBoundingSphere(t.boundingSphere, { duration: 0, offset: new Cesium.HeadingPitchRange(0, -1.2, t.boundingSphere.radius * 3) });
+SHOW = """async ([opt, sse, file]) => { const s = await open_(opt, file), t = await s.tileset({ maximumScreenSpaceError: sse, cacheBytes: 2e9 }), bad = []; t.tileFailed.addEventListener(e => bad.push(e.message)); viewer.scene.primitives.removeAll(); viewer.scene.primitives.add(t); viewer.camera.flyToBoundingSphere(t.boundingSphere, { duration: 0, offset: new Cesium.HeadingPitchRange(0, -1.2, t.boundingSphere.radius * 3) });
  const end = performance.now() + 60000; let calm = 0; while (calm < 5 && performance.now() < end) { viewer.render(); await new Promise(r => setTimeout(r, 5)); calm = t.tilesLoaded && !s.busy ? calm + 1 : 0; } Object.assign(window, { s, t }); return { shown: t.statistics.numberOfPointsSelected, total: s.parts.reduce((n, H) => n + H.points, 0), layers: s.parts.flatMap(H => H.info.layers.map(l => l.name)), done: calm >= 5, bad }; }"""
 
 # the class alone (#4): the tiles are steps, their classes are those of the whole-node tiles, and the intensity region is never read
@@ -129,6 +129,8 @@ async def main():
         recs[0][10:, :12] = (recs[0][10:, :12].copy().view('<i4') * 10).view('u1').reshape(-1, 12)
         tool('convert', 'old=' + p('few.las') + ',' + p('a.las'), p('a.srp'), '--page=1')
         tool('append', p('a.srp'), 'new=' + p('b.las'))
+        make(p('heap.las'), 7, 0, 5, n=40000, heap=30000)
+        tool('convert', p('heap.las'), p('heap.srp'), '--page=1')
         make(p('small.las'), 3, 0, 4, n=1000)
         tool('convert', p('small.las'), p('small.srp'))
         # no RGB, and an intensity that fits into 8 bits, here the upper ones: the file has no intensity column, the colour is the intensity (#139)
@@ -181,6 +183,8 @@ async def main():
             r = await page.evaluate(CLASS, 'grey.srp')
             want = {f'0/{c}': int(k) for c, k in zip(*np.unique(grey[:, 12:14].copy().view('<u2'), return_counts=True))}
             check('whole nodes carry an intensity that is only in the colour', r['light'] == want and not r['wrong'] and not r['lit'], len(want))
+            r = await page.evaluate(SHOW, [{}, .0001, 'heap.srp'])
+            check('many points in one place: Cesium gets past the empty nodes above them (#234)', r['done'] and not r['bad'] and r['shown'] == r['total'] == 40000, r)
             r = await page.evaluate(SHOW, [{'layers': ['new']}, .0001])
             check('one layer alone', r['done'] and not r['bad'] and r['shown'] == 30000, r)
             r = await page.evaluate(SHOW, [{'attributes': 'class'}, .0001])

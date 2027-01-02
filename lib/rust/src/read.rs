@@ -502,6 +502,11 @@ impl Part {
     fn records(&self, f: &File, nd: &Nd) -> Res<(Vec<u8>, Option<Vec<u8>>)> {
         let (h, n, lb) = (&self.h, nd.n, nd.lb);
         let rl = self.info["recordLength"].num() as usize;
+        if n == 0 {
+            // only on the way to dense places below (#234). It has no bytes either: none would be checked
+            let none = nd.seg.is_empty() && [nd.class.1, nd.style.1, nd.cold.1] == [0; 3];
+            return if none { Ok((vec![], None)) } else { Err(damaged()) };
+        }
         let segs: Vec<Vec<u8>> = nd.seg.iter().zip(&nd.seg_len).map(|(&a, &l)| read(f, self.size, a, l as u64)).collect::<Res<_>>()?;
         let (pos, rgba) = codec::display_points(nd.cubic, nd.axis, &segs, &nd.count, &self.model).ok_or_else(damaged)?;
         let fine = read(f, self.size, nd.fine.0, nd.fine.1 as u64)?;
