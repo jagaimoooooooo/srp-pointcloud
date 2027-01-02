@@ -56,6 +56,16 @@ async def main():
         before = r['files']
         r = await go(small, name='a/b.srp')
         check('a name that cannot be used is refused', 'error' in r and r['files'] == before, r)
+        r = await go(small, cores=0)
+        check('0 cores are refused', 'error' in r and r['files'] == before, r)
+        await page.evaluate("navigator.storage.getDirectory().then(async d => { const w = await (await d.getFileHandle('a.las', { create: true })).createWritable(); await w.write('LASF, a source'); await w.close(); })")
+        r = await go(small, name='a.las')
+        check('a LAS file of that name is not replaced', 'LAS or LAZ' in r.get('error', '') and len(r['files']) == 2, r)
+        await page.evaluate("navigator.storage.getDirectory().then(async d => { await d.removeEntry('a.las'); window.busy = await (await d.getFileHandle('out.srp')).createWritable(); })")
+        r = await go(small)
+        new = [n for n in r['files'] if n.startswith('out.srp.new-')]
+        check('the older output is open elsewhere: both stay', 'cannot be replaced' in r.get('error', '') and r['files'].get('out.srp') == before['out.srp'] and [r['files'][n] for n in new] == [first['sum']], r)
+        await page.evaluate("n => busy.abort().then(() => navigator.storage.getDirectory()).then(d => d.removeEntry(n))", new[0] if new else '')
         await page.evaluate("delete FileSystemFileHandle.prototype.move")
         r = await go(small)
         check('a browser that cannot move files writes directly', r.get('sum') == first['sum'] and r['files'] == first['files'], r)
