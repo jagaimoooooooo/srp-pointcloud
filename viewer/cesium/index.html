@@ -26,7 +26,7 @@ import { SrpSource, japanPlane } from './vendor/lib/cesium/srp-cesium.mjs';
 // 地図は高さを持たず、楕円体の上に貼られる。点群の地面（標高およそ GROUND m）を地図に合わせるため、その分だけ下げて置く。クリックで出る標高は元の値
 const DATA = '../shizuoka-center.srp', GROUND = 19, $ = id => document.getElementById(id), phone = Math.min(innerWidth, innerHeight) < 560 || (navigator.deviceMemory || 8) < 4;
 const CLASS = { 0: '未処理', 1: '未分類', 2: '地表', 3: '低い植生', 4: '中くらいの植生', 5: '高い植生', 6: '建物', 7: '低いノイズ', 9: '水面', 17: '橋' };
-const start = color => SrpSource.open(DATA, { Cesium: window.cesium, project: japanPlane(8), geoid: -GROUND, attributes: color === 'class' && 'class' }); const asFirst = $('color').value; /* 再読み込みで、前に選んだ色が残るブラウザがある */ let early = start(asFirst); early.catch(() => {}); // 失敗は show() が伝える
+const start = (color, from) => SrpSource.open(DATA, { Cesium: window.cesium, project: japanPlane(8), geoid: -GROUND, attributes: color === 'class' && 'class', from }); const asFirst = $('color').value; /* 再読み込みで、前に選んだ色が残るブラウザがある */ let early = start(asFirst); early.catch(() => {}); // 失敗は show() が伝える
 await window.cesium.catch(x => { $('net').textContent = `点群を開けませんでした（${x.message}）`; throw x; });
 const viewer = new Cesium.Viewer('map', { baseLayer: false, baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false, navigationHelpButton: false, timeline: false, animation: false, infoBox: false, selectionIndicator: false, fullscreenButton: false, msaaSamples: 1, skyBox: false /* 星、月、太陽を描かない。画像が890 KBあり、地上の近くでは星は空に隠れる */ }), { scene } = viewer;
 scene.globe.baseColor = Cesium.Color.fromCssColorString('#2b3a47'); scene.screenSpaceCameraController.minimumZoomDistance = 5;
@@ -38,7 +38,7 @@ const PAINT = { varyings: { v_class: Cesium.VaryingType.FLOAT }, vertexShaderTex
 let srp = null, tileset = null, turn = 0, shown = 'rgb'; $('sse').value = phone ? '4' : '2.5';
 async function show(first) { // 分類は別のタイルになるので、色を変えたら開き直す
   const mine = ++turn, byClass = $('color').value === 'class'; $('color').disabled = $('sse').disabled = true; let next;
-  try { const ready = early; early = null; next = await (ready ?? start($('color').value)); const t = await next.tileset({ maximumScreenSpaceError: +$('sse').value, cacheBytes: phone ? 128e6 : 512e6, maximumCacheOverflowBytes: phone ? 64e6 : 256e6 }); if (mine !== turn) { t.destroy(); return next.destroy(); }
+  try { const ready = early; early = null; next = await (ready ?? start($('color').value, srp)); const t = await next.tileset({ maximumScreenSpaceError: +$('sse').value, cacheBytes: phone ? 128e6 : 512e6, maximumCacheOverflowBytes: phone ? 64e6 : 256e6 }); if (mine !== turn) { t.destroy(); return next.destroy(); }
     if (byClass) t.customShader = new Cesium.CustomShader(PAINT); t.tileFailed.addEventListener(e => { $('info').textContent = `読み込めない部分がありました（${e.message}）`; }); const none = !tileset; if (tileset) { asked++; scene.primitives.remove(tileset); srp.destroy(); }
      srp = next; tileset = t; shown = byClass ? 'class' : 'rgb'; if (/^色を切り替えられません|読んでいます$/.test($('info').textContent)) $('info').textContent = '点を選ぶと、元の座標と属性を表示します'; scene.primitives.add(t); Object.assign(window, { viewer, srp, tileset }); // 開発者ツールで試すため
     if (first || none) viewer.camera.flyToBoundingSphere(t.boundingSphere, { duration: 0, offset: new Cesium.HeadingPitchRange(.35, -.6, phone ? 1900 : 1000) });
