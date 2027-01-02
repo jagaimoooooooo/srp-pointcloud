@@ -120,7 +120,7 @@ target/release/srp-convert restore output.srp back.las [番号]   # 1つの元�
 
 ```sh
 lib/rust/wasm/build.sh                                  # wasm/srp-convert.wasm を作る。準備は中のコメントに
-node lib/rust/wasm/convert-node.mjs input.laz out.srp   # 引数は直接実行と同じ
+node lib/rust/wasm/convert-node.mjs input.laz out.srp   # 引数は直接実行と同じ。追記、検査、復元、--dump は無い
 ```
 
 ブラウザからは `wasm/convert-web.mjs` の `srpConvert([file], { log })` を呼ぶ。

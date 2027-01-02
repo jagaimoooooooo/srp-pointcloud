@@ -607,7 +607,7 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
             before = names()
             r = prog(k('big.las'), k('old.srp'), size=2000000)
             check('no room for the output: the older file stays (#280)', r.returncode == 1 and load(k('old.srp')) == old and names() == before, r.stderr[-300:])
-            for name, out, says in (('a folder', 'sub', 'a folder has this name'), ('in no folder', 'none/a.srp', k('none/a.srp') + ': ENOENT')):
+            for name, out, says in (('a folder', 'sub', 'a folder has this name'), ('in no folder', 'none/a.srp', k('none/a.srp') + ': ENOENT'), ('a name with a slash at the end', 'new.srp/', 'needs a file name')):
                 r = prog(k('in.las'), k(out))
                 check(f'an output that is {name} is refused first', r.returncode == 1 and says in r.stderr and not r.stdout and r.stderr.count('\n') == 1 and names() == before, r.stderr[-300:])
             os.chmod(k('old.srp'), 0o440)
@@ -619,7 +619,10 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
             os.symlink('other/sub', k('dir'))
             r = prog(k('in.las'), k('dir/../made.srp'))
             check('an output behind a link with ".."', r.returncode == 0 and os.listdir(k('other')) != ['sub'] and load(k('other/made.srp')) == old and not os.path.exists(k('made.srp')), r.stderr[-300:])
-            for n in ('dir', 'other/made.srp'):
+            os.remove(k('other/made.srp'))
+            r = prog(k('in.las'), k('dir/../in.las'))
+            check('the same with the name of the input', r.returncode == 0 and load(k('other/in.las')) == old, r.stderr[-300:])
+            for n in ('dir', 'other/in.las'):
                 os.remove(k(n))
             os.rmdir(k('other/sub'))
             os.rmdir(k('other'))
