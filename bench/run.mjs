@@ -87,7 +87,7 @@ const WEIGH = { sec: [15, '変換が15%以上遅くなった'], bpp: [10, 'フ�
 const NOISE = { bpp: .005, sec: .2, first: .05, first_base: .05, first_full: .05, timeouts: 1, first_mb: .05, first_req: 3, base: .03, full: .05, full_max: .1, cover: .02, fine: .01, mb: .05, req: 5, ms: .03, mem: .3, fps: 2, exact_share: .01, rough_mean_px: .02, p95: 5, jank: .02, block: .05 };
 const GROUP = Object.fromEntries([['file', '変換'], ...LINES.map(l => [l[0], `${cpuDraw ? 'CPU（SwiftShader）' : 'GPU'}・${l[3]}`])]);
 function table(a, b) {
-  const lines = [`| 指標 | 前 ${a.commit.slice(0, 7)} | 後 ${b.commit.slice(0, 7)}${b.dirty ? '+未コミット' : ''} | 差 | |`, '| --- | --- | --- | --- | --- |'], verdict = { better: [], worse: [], bad: [], weigh: [], why: [], smaller: false };
+  const lines = [`| 指標 | 前 ${a.commit.slice(0, 7)} | 後 ${b.commit.slice(0, 7)}${b.dirty ? '+未コミット' : ''} | 差 | |`, '| --- | --- | --- | --- | --- |'], verdict = { better: [], worse: [], bad: [], weigh: [], why: [], aside: [], smaller: false };
   for (const [g, k, name, main, up, ratio] of ROWS) {
     const get = r => g === 'file' ? r.file?.[k] : r[g]?.srp?.[k], x = get(a), y = get(b), label = `${GROUP[g]}：${name}${main ? '（主）' : ''}`;
     if (y == null && x == null) continue;
@@ -98,14 +98,14 @@ function table(a, b) {
     // a view that never completed (the 14 s of WebGL, the 40 s limit of CesiumJS) is worse whatever the numbers say: its time is only the limit
     const missed = k.startsWith('first') && b[g]?.srp?.first_missed && !a[g]?.srp?.first_missed || k === 'timeouts' && y > (x || 0);
     const weigh = g === 'file' && WEIGH[k], better = real && strict && main && good >= 3, worse = missed || real && (strict ? -good >= (weigh ? weigh[0] : main ? 3 : 10) : main && -good >= 10);
-    if (k === 'bpp' && real && good >= 3) verdict.smaller = true; if (better) verdict.better.push(label); if (worse) { (weigh ? verdict.weigh : main ? verdict.bad : verdict.worse).push(label); if (weigh) verdict.why.push(weigh[1]); }
+    if (k === 'bpp' && real && good >= 3) verdict.smaller = true; if (better) verdict.better.push(label); if (strict && !main && k !== 'bpp' && real && !missed && good >= 3) verdict.aside.push(label); if (worse) { (weigh ? verdict.weigh : main ? verdict.bad : verdict.worse).push(label); if (weigh) verdict.why.push(weigh[1]); }
     lines.push(`| ${label} | ${x} | ${y} | ${Number.isFinite(d) ? `${d >= 0 ? '+' : ''}${d.toFixed(1)}${unit}` : '0から変化'} | ${missed ? (k === 'timeouts' ? '**時間切れの視点が増えた**' : '**14秒で全体が見えなかった**') : better ? '良' : worse ? '悪' : ''} |`);
   }
   if (a.file && b.file) lines.push(`| 可逆 | ${a.file.lossless ? '✓' : '✗'} | ${b.file.lossless ? '✓' : '✗'} | | ${b.file.lossless ? '' : '**捨てる**'} |`, `| 出力のバイト列 | | ${a.file.sha256 === b.file.sha256 ? '前と同じ' : '変わった'} | | |`);
   // "adoptable" needs the whole decision of docs/metrics.md: the file, 5 Mbps and a lossless check on both sides. A part may still show worse
   const whole = !opt.line && only === 'all' && a.file && b.file && ['net5', 'net100', 'cpu4'].every(k => a[k] && b[k]) && b.file.lossless === true;
   const ok = whole && verdict.better.length && !verdict.bad.length && !verdict.worse.length;
-  lines.push('', `判定（docs/metrics.md）：${b.file?.lossless === false ? '可逆でない。捨てる' : verdict.bad.length || verdict.worse.length ? `採用できない（${[...verdict.bad, ...verdict.worse, ...verdict.weigh].join('、')}が悪くなった）` : !whole ? `一部だけの計測。採用は、変換（可逆を含む）と5 Mbpsの両方を測って決める${verdict.why.map(w => `。${w}`).join('')}` : ok && verdict.weigh.length ? `人が決める：${verdict.better.join('、')}は良くなったが、${verdict.why.join('、')}。改良がそれを上回ると判断したら、PR本文に悪くなった割合と理由を書いて採用する` : ok ? `採用できる（${verdict.better.join('、')}が良くなった）` : verdict.weigh.length ? `${verdict.why.join('、')}。主な指標は3%以上良くなっていない。採用できない` : verdict.smaller ? '人が決める：主な指標は変わらず、ファイルだけが3%以上小さくなった。手間に見合うと判断したら、PR本文に理由を書いて採用する' : '主な指標が3%以上良くなっていない'}${runs < 3 ? '。1回だけの計測なので、採用は3回で決める' : ''}`,
+  lines.push('', `判定（docs/metrics.md）：${b.file?.lossless === false ? '可逆でない。捨てる' : verdict.bad.length || verdict.worse.length ? `採用できない（${[...verdict.bad, ...verdict.worse, ...verdict.weigh].join('、')}が悪くなった）` : !whole ? `一部だけの計測。採用は、変換（可逆を含む）と5 Mbpsの両方を測って決める${verdict.why.map(w => `。${w}`).join('')}` : ok && verdict.weigh.length ? `人が決める：${verdict.better.join('、')}は良くなったが、${verdict.why.join('、')}。改良がそれを上回ると判断したら、PR本文に悪くなった割合と理由を書いて採用する` : ok ? `採用できる（${verdict.better.join('、')}が良くなった）` : verdict.weigh.length ? `${verdict.why.join('、')}。主な指標は3%以上良くなっていない。採用できない` : verdict.aside.length ? `人が決める：主な指標は3%以上良くなっていないが、${verdict.aside.join('、')}が良くなった。利点が欠点を上回ると判断したら、PR本文に理由を書いて採用する` : verdict.smaller ? '人が決める：主な指標は変わらず、ファイルだけが3%以上小さくなった。手間に見合うと判断したら、PR本文に理由を書いて採用する' : '主な指標が3%以上良くなっていない'}${runs < 3 ? '。1回だけの計測なので、採用は3回で決める' : ''}`,
     `条件：${runs}回の中央値、${new Date().toISOString().slice(0, 10)}、このPC。前後とも同じPCで測った値だけを比べる。差が小さすぎるもの（1フレーム、数リクエストなど）は変化に数えない`);
   // CesiumJS does not tell how much of the screen is covered, and draws exact places only where SRP gives them: these rows of the WebGL viewer are gone (#102)
   if (b.net5 && !b.net5.srp?.base) lines.push('CesiumJS では測れない：全体が見えるまで（base、first_base）、そろっている割合（cover）。`fine` は、粗い座標の誤差上限が1画素を超える表示点のうち、精密座標が届いた割合として記録する');
