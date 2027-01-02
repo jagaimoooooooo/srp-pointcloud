@@ -23,6 +23,11 @@ PLACES = """async opt => { const s = await open_(opt), wasm = await (await fetch
 SHOW = """async ([opt, sse, file]) => { const s = await open_(opt, file), t = await s.tileset({ maximumScreenSpaceError: sse, cacheBytes: 2e9 }), bad = []; t.tileFailed.addEventListener(e => bad.push(e.message)); viewer.scene.primitives.removeAll(); viewer.scene.primitives.add(t); viewer.camera.flyToBoundingSphere(t.boundingSphere, { duration: 0, offset: new Cesium.HeadingPitchRange(0, -1.2, t.boundingSphere.radius * 3) });
  const end = performance.now() + 60000; let calm = 0; while (calm < 5 && performance.now() < end) { viewer.render(); await new Promise(r => setTimeout(r, 5)); calm = t.tilesLoaded && !s.busy ? calm + 1 : 0; } Object.assign(window, { s, t }); return { shown: t.statistics.numberOfPointsSelected, total: s.parts.reduce((n, H) => n + H.points, 0), layers: s.parts.flatMap(H => H.info.layers.map(l => l.name)), done: calm >= 5, bad }; }"""
 
+# looks at the place c from 2 m to the east, level: are the points there on the screen?
+LOOK = """async ([file, c]) => { const s = await open_({}, file), H = s.parts[0], t = await s.tileset({ maximumScreenSpaceError: 1, cacheBytes: 2e9 }); viewer.scene.primitives.removeAll(); viewer.scene.primitives.add(t);
+ const at = s.place(H, ...c), eye = s.place(H, c[0] + 2 / H.scale[0], c[1], c[2]), C3 = Cesium.Cartesian3; viewer.camera.setView({ destination: eye, orientation: { direction: C3.normalize(C3.subtract(at, eye, new C3()), new C3()), up: C3.normalize(at, new C3()) } });
+ const end = performance.now() + 60000; let calm = 0; while (calm < 5 && performance.now() < end) { viewer.render(); await new Promise(r => setTimeout(r, 5)); calm = t.tilesLoaded && !s.busy ? calm + 1 : 0; } const shown = t.statistics.numberOfPointsSelected; s.destroy(); return shown; }"""
+
 # the class alone (#4): the tiles are steps, their classes are those of the whole-node tiles, and the intensity region is never read
 CLASS = """async file => { const o = { Cesium, project: M.japanPlane(8) }, open = attributes => M.SrpSource.open(file, { ...o, attributes }), whole = await open(true), alone = await open('class'), hist = {}, light = {}; let points = 0, wrong = 0, lit = 0;
   const values = g => { const l = new DataView(g).getUint32(12, true), J = JSON.parse(new TextDecoder().decode(new Uint8Array(g, 20, l))), v = J.bufferViews[2], n = J.accessors[2].count; return new Uint16Array(g, 28 + l + v.byteOffset, 2 * n); };
@@ -129,7 +134,12 @@ async def main():
         recs[0][10:, :12] = (recs[0][10:, :12].copy().view('<i4') * 10).view('u1').reshape(-1, 12)
         tool('convert', 'old=' + p('few.las') + ',' + p('a.las'), p('a.srp'), '--page=1')
         tool('append', p('a.srp'), 'new=' + p('b.las'))
-        make(p('heap.las'), 7, 0, 5, n=40000, heap=30000)
+        heap = make(p('heap.las'), 7, 0, 5, n=40000, heap=30000)
+        top = heap[4000, :12].copy().view('<i4') + [0, 0, 50000]  # 50 m above the other points, as on a mast
+        heap[4000:34000, :12] = top.astype('<i4').view('u1')
+        with open(p('heap.las'), 'r+b') as f:
+            f.seek(-heap.size, 2)
+            f.write(heap.tobytes())
         tool('convert', p('heap.las'), p('heap.srp'), '--page=1')
         make(p('small.las'), 3, 0, 4, n=1000)
         tool('convert', p('small.las'), p('small.srp'))
@@ -185,6 +195,8 @@ async def main():
             check('whole nodes carry an intensity that is only in the colour', r['light'] == want and not r['wrong'] and not r['lit'], len(want))
             r = await page.evaluate(SHOW, [{}, .0001, 'heap.srp'])
             check('many points in one place: Cesium gets past the empty nodes above them (#234)', r['done'] and not r['bad'] and r['shown'] == r['total'] == 40000, r)
+            r = await page.evaluate(LOOK, ['heap.srp', top.tolist()])
+            check('points far above the others are there when nothing else is in view (#237)', r >= 29000, r)
             r = await page.evaluate(SHOW, [{'layers': ['new']}, .0001])
             check('one layer alone', r['done'] and not r['bad'] and r['shown'] == 30000, r)
             r = await page.evaluate(SHOW, [{'attributes': 'class'}, .0001])
