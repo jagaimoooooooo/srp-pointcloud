@@ -2,6 +2,7 @@
 //! `restore` writes the LAS file of one source. The file is read node by node, never as a whole.
 use crate::codec::{self, Tables, ACTX, NCTX};
 use crate::layout::{head_sum, tail, OLDEST, VERSION};
+use crate::crew::{cores, each, now};
 use crate::node::Coarse;
 use crate::scan::Scanners;
 use crate::util::*;
@@ -10,7 +11,8 @@ use std::fs::File;
 use std::io::{BufWriter, Write};
 
 const USAGE: &str = "usage: srp-convert verify file.srp
-       srp-convert restore file.srp out.las [source number]    the LAS file of one source again (sources are counted through all parts)";
+       srp-convert restore file.srp out.las [source number]    the LAS file of one source again (sources are counted through all parts)
+  --threads=N  CPU cores to use (default: all, at most 8). Fewer cores also need less memory";
 const HEADER: u64 = 256;
 
 /// args: as on the command line, beginning with verify or restore. Returns the exit code
@@ -18,10 +20,18 @@ pub fn run(args: &[String]) -> Res<i32> {
     codec::init();
     // a check that was forgotten must not end in a panic: what is read comes from a file that may be damaged
     std::panic::set_hook(Box::new(|_| {}));
-    let work = || match (args[0].as_str(), &args[1..]) {
-        ("verify", [file]) => Ok(if verify(file)? { 0 } else { 1 }),
-        ("restore", [file, out]) => restore(file, out, "0").map(|_| 0),
-        ("restore", [file, out, which]) => restore(file, out, which).map(|_| 0),
+    let mut threads = cores();
+    let mut names = vec![];
+    for a in &args[1..] {
+        match a.strip_prefix("--threads=") {
+            Some(v) => threads = v.parse().ok().filter(|&v| v > 0).ok_or_else(|| format!("--threads: \"{v}\" is not a usable value"))?,
+            None => names.push(a.as_str()),
+        }
+    }
+    let work = || match (args[0].as_str(), &names[..]) {
+        ("verify", [file]) => Ok(if now(verify(file, threads))? { 0 } else { 1 }),
+        ("restore", [file, out]) => now(restore(file, out, "0", threads)).map(|_| 0),
+        ("restore", [file, out, which]) => now(restore(file, out, which, threads)).map(|_| 0),
         _ => Err(USAGE.into()),
     };
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|_| Err(damaged()))
@@ -854,26 +864,20 @@ fn decode_ctx(b: &[u8], n: usize, w: usize) -> Option<Vec<u8>> {
 }
 
 // ---------- the two tools
-fn verify(path: &str) -> Res<bool> {
+async fn verify(path: &str, threads: usize) -> Res<bool> {
     let f = File::open(path).map_err(|e| format!("{path}: {e}"))?;
     let parts = open(&f)?;
-    let (mut n, mut bad, mut nodes, mut pages) = (0, 0, 0, 0);
-    for s in &parts {
-        pages += s.pages;
-        for (i, &q) in s.order.iter().enumerate() {
-            let nd = &s.nodes[q];
-            let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.records(&f, nd))).is_ok_and(|r| r.is_ok_and(|(rec, _)| Some(&crc32fast::hash(&rec)) == s.crcs.get(i)));
-            if !ok {
-                bad += 1;
-                if bad <= 10 {
-                    println!("damaged: level {} node {},{},{}", nd.d, nd.x, nd.y, nd.z);
-                } else if bad == 11 {
-                    println!("...");
-                }
-            }
-            n += nd.n;
-            nodes += 1;
-        }
+    let pages: usize = parts.iter().map(|s| s.pages).sum();
+    let list: Vec<(&Part, usize, &Nd)> = parts.iter().flat_map(|s| s.order.iter().enumerate().map(move |(i, &q)| (s, i, &s.nodes[q]))).collect();
+    let good = each(&mut vec![(); threads], &list, |_, &(s, i, nd)| {
+        Ok(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.records(&f, nd))).is_ok_and(|r| r.is_ok_and(|(rec, _)| Some(&crc32fast::hash(&rec)) == s.crcs.get(i))))
+    }).await?;
+    let (n, nodes, bad) = (list.iter().map(|q| q.2.n).sum::<usize>(), list.len(), good.iter().filter(|&&ok| !ok).count());
+    for (_, _, nd) in list.iter().zip(&good).filter(|q| !q.1).map(|q| q.0).take(10) {
+        println!("damaged: level {} node {},{},{}", nd.d, nd.x, nd.y, nd.z);
+    }
+    if bad > 10 {
+        println!("...");
     }
     let state = if bad > 0 { format!("{bad} damaged nodes") } else { "all records identical to the source".into() };
     println!("{n} points in {nodes} nodes, {} part{}, {pages} index pages: {state}", parts.len(), if parts.len() > 1 { "s" } else { "" });
@@ -881,7 +885,7 @@ fn verify(path: &str) -> Res<bool> {
 }
 
 /// SRP -> LAS with the original header, VLRs, coordinates and attributes; the points come node by node
-fn restore(inp: &str, outp: &str, which: &str) -> Res<()> {
+async fn restore(inp: &str, outp: &str, which: &str, threads: usize) -> Res<()> {
     if crate::convert::same_file(inp, std::path::Path::new(outp)) {
         return Err(format!("{outp} is the file to read").into());
     }
@@ -953,19 +957,21 @@ fn restore(inp: &str, outp: &str, which: &str) -> Res<()> {
     // what the header says about the points
     let (mut rets, mut lo, mut hi, mut n) = ([0u64; 16], [i64::MAX; 3], [i64::MIN; 3], 0u64);
     let few = if head[104] & 63 < 6 { 7 } else { 15 };
-    for (at, &q) in s.order.iter().enumerate() {
-        let nd = &s.nodes[q];
+    let decode = |&(at, nd): &(usize, &Nd)| -> Res<(Vec<u8>, [u64; 16], [[i64; 3]; 2])> {
         // damaged data can decode to wrong points without an error, so every node is compared before it is written
         let (mut rec, which) = match s.records(&f, nd) {
             Ok(r) if Some(&crc32fast::hash(&r.0)) == s.crcs.get(at) => r,
             Err(e) if e.is::<std::io::Error>() => return Err(e), // the disk or the network, not the file
             _ => return Err(format!("the file is damaged: level {} node {},{},{} does not match its checksum, nothing was restored", nd.d, nd.x, nd.y, nd.z).into()),
         };
+        let (mut rets, mut lo, mut hi, mut m) = ([0u64; 16], [i64::MAX; 3], [i64::MIN; 3], 0);
         for i in 0..nd.n {
             if which.as_ref().is_some_and(|c| c.get(i) != Some(&(w as u8))) {
                 continue;
             }
-            let r = &mut rec[i * rl..(i + 1) * rl];
+            rec.copy_within(i * rl..(i + 1) * rl, m * rl);
+            let r = &mut rec[m * rl..(m + 1) * rl];
+            m += 1;
             for a in 0..3 {
                 let mut v = i32_at(r, 4 * a) as i64;
                 if k[a] != 1.0 || d[a] != 0.0 {
@@ -976,8 +982,39 @@ fn restore(inp: &str, outp: &str, which: &str) -> Res<()> {
                 hi[a] = hi[a].max(v);
             }
             rets[(r[14] & few) as usize] += 1;
-            out.write_all(r)?;
-            n += 1;
+        }
+        rec.truncate(m * rl);
+        Ok((rec, rets, [lo, hi]))
+    };
+    let piece = |q: &(usize, &Nd)| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decode(q))).unwrap_or_else(|_| Err(damaged()));
+    // a few nodes at a time, at most 32 MB unless one alone has more: decoded on all cores, then written in their order
+    let list: Vec<(usize, &Nd)> = s.order.iter().enumerate().map(|(at, &q)| (at, &s.nodes[q])).collect();
+    let mut left = &list[..];
+    while !left.is_empty() {
+        let (mut few, mut bytes) = (0, 0usize);
+        while few < left.len() && (few == 0 || threads > 1 && few / 8 < threads && bytes < 32 << 20) {
+            bytes = bytes.saturating_add(left[few].1.n.saturating_mul(rl));
+            few += 1;
+        }
+        let some;
+        (some, left) = left.split_at(few);
+        let done = match each(&mut vec![(); threads], some, |_, q| piece(q)).await {
+            Ok(done) => done,
+            Err(e) => {
+                // the cores may have met several damaged nodes: name the first one of the file
+                for q in some {
+                    piece(q)?;
+                }
+                return Err(e);
+            }
+        };
+        for (rec, r, [l, h]) in done {
+            out.write_all(&rec)?;
+            n += (rec.len() / rl) as u64;
+            rets.iter_mut().zip(r).for_each(|(a, b)| *a += b);
+            for a in 0..3 {
+                (lo[a], hi[a]) = (lo[a].min(l[a]), hi[a].max(h[a]));
+            }
         }
     }
     // extended records go behind the points again; the header gets their new place, also that of the waveform packets

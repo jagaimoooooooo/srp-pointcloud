@@ -364,6 +364,14 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     r = run('restore', p('x.srp'), p('x.las'))  # without the check it wrote wrong points and said nothing
     check('a damaged file is not restored', r.returncode != 0 and 'checksum' in r.stderr and not os.path.exists(p('x.las')) and not os.path.exists(p('x.las.rs.las')), r.stderr[-300:])
 
+    at, size = struct.unpack_from('<QQ', raw, 120)[0], len(raw)
+    for i in range(1, 9):  # many damaged nodes: the answer names them in the order of the file, with any number of cores
+        raw[at + (size - at) * i // 10] ^= 4
+    with open(p('x.srp'), 'wb') as f:
+        f.write(raw)
+    said = [[(q.returncode, q.stdout, q.stderr) for q in (subprocess.run([NATIVE, *a, f'--threads={n}'], capture_output=True, text=True, timeout=60) for a in (['verify', p('x.srp')], ['restore', p('x.srp'), p('x.las')]))] for n in (1, 4)]
+    check('damaged nodes are reported alike with 1 and 4 cores', said[0] == said[1] and said[0][0][1].count('damaged: level') > 1 and 'checksum' in said[0][1][2], said)
+
     r = subprocess.run(['node', os.path.join(os.path.dirname(SRC), '..', 'test', 'damaged.mjs'), p('l.srp')], capture_output=True, text=True)
     check('a node with keys outside of it is stopped, the others still decode', r.returncode == 0, (r.stdout + r.stderr[-300:]).strip())
     if not WASM:  # it is about the program and Node.js, not about how the file was made
