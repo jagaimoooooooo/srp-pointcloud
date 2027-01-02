@@ -8,8 +8,8 @@ const STATE: [&str; 4] = [
     "static int *HD, *NX, *PV;",
     "static u8 PBITS[64], CBITS[64]; static int ready;",
 ];
-const NAMES: [&str; 17] = [
-    "init", "sortKey", "tokA", "mergeKeys", "tokB", "cumulate", "encode", "tables", "tokStyle", "tokPath", "orderTile", "thinTile", "fillPt", "decA", "decB", "decStyle", "decPath",
+const NAMES: [&str; 18] = [
+    "init", "sortKey", "tokA", "mergeKeys", "tokB", "cumulate", "encode", "tables", "tokStyle", "tokPath", "orderTile", "thinTile", "fillPt", "decA", "decB", "decStyle", "decPath", "vertices",
 ];
 
 fn main() {
