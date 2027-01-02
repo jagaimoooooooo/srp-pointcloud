@@ -11,6 +11,8 @@ fn main() {
             }
         }
     }
+    #[cfg(unix)]
+    allow_files();
     let work = std::pin::pin!(srp_convert::convert::run(args));
     // with threads nothing ever waits outside of a job, so the first poll goes through to the end
     match work.poll(&mut Context::from_waker(Waker::noop())) {
@@ -31,6 +33,23 @@ fn main() {
 #[cfg(not(target_family = "wasm"))]
 use std::future::Future;
 
+/// A conversion keeps all its inputs open, up to 256. Many systems, macOS too, let a process open only 256 files until it asks for more
+#[cfg(unix)]
+fn allow_files() {
+    extern "C" {
+        fn getrlimit(what: i32, limit: *mut u64) -> i32;
+        fn setrlimit(what: i32, limit: *const u64) -> i32;
+    }
+    // RLIMIT_NOFILE, and struct rlimit on 64-bit systems: the limit now, then the most it may be
+    let what = if cfg!(target_os = "linux") { 7 } else { 8 };
+    let mut l = [0u64; 2];
+    unsafe {
+        if getrlimit(what, l.as_mut_ptr()) == 0 && l[0] < 1024 && l[0] < l[1] {
+            l[0] = l[1].min(1024);
+            setrlimit(what, l.as_ptr()); // if it fails, opening a file says what is wrong
+        }
+    }
+}
 #[cfg(unix)]
 fn peak_kib() -> Option<u64> {
     extern "C" {

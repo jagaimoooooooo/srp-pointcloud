@@ -6,6 +6,10 @@ appended surveys, a flipped byte and a file that is cut off. usage: python3 test
 import base64, json, os, pathlib, signal, struct, subprocess, sys, tempfile, time, zlib
 import lazrs
 import numpy as np
+try:
+    import resource
+except ImportError:  # Windows
+    resource = None
 from las import LEN, NATIVE, PROG, body, bomb, load, make, pack
 
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'lib', 'node')  # verify.mjs and restore.mjs: the second reader
@@ -349,8 +353,13 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         check(f'layers restore source {i}', same(R, body(load(p('b.las')))))
     # as many layers as there can be: their trees have numbers up to 511 (#257)
     R = [make(p(f'n{i}.las'), 7, 0, 500 + i, 300) for i in range(256)]
+    if resource:  # as on macOS: a process may open 256 files until it asks for more
+        limit = resource.getrlimit(resource.RLIMIT_NOFILE)
+        resource.setrlimit(resource.RLIMIT_NOFILE, (256, limit[1]))
     r = run('convert', *[f'{i}={p(f"n{i}.las")}' for i in range(256)], p('n.srp'))
-    check('256 layers (#257)', r.returncode == 0 and intact(p('n.srp'))[0], r.stderr[-300:])
+    if resource:
+        resource.setrlimit(resource.RLIMIT_NOFILE, limit)
+    check('256 layers (#257)', *(intact(p('n.srp')) if r.returncode == 0 else (False, r.stderr[-300:])))
     if r.returncode == 0:
         n = [0] * 256
         for t in index(load(p('n.srp')))['trees']:
