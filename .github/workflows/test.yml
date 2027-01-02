@@ -44,7 +44,14 @@ jobs:
         run: cd viewer && grep '\.bin$' ../scripts/demo-data.sha256 | sha256sum --check
       - name: npm test（往復、読み取りコード、デモデータの一致）
         run: npm test
-      - name: npm run test:viewer（トップページ、比較の3形式、説明のページ、幅1280と390。CesiumJS を置く）
+      - name: 手持ちの点群を見るページの変換ツールを、WebAssemblyで作る
+        run: |
+          rustup target add wasm32-wasip1
+          npm run build:wasm
+      - name: npm run test:wasm（WebAssembly版の変換。Nodeでの往復と、ブラウザでの変換）
+        run: npm run test:wasm
+        timeout-minutes: 15 # 止まったままにしない
+      - name: npm run test:viewer（トップページ、比較の3形式、説明のページ、手持ちの点群のページ、幅1280と390。CesiumJS を置く）
         run: |
           npm run build:cesium
           npm run test:viewer

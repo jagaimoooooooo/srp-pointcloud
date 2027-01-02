@@ -1,6 +1,6 @@
 """The Rust converter must write the same bytes on every system, with any number of cores.
 
-usage: python3 test/same_output.py path/to/srp-convert
+usage: python3 test/same_output.py path/to/srp-convert (or to the WebAssembly module, .mjs)
 The input is made of whole numbers only, so it is the same everywhere too. If a change of the converter changes the file on purpose, put the new
 SHA-256 here.
 """
@@ -34,7 +34,7 @@ with tempfile.TemporaryDirectory(prefix='srp-same-') as T:
     bad = False
     for threads in (1, 4):
         out = os.path.join(T, f'{threads}.srp')
-        r = subprocess.run([os.path.abspath(sys.argv[1]), laz, out, f'--threads={threads}'], capture_output=True, text=True)
+        r = subprocess.run([*(['node'] if sys.argv[1].endswith('.mjs') else []), os.path.abspath(sys.argv[1]), laz, out, f'--threads={threads}'], capture_output=True, text=True)
         if r.returncode:
             sys.exit(r.stderr)
         with open(out, 'rb') as f:

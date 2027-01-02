@@ -1,12 +1,12 @@
 """The converter in a real browser: a conversion that fails keeps the older output of the same name and leaves nothing else behind.
 
-usage: python3 test/convert_web.py (first: sh lib/rust/wasm/build.sh)
+usage: python3 test/convert_web.py (first: npm run build:wasm)
 """
-import asyncio, base64, os, struct, sys, tempfile
+import asyncio, base64, hashlib, os, struct, subprocess, sys, tempfile
 import numpy as np
 from playwright.async_api import async_playwright
 from browser import launch, serve
-from las import make
+from las import NATIVE, make
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 GO = """async ([bytes, opts]) => {
@@ -31,6 +31,10 @@ async def main():
         make(path, 7, 0, 1, 3000)
         with open(path, 'rb') as f:
             small = f.read()
+        out = os.path.join(folder, 'out.srp')
+        subprocess.run([NATIVE, path, out], check=True, capture_output=True)
+        with open(out, 'rb') as f:
+            native = ','.join(str(v) for v in hashlib.sha256(f.read()).digest())
     big = bytearray(small) + struct.pack('<H16sHQ32s', 0, b'test', 7, 8000000, b'') + np.random.default_rng(1).bytes(8000000)
     struct.pack_into('<QI', big, 235, len(big) - 8000060, 1)  # the output is much larger than each of the files in between
     small, big = (base64.b64encode(b).decode() for b in (small, big))
@@ -43,6 +47,8 @@ async def main():
         cdp, origin = await page.context.new_cdp_session(page), base.rstrip('/')
         first = await go(small)
         check('a new output', first.get('name') == 'out.srp' and first['files'] == {'out.srp': first['sum']}, first)
+        check('the same bytes as from srp-convert', first.get('sum') == native, first)
+        check('more than one core is used', first.get('cores', 0) > 1 or os.cpu_count() == 1, first)
         one = await go(small, cores=1)
         check('one core gives the same, in place of the older one', one.get('sum') == first.get('sum') and one['files'] == first['files'], one)
         for room in (3000000, 6000000):  # no room for the output
@@ -97,5 +103,5 @@ async def main():
 
 
 if not os.path.isfile(os.path.join(ROOT, 'lib', 'rust', 'wasm', 'srp-convert.wasm')):
-    sys.exit('lib/rust/wasm/srp-convert.wasm is missing: sh lib/rust/wasm/build.sh')
+    sys.exit('lib/rust/wasm/srp-convert.wasm is missing: npm run build:wasm')
 asyncio.run(main())
