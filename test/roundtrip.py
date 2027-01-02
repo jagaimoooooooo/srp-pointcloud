@@ -607,9 +607,26 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
             before = names()
             r = prog(k('big.las'), k('old.srp'), size=2000000)
             check('no room for the output: the older file stays (#280)', r.returncode == 1 and load(k('old.srp')) == old and names() == before, r.stderr[-300:])
-            for name, out, says in (('a folder', 'sub', 'a folder has this name'), ('in no folder', 'none/a.srp', 'ENOENT')):
+            for name, out, says in (('a folder', 'sub', 'a folder has this name'), ('in no folder', 'none/a.srp', k('none/a.srp') + ': ENOENT')):
                 r = prog(k('in.las'), k(out))
                 check(f'an output that is {name} is refused first', r.returncode == 1 and says in r.stderr and not r.stdout and r.stderr.count('\n') == 1 and names() == before, r.stderr[-300:])
+            os.chmod(k('old.srp'), 0o440)
+            if not os.access(k('old.srp'), os.W_OK):  # root may write to everything
+                r = prog(k('in.las'), k('old.srp'))
+                check('a write-protected output is refused first', r.returncode == 1 and not r.stdout and load(k('old.srp')) == old and names() == before, r.stderr[-300:])
+            os.chmod(k('old.srp'), 0o640)
+            os.makedirs(k('other/sub'))  # ".." behind a linked folder
+            os.symlink('other/sub', k('dir'))
+            r = prog(k('in.las'), k('dir/../made.srp'))
+            check('an output behind a link with ".."', r.returncode == 0 and os.listdir(k('other')) != ['sub'] and load(k('other/made.srp')) == old and not os.path.exists(k('made.srp')), r.stderr[-300:])
+            for n in ('dir', 'other/made.srp'):
+                os.remove(k(n))
+            os.rmdir(k('other/sub'))
+            os.rmdir(k('other'))
+            r = prog('append', k('old.srp'), k('in.las'))
+            check('append says that it needs the program', r.returncode == 1 and 'needs the program' in r.stderr, r.stderr[-300:])
+            r = prog(k('in.las'), '/dev/stdout')
+            check('a pipe as the output is refused', r.returncode == 1 and 'a pipe cannot be the output' in r.stderr and not r.stdout, r.stderr[-300:])
             r = prog(k('in.las') + ',' + k('typo.las'), k('new.srp'))
             check('an input that is not there is named as it was given', r.returncode == 1 and k('typo.las') in r.stderr and names() == before, r.stderr[-300:])
             r = prog(k('in.las'), k('new.srp'), '--threads=24', files=1024)
