@@ -36,7 +36,8 @@ async def main():
     small, big = (base64.b64encode(b).decode() for b in (small, big))
     async with async_playwright() as p:
         browser, base = await launch(p), serve(ROOT)
-        page = await browser.new_page()
+        context = await browser.new_context()
+        page = await context.new_page()
         await page.goto(base + 'package.json')
         go = lambda data, **opts: page.evaluate(GO, [data, opts])
         cdp, origin = await page.context.new_cdp_session(page), base.rstrip('/')
@@ -66,6 +67,26 @@ async def main():
         again = await go(small)  # the next one takes the same other name
         check('the older output is open elsewhere: both stay', r.get('kept') == 'out.srp.new' and r['files'].get('out.srp') == before['out.srp'] and r['files'].get('out.srp.new') == first['sum'] and again['files'] == r['files'], r)
         await page.evaluate("busy.abort().then(() => navigator.storage.getDirectory()).then(d => d.removeEntry('out.srp.new').catch(() => {}))")
+        # two at once, and a tab that is closed on the way (#287)
+        two = await page.evaluate("""async bytes => { const { srpConvert } = await import('/lib/rust/wasm/convert-web.mjs'), f = new File([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))], 'a.las');
+          return Promise.all([{}, {}, { name: 'b.srp' }].map(o => srpConvert([f], o).then(r => r.file.arrayBuffer()).then(b => crypto.subtle.digest('SHA-256', b)).then(d => [...new Uint8Array(d)].join(), e => e.message))); }""", small)
+        check('two conversions to one name: the second is refused, another name is not', two == [first['sum'], 'out.srp: another conversion is making it', first['sum']], two)
+        await page.evaluate("navigator.storage.getDirectory().then(async d => { await d.removeEntry('b.srp'); await d.getDirectoryHandle('srp-mine', { create: true }); })")
+        tab = await context.new_page()
+        await tab.route('**/srp-convert.wasm', lambda route: None)  # never answered: this conversion does not end
+        await tab.goto(base + 'package.json')
+        await tab.evaluate('([bytes, go]) => { eval(go)([bytes, {}]); }', [small, GO])
+        names = "navigator.storage.getDirectory().then(async d => { const k = []; for await (const n of d.keys()) if (n.startsWith('srp-')) k.push(n); return k; })"
+        while len(await page.evaluate(names)) < 2:
+            await asyncio.sleep(.01)
+        r = await go(small, name='b.srp')
+        alive = await page.evaluate(names)
+        await tab.close()
+        left = await page.evaluate(names)
+        check('the folder of a conversion that is still running stays', len(alive) == 2 and 'error' not in r, [alive, r])
+        r = await go(small, name='b.srp')
+        check('the folder of a closed tab is removed by the next conversion, other folders are not', len(left) == 2 and await page.evaluate(names) == ['srp-mine'], [left, r])
+        await page.evaluate("navigator.storage.getDirectory().then(async d => { await d.removeEntry('b.srp'); await d.removeEntry('srp-mine'); })")
         await page.evaluate("delete FileSystemFileHandle.prototype.move")
         r = await go(small)
         check('a browser that cannot move files writes directly', r.get('sum') == first['sum'] and r['files'] == first['files'], r)
