@@ -35,7 +35,7 @@
     "test:docs": "node --test test/docs.test.mjs",
     "test:viewer": "node scripts/py.mjs test/viewer.py",
     "test:cesium": "node scripts/py.mjs test/cesium.py",
-    "test:wasm": "node scripts/py.mjs test/wasm.py",
+    "test:wasm": "npm run build:convert && npm run build:wasm && node scripts/py.mjs test/wasm.py",
     "metrics": "node bench/run.mjs",
     "bench:decode": "node bench/decode.mjs",
     "bench:load": "node scripts/build_cesium.mjs && node scripts/py.mjs bench/load.py",

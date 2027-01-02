@@ -72,6 +72,7 @@ npm run build:demo                     # 比較デモの点群（約280 MB）を
 npm run build:center                   # 中心部の点群（502 MB）を、公開されているLAZ 8ファイルから作る（数分）
 npm test                               # 全LAS形式の往復試験とデモデータの照合（Windowsでも動く）
 npm run build:wasm                     # 手持ちの点群のページ（viewer/open.html）の変換ツール。Rustの wasm32-wasip1 が要る
+npm run test:wasm                      # WebAssembly版の変換の往復と、ブラウザでの変換（Chromeと、上と同じRustの追加が必要）
 npm run test:viewer                    # ブラウザでサイトの全ページを表示（Chromeが必要）
 npm run metrics                        # 変換と、模擬回線での表示の計測
 npm run build:codec && npm run build:cesium   # lib/core/codec.c を変えた後

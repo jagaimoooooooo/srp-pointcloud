@@ -31,7 +31,7 @@ target/release/srp-convert restore output.srp back.las [番号]   # 1つの元�
 
 - 3つの点群とも、八分木、表示用の点、精密座標、強度と分類の符号が、Node版とバイト単位で同じ。違うのはdeflateのライブラリ（zlibとlibdeflate）を通る部分だけ
 - 3つの点群とも、`verify.mjs` で全点一致。`restore.mjs` でLASに戻し、全レコードの全バイトが元と一致（並び順を除く）
-- `test/roundtrip.py` に全部合格：`npm test`（作った `srp-convert` を使う。ほかのビルドは `SRP_CONVERT` で渡す）
+- `test/roundtrip.py` に全部合格：`npm test`（作った `srp-convert` を使う。ほかのビルドは `SRP_CONVERT` で渡す）。WebAssembly版は `npm run test:wasm` で、ブラウザでの変換と一緒に試す
 - ビューワーで、Node版の出力と同じ画面になり、点の属性も読める。索引を分割したファイルも表示できる
 - コア数（静岡で1と4、Autzenで2と4）、GCCとclang、SSE4.1を使う版と使わない版で、出力が同じ
 
