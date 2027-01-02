@@ -208,6 +208,9 @@ async def main():
             check('points far above the others are there when nothing else is in view, and the others are not read (#237)', r['done'] and not r['bad'] and 29000 <= r['shown'] < 38000, r)
             r = await page.evaluate(SHOW, [{'layers': ['new']}, .0001])
             check('one layer alone', r['done'] and not r['bad'] and r['shown'] == 30000, r)
+            r = await page.evaluate("""async () => { const real = window.fetch; let give, asked; const later = new Promise(ok => { give = ok; }), head = new Promise(ok => { asked = ok; }); window.fetch = (u, o) => { if (/a\\.srp$/.test(u)) asked(true); return real(u, o); };
+              try { const p = M.SrpSource.open('a.srp', { Cesium: later, project: M.japanPlane(8) }), early = await Promise.race([head, new Promise(ok => setTimeout(ok, 10000, false))]); give(Cesium); const s = await p, t = await s.tileset(), r = [early, t instanceof Cesium.Cesium3DTileset]; t.destroy(); s.destroy(); return r; } finally { window.fetch = real; } }""")
+            check('the file is read before CesiumJS is there (#244)', r == [True, True], r)
             r = await page.evaluate(SHOW, [{'attributes': 'class'}, .0001])
             check('with the class: Cesium shows all points', r['done'] and not r['bad'] and r['shown'] == r['total'] == 100000, r)
             r = await page.evaluate(SHOW, [{}, 20])
