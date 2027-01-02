@@ -1,5 +1,5 @@
-// PreToolUse hook (.claude/settings.json): stops `gh pr create` and the GitHub MCP create_pull_request when the PR body has no review record (REVIEW.md).
-// Drafts and --help pass. Reads the hook's JSON from stdin; on a missing record it answers "deny" with the reason, so Claude reviews first.
+// PreToolUse hook (.claude/settings.json, and .codex/hooks.json for Codex): stops `gh pr create` and the GitHub MCP create_pull_request when the PR body has no review record (REVIEW.md).
+// Drafts and --help pass. Reads the hook's JSON from stdin; on a missing record it answers "deny" with the reason, so the agent reviews first.
 import { execFileSync } from 'node:child_process'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const { check } = await import(pathToFileURL(path.join(root, 'scripts', 'review-check.mjs')).href);

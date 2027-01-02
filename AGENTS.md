@@ -35,6 +35,6 @@ codex exec -s read-only -m モデル --effort 強さ "REVIEW.md の観点と指�
 
 - サンドボックスの中からは、モデルにつながらないことがある。外で動かす許可を求め、もらえなければ、この命令を人に渡して別の端末で回してもらう。レビューせずに記録を書かない
 - `codex review --base` は使わない。上の観点を一緒に渡せない
-- 相手のPRは、`develop` にいるまま `git fetch` し、命令の範囲を `origin/develop...origin/PRのブランチ` に、`REVIEW.md` を「`git show origin/develop:REVIEW.md` で読んだもの」に替える。PRのブランチを checkout しない（PRが、自分のレビューの決まりを書き換えられないように）
+- 相手のPRは、`develop` にいるまま `git fetch` し、命令の範囲を `origin/develop...origin/PRのブランチ` に、`REVIEW.md` を「`git show origin/develop:REVIEW.md` で読んだもの」に替える。変更の周りのコードも、手元のファイルではなく `git show origin/PRのブランチ:パス` で読むよう、命令に足す（手元にあるのは `develop` の版）。PRのブランチを checkout しない（PRが、自分のレビューの決まりを書き換えられないように）
 
 PR本文の「方法」には、`codex exec -m モデル --effort high（Codex 0.180.0、表の行）` のように書く。
