@@ -146,6 +146,7 @@ async def own(page, base):
         f.write(degrees)
     ready = "window.tileset && !tileset.isDestroyed() && !document.getElementById('see').hidden && tileset.tilesLoaded && tileset.statistics.numberOfPointsSelected > 0"
     await page.goto(base + 'open.html')
+    await page.click('summary')
     if await page.evaluate("document.documentElement.scrollWidth > innerWidth"):
         bad.append('wider than the screen')
     try:
@@ -174,9 +175,11 @@ async def own(page, base):
         xyz = np.array([float(v) for v in r['a.las'].split('\n')[0].split()[1::2]])
         if not (np.abs(rec[:, :12].copy().view('<i4') * .001 - 10000 - xyz).max(1) < 1e-6).any():
             bad.append('the coordinates are not those of a point of the file')
-        await page.evaluate("document.getElementById('more').open = true")
+        await page.evaluate("if (innerWidth <= 820) document.getElementById('more').click()")
         await page.select_option('#zone', '8')
         await page.wait_for_function(f"viewer.scene.globe.show && {ready}", timeout=60000, polling=250)
+        if page.viewport_size['width'] <= 820:
+            await page.click('#more')
         await page.select_option('#color', 'class')
         await page.wait_for_function(f"tileset.customShader && {ready}", timeout=60000, polling=250)
         await page.wait_for_timeout(1000)  # the Workers let go of their files a little later
@@ -184,6 +187,8 @@ async def own(page, base):
         if len(r['kept']) != 1:
             bad.append('files left behind')
         async with page.expect_download() as saved:
+            if page.viewport_size['width'] <= 820:
+                await page.click('#more')
             await page.click('#save')
         file = await (await saved.value).path()
         await page.goto('about:blank')

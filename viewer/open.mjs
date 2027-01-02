@@ -2,22 +2,23 @@
 import { lasHeader, inDegrees, zoneOf, coresFor, extent, decimals, serve } from './local.mjs';
 import { Points } from './points.mjs'; import { readHeader, HEADER } from './cesium/vendor/lib/core/format.mjs';
 const $ = id => document.getElementById(id), phone = Math.min(innerWidth, innerHeight) < 560 || (navigator.deviceMemory || 8) < 4, man = n => n < 1e4 ? n.toLocaleString('ja-JP') + '点' : (n / 1e4).toLocaleString('ja-JP', { maximumFractionDigits: n < 1e6 ? 1 : 0 }) + '万点', size = b => b < 1e9 ? (b / 1e6).toFixed(b < 1e8 ? 1 : 0) + ' MB' : (b / 1e9).toFixed(1) + ' GB';
-const CLASS = { 0: '未処理', 1: '未分類', 2: '地表', 3: '低い植生', 4: '中くらいの植生', 5: '高い植生', 6: '建物', 7: '低いノイズ', 9: '水面', 10: '鉄道', 11: '道路', 17: '橋', 18: '高いノイズ' }, FIRST = '点を選ぶと、元の座標と属性を表示します';
+const CLASS = { 0: '未処理', 1: '未分類', 2: '地表', 3: '低い植生', 4: '中くらいの植生', 5: '高い植生', 6: '建物', 7: '低いノイズ', 9: '水面', 10: '鉄道', 11: '道路', 17: '橋', 18: '高いノイズ' }, FIRST = '点を押すと値が出ます';
 const say = (text, bad = false) => { $('say').textContent = text; $('say').classList.toggle('bad', bad); };
-$('sse').value = phone ? '4' : '2.5'; $('more').open = !phone; for (let i = 1; i < 20; i++) $('zone').append(new Option(`平面直角座標系 ${i}系`, i));
+$('sse').value = phone ? '4' : '2.5'; const settings = on => { $('see').classList.toggle('open', on); $('more').setAttribute('aria-expanded', on); $('more').textContent = on ? '閉じる' : '設定'; }; $('more').onclick = () => settings(!$('see').classList.contains('open')); // on a phone the settings take the place of the points
+for (let i = 1; i < 20; i++) $('zone').lastElementChild.append(new Option(`${i}系`, i));
 
 // ---------- the converted files lie in the private folder of the site (OPFS). Those of earlier visits go, unless another tab of this page is open
 const cleaned = (async () => { const root = await navigator.storage?.getDirectory?.(); if (!root || !navigator.locks) return; await navigator.locks.request('srp-open', { ifAvailable: true }, async free => { if (free) for await (const name of root.keys()) if (name.startsWith('srp-')) await drop(name); });
   await new Promise(ok => navigator.locks.request('srp-open', { mode: 'shared' }, () => { ok(); return new Promise(() => {}); })); })().catch(() => {});
-const STEPS = [['read', '点を読んでいます'], ['thinned', '粗い順に並べています'], ['modelled', '縮め方を決めています'], ['encoded', '書き出しています']];
+const STEPS = ['read', 'thinned', 'modelled', 'encoded']; // the words that the converter says at the end of each step
 async function convert(list, heads) { // -> File
-  if (!navigator.storage?.getDirectory) throw new Error('このブラウザは変換に使う保存領域（OPFS）に対応していないか、プライベートブラウズで使えなくなっています'); await cleaned;
+  if (!navigator.storage?.getDirectory) throw new Error('このブラウザかプライベートブラウズでは変換できません'); await cleaned;
   const count = heads.reduce((n, h) => n + h.count, 0), need = heads.reduce((n, h) => n + h.count * h.length * 2.5, 0) + list.reduce((n, f) => n + f.size, 0) * 1.3, { quota = Infinity, usage = 0 } = await navigator.storage.estimate?.() ?? {};
-  if (need > quota - usage) throw new Error(`変換の途中で約${size(need)}の空きが要りますが、このブラウザが使えるのは${size(Math.max(0, quota - usage))}です。変換ツールsrp-convertなら変換できることがあります`);
+  if (need > quota - usage) throw new Error(`空きが足りません。約${size(need)}要り、使えるのは${size(Math.max(0, quota - usage))}です`);
   const { srpConvert } = await import('./convert/convert-web.mjs').catch(() => { throw new Error('変換の部品を読めません'); });
   const cores = coresFor(count, { cores: navigator.hardwareConcurrency, gigabytes: navigator.deviceMemory || (phone ? 2 : 8) }), name = `srp-${crypto.randomUUID()}.srp`, t0 = performance.now(); let at = 0;
-  const tell = () => say(`${man(count)}を変換中（${at + 1}/${STEPS.length}）。${STEPS[at][1]}。${Math.round((performance.now() - t0) / 1000)}秒`), timer = setInterval(tell, 500); tell();
-  try { const { file } = await srpConvert(list, { name, cores, log: line => { const i = STEPS.findIndex(([word]) => line.split(' ')[1] === word); if (i >= 0 && i < STEPS.length - 1) { at = i + 1; tell(); } } }); return { file, name, note: `、変換${((performance.now() - t0) / 1000).toFixed(1)}秒` }; } catch (x) { drop(name); throw x; } finally { clearInterval(timer); } }
+  const tell = () => say(`変換中 ${at + 1}/${STEPS.length}、${Math.round((performance.now() - t0) / 1000)}秒`), timer = setInterval(tell, 500); tell();
+  try { const { file } = await srpConvert(list, { name, cores, log: line => { const i = STEPS.indexOf(line.split(' ')[1]); if (i >= 0 && i < STEPS.length - 1) { at = i + 1; tell(); } } }); return { file, name }; } catch (x) { drop(name); throw x; } finally { clearInterval(timer); } }
 
 // ---------- CesiumJS is large: it is asked for when a file was chosen
 let cesium, viewer, PAINT; const load = () => cesium ??= new Promise((ok, no) => { window.CESIUM_BASE_URL = 'cesium/vendor/cesium/'; const fail = why => { cesium = null; no(new Error(why)); }; document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'cesium/vendor/cesium/Widgets/widgets.css' }), Object.assign(document.createElement('script'), { src: 'cesium/vendor/cesium/Cesium.js', onload: () => window.Cesium ? ok(Cesium) : fail('CesiumJSが動きません'), onerror: () => fail('CesiumJSを読めません') })); });
@@ -27,9 +28,9 @@ function stage() { if (viewer) return; viewer = new Cesium.Viewer('map', { baseL
     fragmentShaderText: 'void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) { float c = floor(v_class + .5); material.diffuse = c == 2. ? vec3(.35, .2, .1) : c >= 3. && c <= 5. ? vec3(.05, .4, .1) : c == 6. ? vec3(.7, .2, .06) : c == 9. ? vec3(.05, .2, .6) : vec3(.4); }' };
   viewer.screenSpaceEventHandler.setInputAction(async ({ position }) => { if (!now) return; const { srp } = now, n = ++asked, tell = t => { if (n === asked) $('info').textContent = t; }, unit = now.zone ? ' m' : ''; tell('読んでいます');
     try { const place = q => { const H = srp.parts[q.part], [x, y, z] = q.xyz.map((v, a) => v.toFixed(decimals(H.scale[a], H.offset[a]))); return `${now.zone ? '東' : 'X'} ${x}  ${now.zone ? '北' : 'Y'} ${y}  ${now.zone ? '標高' : 'Z'} ${z}${unit}\n`; }, hit = await srp.pick(viewer.camera.getPickRay(position), { onPoint: q => tell(place(q) + '属性を読んでいます') }); if (!hit) return tell('ここには点がありません'); const a = hit.attributes;
-      tell(`${place(hit)}${CLASS[a.class] || '分類 ' + a.class}、強度 ${a.intensity}、リターン ${a.returnNumber}/${a.numberOfReturns}\nコース ${a.source}、GPS時刻 ${a.gps?.toFixed(4) ?? 'なし'}`); } catch (x) { tell(`属性を読めませんでした（${x.message}）`); } }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+      tell(`${place(hit)}${CLASS[a.class] || '分類 ' + a.class}、強度 ${a.intensity}、リターン ${a.returnNumber}/${a.numberOfReturns}\nコース ${a.source}、GPS ${a.gps?.toFixed(4) ?? 'なし'}`); } catch (x) { tell(`属性を読めませんでした（${x.message}）`); } }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
   viewer.screenSpaceEventHandler.removeInputAction(Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
-  setInterval(() => { if (now) $('net').textContent = `${man(now.tileset.statistics.numberOfPointsSelected)}を表示${now.tileset.tilesLoaded ? '' : '、読み込み中'}`; }, 400); }
+  setInterval(() => { if (now) { $('net').firstElementChild.textContent = man(now.tileset.statistics.numberOfPointsSelected); $('net').lastElementChild.textContent = `/ ${man(now.points)}${now.tileset.tilesLoaded ? '' : '、読み込み中'}`; } }, 400); }
 // no points of the file on the globe: metres round longitude 0, latitude 0, where a degree has these lengths
 const flat = ([cx, cy]) => ([x, y]) => [(x - cx) / 111319.4908, (y - cy) / 110574.2758];
 let now = null, asked = 0, map = null; // now: what is on the screen
@@ -38,30 +39,30 @@ async function look(file) { const { url, free } = serve(file); try { const s = a
     for (let { next } = H; next;) { const h = readHeader(new Uint8Array(await file.slice(next, next + HEADER).arrayBuffer()), next); for (const a of [0, 1, 2]) { box[a][0] = Math.min(box[a][0], h.min[a] * h.scale[a] + h.offset[a]); box[a][1] = Math.max(box[a][1], h.max[a] * h.scale[a] + h.offset[a]); } next = h.next; } // surveys that were appended
     return { H, box, dark /* no colours in it */, head: { scale: H.scale, min: low, max: H.max.map((v, a) => v * H.scale[a] + H.offset[a]) } }; } finally { free(); } }
 /** shows a file with the settings of the panel. move: also brings the camera to it */
-async function show(file, seen, move) { const C = await load(), { SrpSource, japanPlane } = await import('./cesium/vendor/lib/cesium/srp-cesium.mjs'); $('see').hidden = false; stage(); const { scene } = viewer, zone = +$('zone').value, { box } = seen, mid = box.map(([a, b]) => (a + b) / 2), ground = box[2][0], project = zone ? japanPlane(zone) : flat(mid), [lon, lat] = project(mid);
+async function show(file, seen, move) { const C = await load(), { SrpSource, japanPlane } = await import('./cesium/vendor/lib/cesium/srp-cesium.mjs'); $('see').hidden = false; settings(false); stage(); const { scene } = viewer, zone = +$('zone').value, { box } = seen, mid = box.map(([a, b]) => (a + b) / 2), ground = box[2][0], project = zone ? japanPlane(zone) : flat(mid), [lon, lat] = project(mid);
   if (!(lon > 120 && lon < 156 && lat > 19 && lat < 47) && zone) throw new Error(`${zone}系では日本の外になります`);
   const { url, free } = serve(file), byClass = $('color').value === 'class'; let srp, tileset;
   try { srp = await SrpSource.open(url, { Cesium: C, project, geoid: -ground, attributes: byClass && 'class' }); tileset = await srp.tileset({ maximumScreenSpaceError: +$('sse').value, cacheBytes: phone ? 128e6 : 512e6, maximumCacheOverflowBytes: phone ? 64e6 : 256e6 }); } catch (x) { srp?.destroy(); free(); throw x; }
   if (byClass) tileset.customShader = new C.CustomShader(PAINT); tileset.tileFailed.addEventListener(e => { $('info').textContent = `読み込めない部分がありました（${e.message}）`; });
   close(); scene.globe.show = scene.skyAtmosphere.show = !!zone;
   if (zone && !map) { const tiles = new C.UrlTemplateImageryProvider({ url: 'https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png', maximumLevel: 18, credit: new C.Credit('<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル（標準地図）</a>', true) }); map = Object.assign(viewer.imageryLayers.addImageryProvider(tiles), { brightness: .5, saturation: .5 }); tiles.errorEvent.addEventListener(() => {}); } if (!zone && map) { viewer.imageryLayers.remove(map); map = null; }
-  now = { srp, tileset, free, zone }; scene.primitives.add(tileset); Object.assign(window, { viewer, srp, tileset }); $('info').textContent = FIRST;
-  const r = Math.max(Math.hypot(...box.map(([a, b]) => b - a)) / 2, .5); scene.screenSpaceCameraController.minimumZoomDistance = Math.min(5, r / 50); if (move) viewer.camera.flyToBoundingSphere(new C.BoundingSphere(C.Cartesian3.fromDegrees(lon, lat, mid[2] - ground), r), { duration: 0, offset: new C.HeadingPitchRange(.35, -.6, r * (innerWidth < innerHeight ? 3 : 2.3)) }); }
+  now = { srp, tileset, free, zone, points: srp.parts.reduce((n, H) => n + H.points, 0) }; scene.primitives.add(tileset); Object.assign(window, { viewer, srp, tileset }); $('info').textContent = FIRST;
+  const r = Math.max(Math.hypot(...box.map(([a, b]) => b - a)) / 2, .5); scene.screenSpaceCameraController.minimumZoomDistance = Math.min(5, r / 50); if (move) viewer.camera.flyToBoundingSphere(new C.BoundingSphere(C.Cartesian3.fromDegrees(lon, lat, mid[2] - ground), r), { duration: 0, offset: new C.HeadingPitchRange(.35, -.6, r * (viewer.canvas.clientWidth < viewer.canvas.clientHeight ? 3 : 2.3)) }); }
 function close() { asked++; if (!now) return; viewer.scene.primitives.remove(now.tileset); now.srp.destroy(); now.free(); now = null; }
 
 // ---------- from the chosen files to the screen
 let busy = false, shown = null, later = null; // shown: the file on the screen, what look() says of it, and the settings that worked. later: files that came while the settings were changing
 const save = (a, file, name) => { URL.revokeObjectURL(a.href); a.href = URL.createObjectURL(file); a.download = name + '.srp'; }, why = x => `開けませんでした（${x.message.replace(/\/in\/\d+\//g, '')}）`;
-const degrees = () => { throw new Error('座標が経緯度（度）の点群は、まだ表示できません。平面直角座標系やUTMなど、メートルの座標に直してから開いてください'); };
-async function open(list) { if (!list.length) return; if (busy) { later = list; return; } busy = true; let heads, made = null; const srp = list.length === 1 && /\.srp$/i.test(list[0].name), name = list[0].name.replace(/(\.copc)?\.(la[sz]|srp)$/i, '');
+const degrees = () => { throw new Error('経緯度の座標は未対応です。メートルの座標に直してください'); };
+async function open(list) { if (!list.length) return; if (busy) { later = list; return; } busy = true; if (!now) say('準備中'); let heads, made = null; const srp = list.length === 1 && /\.srp$/i.test(list[0].name), name = list[0].name.replace(/(\.copc)?\.(la[sz]|srp)$/i, '');
   try { heads = srp ? [] : await Promise.all(list.map(lasHeader)); if (heads.includes(null)) throw new Error(`${list[heads.indexOf(null)].name}はLASでもLAZでもありません${list.some(f => /\.srp$/i.test(f.name)) ? '。SRPは1つずつ開いてください' : ''}`); if (heads.some(inDegrees)) degrees();
-  } catch (x) { busy = false; if (now) { asked++; $('info').textContent = why(x); } else say(why(x), true); return; } // what is on the screen stays there
-  close(); $('see').hidden = $('pick').hidden = $('hint').hidden = $('keep').hidden = true; $('start').hidden = $('stop').hidden = false; say('ファイルを確かめています');
-  try { load().catch(() => {}); /* show() says why */ made = srp ? { file: list[0], note: '' } : await convert(list, heads); say('表示の準備をしています'); const seen = await look(made.file); if (inDegrees(seen.head)) degrees();
+  } catch (x) { busy = false; if (now) { settings(false); asked++; $('info').textContent = why(x); } else say(why(x), true); return; } // what is on the screen stays there
+  close(); $('see').hidden = $('pick').hidden = $('hint').hidden = $('keep').hidden = true; $('start').hidden = $('stop').hidden = false; say('準備中');
+  try { load().catch(() => {}); /* show() says why */ made = srp ? { file: list[0] } : await convert(list, heads); say('表示中'); const seen = await look(made.file); if (inDegrees(seen.head)) degrees();
     const { info } = seen.H, zone = zoneOf(info), from = list.reduce((n, f) => n + f.size, 0), color = seen.dark ? 'class' : 'own';
-    $('color').options[0].text = info.color.from === 'rgb' ? '写真の色' : '強度'; $('color').options[0].disabled = seen.dark; $('color').value = color; for (const o of $('zone').options) if (+o.value) o.text = `平面直角座標系 ${o.value}系${+o.value === zone ? '（ファイルの記録）' : ''}`; $('zone').value = '0';
-    await show(made.file, seen, true); const points = now.srp.parts.reduce((n, H) => n + H.points, 0); if (shown?.stored) drop(shown.stored); shown = { file: made.file, seen, stored: made.name, color, zone: '0' }; if (seen.dark) $('info').textContent = '色も強度も入っていないので、分類の色で表示しています';
-    $('name').textContent = list.length > 1 ? `${name} ほか${list.length - 1}ファイル` : name; $('size').textContent = srp ? `SRP ${size(from)}、${man(points)}` : `${man(points)}、${size(from)}からSRPの${size(made.file.size)}に${made.note}`; $('save').hidden = srp; save($('save'), made.file, name); $('start').hidden = true; say('');
+    $('color').options[0].text = info.color.from === 'rgb' ? '写真の色' : '強度'; $('color').options[0].disabled = seen.dark; $('color').value = color; for (const o of $('zone').options) if (+o.value) o.text = `${o.value}系${+o.value === zone ? '（ファイルの記録）' : ''}`; $('zone').value = '0';
+    await show(made.file, seen, true); if (shown?.stored) drop(shown.stored); shown = { file: made.file, seen, stored: made.name, color, zone: '0' }; if (seen.dark) $('info').textContent = '色が無いので、分類で表示しています';
+    $('name').textContent = $('name').title = name; $('size').textContent = srp ? size(from) : `${size(made.file.size)}（元は${list.length > 1 ? list.length + 'ファイル、' : ''}${size(from)}）`; $('save').hidden = srp; save($('save'), made.file, name); $('start').hidden = true; say('');
   } catch (x) { console.warn(x); close(); $('see').hidden = true; say(why(x), true); if (made?.name) { $('keep').hidden = false; save($('keep').firstElementChild, made.file, name); } // converted, but not shown: it can still be saved
     else if (shown) try { $('color').options[0].disabled = shown.seen.dark; $('color').value = shown.color; $('zone').value = shown.zone; await show(shown.file, shown.seen, true); $('start').hidden = true; $('info').textContent = why(x); } catch { close(); $('see').hidden = true; } // back to what was there
   } finally { busy = false; later = null; $('pick').hidden = $('hint').hidden = false; $('stop').hidden = true; } }
