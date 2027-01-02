@@ -72,7 +72,6 @@ typography:
     lineHeight: 1.8
 rounded:
   none: 0px
-  sm: 4px
 spacing:
   section: clamp(88px, 10vw, 150px)
   gutter: max(16px, 3.2vw)
@@ -99,11 +98,6 @@ components:
   file-map:
     backgroundColor: "{colors.tile-2}"
     textColor: "{colors.primary}"
-  floating-panel:
-    backgroundColor: "color-mix(in oklch, oklch(18.5% 0.027 245) 90%, transparent)"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.sm}"
-    padding: 12px 16px
 ---
 
 # SRPのデザイン
@@ -146,15 +140,16 @@ CesiumJSの地図のページの地球の色（`#2b3a47`）と分類色は、`vi
 - 中央寄せで最大 `page-max`、左右の余白は `gutter`、節の間は `section`
 - 点群の画面（トップの最初の画面、しくみの図、`compare.html`）は、画面の幅と高さをいっぱいに使う
 - 2列と3列は820px以下で1列にする。`compare.html` は700px未満で3つの画面を縦に並べ、820px以下で設定を「設定」ボタンの中に入れる
+- `viewer/cesium/` は、点群と操作欄を罫線で分け、点群の上に出典のほかは重ねない。820px以下では、点の値を下に、設定を「設定」ボタンの中に置く
 - 横スクロールを出さない。幅1280と390で確かめる
 
 ## Elevation & Depth
 
-影は使いません。区切りは地の色の違い（deep、tile）と1pxの罫線（rule）で示します。点群に文字を重ねる所には、地の色から透明へのぼかしか `floating-panel`（90%の紺）を敷いて、読みやすくします。
+影は使いません。区切りは地の色の違い（deep、tile）と1pxの罫線（rule）で示します。点群に文字を重ねる所には、地の色から透明へのぼかしを敷いて、読みやすくします。
 
 ## Shapes
 
-ボタン、帯、画像は角を丸めません。4pxの角丸を付けるのは、`viewer/cesium/` の地図に重ねる操作部だけです。点は丸く描きます。
+ボタン、帯、画像は角を丸めません。点は丸く描きます。
 
 ## Motion & Micro-interaction
 
@@ -192,5 +187,5 @@ CesiumJSの地図のページの地球の色（`#2b3a47`）と分類色は、`vi
 - 色は変数を使い、ページに色の値を直接書かない（WebGLの色は、上の「Colors」の場所だけ）
 - 画像は実データの描画を使い、どのデータかを `figcaption` か出典に書く
 - ボタン、select、range は高さ44px以上にする
-- 影、大きな角丸、アイコンの飾り、同じ形のカードの並びを使わない
+- 影、角丸、点群の上に浮かせた半透明のパネル、アイコンの飾り、同じ形のカードの並びを使わない
 - 文字と地の対比は WCAG AA（本文で4.5:1、大きな文字で3:1）を保つ
