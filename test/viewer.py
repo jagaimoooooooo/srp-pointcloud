@@ -117,19 +117,32 @@ async def centre(page, base):
     return r, [w for w, wrong in {'points and a click': 'error' in r, 'tiles failed': r['failed'] != 0}.items() if wrong]
 
 
+async def blind(page, base):
+    """viewer/cesium/ in a browser without WebGL: it says so, and no decoder worker stays behind (#269)"""
+    await page.add_init_script("{ const real = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...o) { return /webgl/.test(kind) ? null : real.call(this, kind, ...o); }; } { const Real = Worker; window.alive = new Set(); window.made = 0; window.Worker = class extends Real { constructor(...o) { super(...o); window.made++; window.alive.add(this); } terminate() { window.alive.delete(this); super.terminate(); } }; }")
+    await page.goto(base + 'cesium/')
+    r = {}
+    try:
+        await page.wait_for_function("document.getElementById('net').textContent.includes('WebGLが使えない') && !document.getElementById('info').textContent && made && !alive.size", timeout=60000, polling=250)
+    except Exception as e:
+        r['error'] = str(e)[:200]
+    r.update(await page.evaluate("({ made, alive: alive.size, net: document.getElementById('net').textContent })"))
+    return r, ['no WebGL'] if 'error' in r else []
+
+
 async def main():
     if not os.path.isfile(os.path.join(PUBLIC, 'cesium', 'vendor', 'cesium', 'Cesium.js')):
         sys.exit('viewer/cesium/vendor/ is missing: npm run build:cesium')
     errors, bad, base = [], [], serve()
     async with async_playwright() as p:
         for width, height in ((1280, 800), (390, 844)):
-            for check in (entry, explain, compare, centre):
-                if check is centre and not os.path.isfile(os.path.join(PUBLIC, HOME)):
-                    print(f'centre: skipped, {HOME} is not in viewer/')
+            for check in (entry, explain, compare, centre, blind):
+                if check in (centre, blind) and not os.path.isfile(os.path.join(PUBLIC, HOME)):
+                    print(f'{check.__name__}: skipped, {HOME} is not in viewer/')
                     continue
                 browser = await launch(p)
                 page = await browser.new_page(viewport={'width': width, 'height': height})
-                page.on('pageerror', lambda e: errors.append(str(e)))
+                page.on('pageerror', lambda e, check=check: check is blind and 'WebGL' in str(e) or errors.append(str(e)))
                 r, wrong = await check(page, base)
                 print(f'{check.__name__} ({width}px)', r, sep='\n  ')
                 bad += [f'{check.__name__} {width}px: {w}' for w in wrong]
