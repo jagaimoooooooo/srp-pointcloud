@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|mcp__.*create_pull_request",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"import(require('url').pathToFileURL(require('child_process').execSync('git rev-parse --show-toplevel').toString().trim()+'/.claude/hooks/pr-gate.mjs'))\"",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}

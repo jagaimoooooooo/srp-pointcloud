@@ -1,14 +1,14 @@
 # レビューの決まり
 
-PRを出す前に、出す人（とそのAI）が自分でレビューする。結果をPR本文の「## レビュー」に書く。書いていないPRは、自動チェック（`.github/workflows/review.yml`）が落ち、マージできない。Claude Codeでは、レビューの記録が無いと `gh pr create` も止まる（`.claude/hooks/pr-gate.mjs`）。`gh api` で作るPR（クラウドのClaude Codeなど）はこの止め方を通らないが、自動チェックは同じように効く。
+PRを出す前に、出す人（とそのAI）が自分でレビューする。結果をPR本文の「## レビュー」に書く。書いていないPRは、自動チェック（`.github/workflows/review.yml`）が落ち、マージできない。Claude Codeでは、レビューの記録が無いと `gh pr create` も止まる（`.claude/hooks/pr-gate.mjs`。Codexも、hookを許可していれば同じ）。`gh api` で作るPR（クラウドのClaude Codeなど）はこの止め方を通らないが、自動チェックは同じように効く。
 
 ## 手順
 
-1. Claude Code 2.1.339以上で `/code-review 強さ --include-nits --include-pre-existing origin/develop...HEAD` を通す。Opus 5.5以降は「既存」と「小さい」が既定で隠れるため、2つの指定を省かない（指摘とトークンが増えることがある）。強さは下の表で、変えた場所のうち一番強いものにする。生成物を除いて400行を超えるPRは1段上げる（highまで）。強さを決めるためにエージェントは立てない。モデルは Opus で回す（Haiku や Sonnet ではレビューしない）。ほかのAIなら、下の観点を全部渡して見てもらう
+1. Claude Code 2.1.339以上で `/code-review 強さ --include-nits --include-pre-existing origin/develop...HEAD` を通す。Opus 5.5以降は「既存」と「小さい」が既定で隠れるため、2つの指定を省かない（指摘とトークンが増えることがある）。強さは下の表で、変えた場所のうち一番強いものにする。生成物を除いて400行を超えるPRは1段上げる（highまで）。強さを決めるためにエージェントは立てない。モデルは Opus で回す（Haiku や Sonnet ではレビューしない）。Codexなら `AGENTS.md` の「レビュー」の命令で回す。ほかのAIなら、下の観点を全部渡して見てもらう
 
 | 強さ | 変えた場所 |
 | --- | --- |
-| `high` | 形式（`format/`、`lib/core/`）、変換ツール（`lib/rust/`）、検査と復元（`lib/node/`）、版上げ、決まりの文書（`CONTRIBUTING.md`、`REVIEW.md`、`.claude/CLAUDE.md`、`.claude/routines/`。この表も含む）、ほかのファイルでも、マージ・push・承認・レビューの決まりに触れるもの（`.github/CODEOWNERS`、`.github/pull_request_template.md`、`.claude/settings.json`、`docs/dev-process.md` など） |
+| `high` | 形式（`format/`、`lib/core/`）、変換ツール（`lib/rust/`）、検査と復元（`lib/node/`）、版上げ、決まりの文書（`CONTRIBUTING.md`、`REVIEW.md`、`.claude/CLAUDE.md`、`.claude/routines/`、`AGENTS.md`。この表も含む）、ほかのファイルでも、マージ・push・承認・レビューの決まりに触れるもの（`.github/CODEOWNERS`、`.github/pull_request_template.md`、`.claude/settings.json`、`.codex/`、`docs/dev-process.md` など） |
 | `medium` | 上に入らないコード（`lib/`、`viewer/`、`bench/`、`scripts/`、`test/`、`examples/`）、自動化（`.github/`、`.claude/` の `hooks/` と `settings.json`、`package.json`）、リポジトリ直下の設定（`package-lock.json`、`requirements-dev.txt`、`.gitignore`、`.gitattributes` など）、`docs/metrics.md`、上に入らない文書 |
 
 2. 下の観点を、変えた場所に関係するものだけ見る。見た観点の番号をPR本文に書く
@@ -83,7 +83,7 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 ### H. 文書
 
 - H1. 日本語で短いか。数字は測ったものか（見積もりなら、そう書く）
-- H2. 決まりを変えたなら、`CONTRIBUTING.md`、`REVIEW.md`、`.claude/CLAUDE.md` の食い違いが無いか
+- H2. 決まりを変えたなら、`CONTRIBUTING.md`、`REVIEW.md`、`.claude/CLAUDE.md`、`AGENTS.md` の食い違いが無いか
 
 ## 人の承認なしでマージしてよいか
 
@@ -99,7 +99,7 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 | 例（`examples/`） | 版を上げる変更 |
 | | 変換ツール（`lib/rust/`。`README.md` を除く） |
 | ビューワーの文言や見た目の小さな修正 | 自動化（`.github/`）、依存（`package.json`、`Cargo.toml`）、デモデータ（`scripts/demo-data.sha256`、Releases） |
-| 試しの実装（`exp/` ブランチ、`lib/` に入らないもの） | 決まりの文書（`CONTRIBUTING.md`、`REVIEW.md`、`.claude/`）。マージ、push、承認の決まりと `.claude/` の `hooks/`、`settings.json` は人の承認（下の節） |
+| 試しの実装（`exp/` ブランチ、`lib/` に入らないもの） | 決まりの文書（`CONTRIBUTING.md`、`REVIEW.md`、`.claude/`、`AGENTS.md`、`.codex/`）。マージ、push、承認の決まりと `.claude/` の `hooks/`、`settings.json` は人の承認（下の節） |
 | | 判定のしかた（`docs/metrics.md`、`bench/` のコード、`lib/node/verify.mjs`、試験 `test/`。試験を足すだけでも、相手のAIの承認は要る）。`viewer/cesium/measure.mjs` の `measure()` も同じだが、`CODEOWNERS` には載せていない。触ったら自分で「承認が要る」にする |
 | | 主な指標のどれかが3%以上悪くなる変更 |
 
@@ -110,6 +110,7 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 - 版を上げる変更（2人で決める）
 - 自動化（`.github/`、`.claude/` の `hooks/` と `settings.json`、自動チェックが動かす `scripts/review-check.mjs`、`scripts/py.mjs`、`package.json` の `scripts`）
 - マージ、push、承認、レビューの決まり。どのファイルに書いてあっても（`REVIEW.md` の「手順」「指摘の重さ」「人の承認なしでマージしてよいか」「PR本文の「## レビュー」の書き方」の節全体、`.claude/routines/`、`CONTRIBUTING.md` と `.claude/CLAUDE.md` のマージ、push、承認、レビューの手順の文）。決まりの文書のほかの部分は、相手のAIの承認でよい
+- Codex用の `AGENTS.md` と `.codex/`（レビューと hook の決まりなので、全部）
 
 上のどれかに触れるPRは、「マージ」に「承認が要る（人）」と書く。相手のAIは「（人）」のPRを承認せず、自分の人に渡す。
 
