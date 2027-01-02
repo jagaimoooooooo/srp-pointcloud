@@ -29,6 +29,21 @@ pub fn now<T>(work: impl std::future::Future<Output = T>) -> T {
     }
 }
 
+/// Runs `work` on this thread and on up to `most` - 1 more, one for every other ctx. If the system gives fewer threads, those that are there do it all
+#[cfg(not(target_family = "wasm"))]
+fn crowd<C: Send>(ctx: &mut [C], most: usize, work: impl Fn(&mut C) + Sync) {
+    let Some((own, others)) = ctx.split_first_mut() else { return };
+    std::thread::scope(|s| {
+        for c in others.iter_mut().take(most.saturating_sub(1)) {
+            let work = &work;
+            if std::thread::Builder::new().spawn_scoped(s, move || work(c)).is_err() {
+                break;
+            }
+        }
+        work(own);
+    });
+}
+
 /// Runs `job` for every item, each on the next free core, so a slow one holds up nobody. The results are in the order of the items.
 /// ctx: working memory, one per thread
 #[cfg(not(target_family = "wasm"))]
@@ -41,19 +56,16 @@ pub async fn each<C: Send, T: Sync, R: Send + Wire>(ctx: &mut [C], items: &[T], 
     let next = AtomicUsize::new(0);
     let done: Mutex<Vec<(usize, R)>> = Mutex::new(Vec::with_capacity(items.len()));
     let failed: Mutex<Option<Box<dyn std::error::Error + Send + Sync>>> = Mutex::new(None);
-    std::thread::scope(|s| {
-        for c in ctx.iter_mut() {
-            let (next, done, failed, job) = (&next, &done, &failed, &job);
-            s.spawn(move || loop {
-                let i = next.fetch_add(1, Relaxed);
-                if i >= items.len() || failed.lock().unwrap().is_some() {
-                    return;
-                }
-                match job(c, &items[i]) {
-                    Ok(r) => done.lock().unwrap().push((i, r)),
-                    Err(e) => *failed.lock().unwrap() = Some(e),
-                }
-            });
+    crowd(ctx, items.len(), |c| {
+        loop {
+            let i = next.fetch_add(1, Relaxed);
+            if i >= items.len() || failed.lock().unwrap().is_some() {
+                return;
+            }
+            match job(c, &items[i]) {
+                Ok(r) => done.lock().unwrap().push((i, r)),
+                Err(e) => *failed.lock().unwrap() = Some(e),
+            }
         }
     });
     if let Some(e) = failed.into_inner().unwrap() {
@@ -104,41 +116,38 @@ pub async fn chain<C: Send, R: Send + Sync>(ctx: &mut [C], size: &[usize], needs
     let open: Vec<usize> = needs.iter().map(Vec::len).collect();
     let plan = Mutex::new(Plan { ready: (0..open.len()).filter(|&i| open[i] == 0).collect(), open, left: size.len(), failed: None });
     let news = Condvar::new();
-    std::thread::scope(|s| {
-        for c in ctx.iter_mut() {
-            let (done, then, path, plan, news, job) = (&done, &then, &path, &plan, &news, &job);
-            s.spawn(move || loop {
-                let mut p = news.wait_while(plan.lock().unwrap(), |p| p.ready.is_empty() && p.left > 0).unwrap();
-                if p.left == 0 {
-                    return;
-                }
-                let k = (0..p.ready.len()).max_by_key(|&k| path[p.ready[k]]).unwrap();
-                let i = p.ready.swap_remove(k);
-                drop(p);
-                let r = catch_unwind(AssertUnwindSafe(|| job(c, i, done)));
-                let mut p = plan.lock().unwrap();
-                match r {
-                    Ok(Ok(r)) => {
-                        let _ = done[i].set(r);
-                        p.left = p.left.saturating_sub(1);
-                        for &j in &then[i] {
-                            p.open[j] -= 1;
-                            if p.open[j] == 0 {
-                                p.ready.push(j);
-                            }
+    crowd(ctx, size.len(), |c| {
+        loop {
+            let mut p = news.wait_while(plan.lock().unwrap(), |p| p.ready.is_empty() && p.left > 0).unwrap();
+            if p.left == 0 {
+                return;
+            }
+            let k = (0..p.ready.len()).max_by_key(|&k| path[p.ready[k]]).unwrap();
+            let i = p.ready.swap_remove(k);
+            drop(p);
+            let r = catch_unwind(AssertUnwindSafe(|| job(c, i, &done)));
+            let mut p = plan.lock().unwrap();
+            match r {
+                Ok(Ok(r)) => {
+                    let _ = done[i].set(r);
+                    p.left = p.left.saturating_sub(1);
+                    for &j in &then[i] {
+                        p.open[j] -= 1;
+                        if p.open[j] == 0 {
+                            p.ready.push(j);
                         }
                     }
-                    Ok(Err(e)) => (p.failed, p.left) = (Some(e), 0),
-                    Err(e) => {
-                        p.left = 0; // nobody may wait for this one
-                        drop(p);
-                        news.notify_all();
-                        resume_unwind(e);
-                    }
                 }
-                drop(p);
-                news.notify_all();
-            });
+                Ok(Err(e)) => (p.failed, p.left) = (Some(e), 0),
+                Err(e) => {
+                    p.left = 0; // nobody may wait for this one
+                    drop(p);
+                    news.notify_all();
+                    resume_unwind(e);
+                }
+            }
+            drop(p);
+            news.notify_all();
         }
     });
     if let Some(e) = plan.into_inner().unwrap().failed {

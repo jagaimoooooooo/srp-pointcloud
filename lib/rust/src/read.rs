@@ -848,7 +848,7 @@ async fn restore(inp: &str, outp: &str, which: &str, threads: usize) -> Res<()> 
     // what the header says about the points
     let (mut rets, mut lo, mut hi, mut n) = ([0u64; 16], [i64::MAX; 3], [i64::MIN; 3], 0u64);
     let few = if head[104] & 63 < 6 { 7 } else { 15 };
-    let piece = |&(at, nd): &(usize, &Nd)| -> Res<(Vec<u8>, [u64; 16], [[i64; 3]; 2])> {
+    let decode = |&(at, nd): &(usize, &Nd)| -> Res<(Vec<u8>, [u64; 16], [[i64; 3]; 2])> {
         let (mut rec, which) = s.records(&f, nd)?;
         // damaged data decodes to wrong points without an error, so every node is compared before it is written
         if Some(&crc32fast::hash(&rec)) != s.crcs.get(at) {
@@ -876,9 +876,18 @@ async fn restore(inp: &str, outp: &str, which: &str, threads: usize) -> Res<()> 
         rec.truncate(m * rl);
         Ok((rec, rets, [lo, hi]))
     };
-    // a few nodes at a time: decoded on all cores, then written in their order
+    let piece = |q: &(usize, &Nd)| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decode(q))).unwrap_or_else(|_| Err(damaged()));
+    // a few nodes at a time, at most 32 MB unless one alone has more: decoded on all cores, then written in their order
     let list: Vec<(usize, &Nd)> = s.order.iter().enumerate().map(|(at, &q)| (at, &s.nodes[q])).collect();
-    for some in list.chunks(if threads > 1 { 8 * threads } else { 1 }) {
+    let mut left = &list[..];
+    while !left.is_empty() {
+        let (mut few, mut bytes) = (0, 0usize);
+        while few < left.len() && (few == 0 || threads > 1 && few / 8 < threads && bytes < 32 << 20) {
+            bytes = bytes.saturating_add(left[few].1.n.saturating_mul(rl));
+            few += 1;
+        }
+        let some;
+        (some, left) = left.split_at(few);
         let done = match each(&mut vec![(); threads], some, |_, q| piece(q)).await {
             Ok(done) => done,
             Err(e) => {
