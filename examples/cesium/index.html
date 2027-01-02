@@ -17,10 +17,9 @@ import { SrpSource, japanPlane } from '../../lib/cesium/srp-cesium.mjs';
 
 // ?srp=ファイル &zone=平面直角座標系の番号 &geoid=ジオイド高（m） &class で分類の色分け
 const query = new URLSearchParams(location.search), byClass = query.has('class'), info = document.getElementById('info');
-const viewer = new Cesium.Viewer('map', { baseLayer: false, baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false, navigationHelpButton: false, timeline: false, animation: false, infoBox: false, selectionIndicator: false });
-viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString('#3a4148');
-
 try {
+  const viewer = new Cesium.Viewer('map', { baseLayer: false, baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false, navigationHelpButton: false, timeline: false, animation: false, infoBox: false, selectionIndicator: false }); // WebGLを使えないと、ここで例外になる
+  viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString('#3a4148');
   const srp = await SrpSource.open(query.get('srp') || '../../viewer/shizuoka-08ND8704.srp', {
     Cesium,
     project: japanPlane(+(query.get('zone') || 8)),
