@@ -8,7 +8,7 @@
 2. `develop` から作業ブランチを切る（`git switch -c 名前 origin/develop`）。クラウドの `claude/...` ブランチも、`develop` から始まっているか確かめる
 3. コミットする。出す前に `/code-review 強さ --include-nits --include-pre-existing origin/develop...HEAD` を自分で通し（強さと必要なClaude Codeの版は `REVIEW.md` の手順1を参照）、結果をPR本文の「## レビュー」に書く（`REVIEW.md`）。範囲を付けないと、まだ公開していない他の人の変更まで見てしまう
 4. `develop` へPRを出す（`gh pr create --base develop`）。本文に `Closes #番号`（一部だけ、またはイシューを追い続けるなら `Refs #番号`）。まだ途中なら Draft。Claude Codeでは、`develop` 以外へのPRは hook が止める（公開と急ぎの修正を除く）
-5. `REVIEW.md` の「すぐマージしてよい」に入るなら、出した本人（AIでもよい）が確認なしでマージする。「承認が要る」に触れるなら、もう1人の承認を待ってからマージする。承認は、相手のAIのレビューで出してよい。版上げ、自動化、マージ・push・承認・レビューの手順の決まり、採用の判定が「人が決める」か「採用できない」になる変更などは人が承認する（`REVIEW.md` の「承認は相手のAIに任せてよい」）
+5. `REVIEW.md` の「すぐマージしてよい」に入るなら、出した本人（AIでもよい）が確認なしでマージする。「承認が要る」に触れるなら、もう1人の承認を待ってからマージする。承認は、相手のAIのレビューで出してよい。版上げ、自動化、マージ・push・承認・レビューの手順の決まり、採用の判定が「採用できる」にならない変更などは人が承認する（`REVIEW.md` の「承認は相手のAIに任せてよい」）
 6. マージしたら作業ブランチを消す（`develop` は消さない）。リモートは GitHub がマージで自動で消す。手元は `git fetch --prune` の後、`git branch --merged origin/develop` に出るものを `git branch -d` で消す。既定のブランチは `develop` なので、`Closes #` のイシューはマージで閉じる。次の作業は新しいブランチで
 
 **公開：** `develop` から `main` へのPRで出す。`main` に入るとPagesに載り、`lib/rust/Cargo.toml` の版が新しければ変換ツールがReleasesに載る。公開のPRは、どの場所を変えていても人が決めてマージする。中身は `develop` の各PRでレビュー済みなので、「## レビュー」は要らない（自動チェックは `develop` からのPRを見ない）。マージの時に「Delete branch」を押さない。
