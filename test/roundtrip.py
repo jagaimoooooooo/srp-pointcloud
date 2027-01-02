@@ -6,6 +6,10 @@ appended surveys, a flipped byte and a file that is cut off. usage: python3 test
 import base64, json, os, pathlib, signal, struct, subprocess, sys, tempfile, time, zlib
 import lazrs
 import numpy as np
+try:
+    import resource
+except ImportError:  # Windows
+    resource = None
 from las import LEN, NATIVE, PROG, body, bomb, load, make, pack
 
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'lib', 'node')  # verify.mjs and restore.mjs: the second reader
@@ -26,9 +30,9 @@ def same(a, b):
     return a.shape == b.shape and sorted(map(bytes, a)) == sorted(map(bytes, b))
 
 
-def run(tool, *args):
+def run(tool, *args, preexec_fn=None):
     if tool == 'convert':
-        return subprocess.run([*(['node'] if WASM else []), PROG, *args], capture_output=True, text=True, timeout=60)
+        return subprocess.run([*(['node'] if WASM else []), PROG, *args], capture_output=True, text=True, timeout=60, preexec_fn=preexec_fn)
     if tool == 'append':  # the WebAssembly module cannot append: the program does
         return subprocess.run([NATIVE, 'append', *args], capture_output=True, text=True, timeout=60)
     r = subprocess.run(['node', os.path.join(SRC, tool + '.mjs'), *args], capture_output=True, text=True)  # lib/core/format.mjs reads the file as well
@@ -347,6 +351,20 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     for i, R in enumerate((A, B, C)):
         run('restore', p('l.srp'), p('b.las'), str(i))
         check(f'layers restore source {i}', same(R, body(load(p('b.las')))))
+    # as many layers as there can be: their trees have numbers up to 511 (#257)
+    R = [make(p(f'n{i}.las'), 7, 0, 500 + i, 300) for i in range(256)]
+    # as on macOS: a process may open 256 files until it asks for more
+    few = resource and (lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (256, resource.getrlimit(resource.RLIMIT_NOFILE)[1])))
+    r = run('convert', *[f'{i}={p(f"n{i}.las")}' for i in range(256)], p('n.srp'), preexec_fn=few)
+    check('256 layers (#257)', *(intact(p('n.srp')) if r.returncode == 0 else (False, r.stderr[-300:])))
+    if r.returncode == 0:
+        n = [0] * 256
+        for t in index(load(p('n.srp')))['trees']:
+            n[t['layer']] += t['points']
+        check('every layer has its own points', n == [300] * 256)
+        for i in (0, 127, 128, 255):
+            run('restore', p('n.srp'), p('b.las'), str(i))
+            check(f'256 layers restore source {i}', same(R[i], body(load(p('b.las')))))
 
     for pf, page in (3, 4096), (7, 1):
         R = make(p('heap.las'), pf, 0, 70 + pf, 100000, heap=70000)
@@ -374,6 +392,8 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
 
     r = subprocess.run(['node', os.path.join(os.path.dirname(SRC), '..', 'test', 'damaged.mjs'), p('l.srp')], capture_output=True, text=True)
     check('a node with keys outside of it is stopped, the others still decode', r.returncode == 0, (r.stdout + r.stderr[-300:]).strip())
+    r = subprocess.run(['node', os.path.join(os.path.dirname(SRC), '..', 'test', 'reread.mjs'), p('l.srp')], capture_output=True, text=True)
+    check('an index page that could not be read adds nothing, and can be read again (#277)', r.returncode == 0, (r.stdout + r.stderr[-300:]).strip())
     if not WASM:  # it is about the program and Node.js, not about how the file was made
         r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fuzz.py')], capture_output=True, text=True)
         check('900 damaged files: no crash, no endless loop, no wrong points (#165)', r.returncode == 0, (r.stdout[-3000:] + r.stderr[-300:]).strip())
@@ -548,7 +568,7 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         r = run('append', p('short.srp'), p('e5.las'))
         check(f'a part whose length leaves out {name} is refused', r.returncode != 0 and load(p('short.srp')) == b, r.stderr[-300:])
 
-    if WASM:  # the module writes the output directly, so it checks what is there first (#74)
+    if WASM:  # the same care for what is there already as the program takes below (#74, #280)
         os.mkdir(p('keepw'))
         k = lambda name: p('keepw/' + name)
         make(k('in.las'), 7, 0, 60, 3000)
@@ -561,6 +581,71 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
             r = run('convert', k('in.las'), k('out.las'))
             check(f'convert onto {name} is refused', r.returncode != 0 and 'error: ' in r.stderr and load(k('in.las')) == las == load(k('out.las')) and sorted(os.listdir(p('keepw'))) == ['in.las', 'out.las'], r.stderr[-300:])
             os.remove(k('out.las'))
+        if os.name == 'posix':  # the workers share the inputs: 60 files for each of 8 workers would be too many here (#272)
+            import resource
+            las = [make(k(f'{i}.las'), 7, 0, 800 + i, 300) for i in range(60)]
+            r = subprocess.run(['node', PROG, ','.join(k(f'{i}.las') for i in range(60)), k('many.srp'), '--threads=8'], capture_output=True, text=True, timeout=60, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (400, 400)))
+            few = subprocess.run(['node', PROG, ','.join(k(f'{i}.las') for i in range(60)), k('few.srp'), '--threads=2'], capture_output=True, text=True, timeout=60, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (60, 60)))
+            check('too few open files: says so and leaves no folder behind', few.returncode == 1 and few.stderr.startswith('error: EMFILE') and not [f for f in os.listdir(p('keepw')) if 'tmp' in f], few.stderr[-300:])
+            check('60 inputs where a process may open 400 files (#272)', *(intact(k('many.srp')) if r.returncode == 0 else (False, r.stderr[-300:])))
+            run('restore', k('many.srp'), p('b.las'), '59')
+            check('60 inputs, the last one restored', same(las[59], body(load(p('b.las')))))
+            for n in os.listdir(p('keepw')):
+                if n != 'in.las':
+                    os.remove(k(n))
+            names = lambda: sorted(os.listdir(p('keepw')))
+            prog = lambda *args, files=None, size=None: subprocess.run(['node', PROG, *args], capture_output=True, text=True, timeout=60, restore_signals=False, preexec_fn=lambda: [
+                resource.setrlimit(what, (most, most)) for what, most in ((resource.RLIMIT_NOFILE, files), (resource.RLIMIT_FSIZE, size)) if most])
+            prog(k('in.las'), k('old.srp'))
+            old = load(k('old.srp'))
+            os.chmod(k('old.srp'), 0o640)
+            os.symlink('old.srp', k('sym.srp'))
+            os.mkdir(k('sub'))
+            b = bytearray(load(k('in.las'))) + struct.pack('<H16sHQ32s', 0, b'test', 7, 3000000, b'') + np.random.default_rng(1).bytes(3000000)
+            struct.pack_into('<QI', b, 235, len(b) - 3000060, 1)  # the output is much larger than each of the files in between
+            pathlib.Path(k('big.las')).write_bytes(b)
+            before = names()
+            r = prog(k('big.las'), k('old.srp'), size=2000000)
+            check('no room for the output: the older file stays (#280)', r.returncode == 1 and load(k('old.srp')) == old and names() == before, r.stderr[-300:])
+            for name, out, says in (('a folder', 'sub', 'a folder has this name'), ('in no folder', 'none/a.srp', k('none/a.srp') + ': ENOENT'), ('a name with a slash at the end', 'new.srp/', 'needs a file name')):
+                r = prog(k('in.las'), k(out))
+                check(f'an output that is {name} is refused first', r.returncode == 1 and says in r.stderr and not r.stdout and r.stderr.count('\n') == 1 and names() == before, r.stderr[-300:])
+            os.chmod(k('old.srp'), 0o440)
+            if not os.access(k('old.srp'), os.W_OK):  # root may write to everything
+                r = prog(k('in.las'), k('old.srp'))
+                check('a write-protected output is refused first', r.returncode == 1 and not r.stdout and load(k('old.srp')) == old and names() == before, r.stderr[-300:])
+            os.chmod(k('old.srp'), 0o640)
+            os.makedirs(k('other/sub'))  # ".." behind a linked folder
+            os.symlink('other/sub', k('dir'))
+            r = prog(k('in.las'), k('dir/../made.srp'))
+            check('an output behind a link with ".."', r.returncode == 0 and os.listdir(k('other')) != ['sub'] and load(k('other/made.srp')) == old and not os.path.exists(k('made.srp')), r.stderr[-300:])
+            os.remove(k('other/made.srp'))
+            r = prog(k('in.las'), k('dir/../in.las'))
+            check('the same with the name of the input', r.returncode == 0 and load(k('other/in.las')) == old, r.stderr[-300:])
+            for n in ('dir', 'other/in.las'):
+                os.remove(k(n))
+            os.rmdir(k('other/sub'))
+            os.rmdir(k('other'))
+            r = prog('append', k('old.srp'), k('in.las'))
+            check('append says that it needs the program', r.returncode == 1 and 'needs the program' in r.stderr, r.stderr[-300:])
+            r = prog(k('in.las'), '/dev/stdout')
+            check('a pipe as the output is refused', r.returncode == 1 and 'a pipe cannot be the output' in r.stderr and not r.stdout, r.stderr[-300:])
+            r = prog(k('in.las') + ',' + k('typo.las'), k('new.srp'))
+            check('an input that is not there is named as it was given', r.returncode == 1 and k('typo.las') in r.stderr and names() == before, r.stderr[-300:])
+            r = prog(k('in.las'), k('new.srp'), '--threads=24', files=1024)
+            check('24 cores where a process may open 1024 files', r.returncode == 0 and load(k('new.srp')) == old, r.stderr[-300:])
+            os.remove(k('new.srp'))
+            r = prog(k('big.las'), k('sym.srp'))
+            check('an older output is replaced through a link and keeps its permissions', r.returncode == 0 and os.path.islink(k('sym.srp')) and load(k('old.srp')) != old and os.stat(k('old.srp')).st_mode & 0o777 == 0o640 and names() == before, r.stderr[-300:])
+            check('convert into a device', prog(k('in.las'), '/dev/null').returncode == 0)
+            make(k('long.las'), 7, 0, 65, 400000)
+            old, before = load(k('old.srp')), names()
+            q = subprocess.Popen(['node', PROG, k('long.las'), k('old.srp')], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            q.stdout.readline()  # the conversion runs
+            q.send_signal(signal.SIGINT)
+            q.wait(60)
+            q.stdout.close()
+            check('stopped by Ctrl+C: the older file stays', q.returncode == 130 and load(k('old.srp')) == old and names() == before, f'{q.returncode} {names()}')
 
     if not WASM:  # what is there already is not lost by a wrong name or a failure (#74, #83)
         os.mkdir(p('keep'))
