@@ -565,6 +565,8 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
             import resource
             las = [make(k(f'{i}.las'), 7, 0, 800 + i, 300) for i in range(60)]
             r = subprocess.run(['node', PROG, ','.join(k(f'{i}.las') for i in range(60)), k('many.srp'), '--threads=8'], capture_output=True, text=True, timeout=60, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (400, 400)))
+            few = subprocess.run(['node', PROG, ','.join(k(f'{i}.las') for i in range(60)), k('few.srp'), '--threads=2'], capture_output=True, text=True, timeout=60, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (60, 60)))
+            check('too few open files: says so and leaves no folder behind', few.returncode == 1 and few.stderr.startswith('error: EMFILE') and not [f for f in os.listdir(p('keepw')) if '.tmp-' in f], few.stderr[-300:])
             check('60 inputs where a process may open 400 files (#272)', *(intact(k('many.srp')) if r.returncode == 0 else (False, r.stderr[-300:])))
             run('restore', k('many.srp'), p('b.las'), '59')
             check('60 inputs, the last one restored', same(las[59], body(load(p('b.las')))))
