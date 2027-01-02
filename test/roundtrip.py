@@ -6,6 +6,10 @@ appended surveys, a flipped byte and a file that is cut off. usage: python3 test
 import base64, json, os, pathlib, signal, struct, subprocess, sys, tempfile, time, zlib
 import lazrs
 import numpy as np
+try:
+    import resource
+except ImportError:  # Windows
+    resource = None
 from las import LEN, NATIVE, PROG, body, bomb, load, make, pack
 
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'lib', 'node')  # verify.mjs and restore.mjs: the second reader
@@ -26,9 +30,9 @@ def same(a, b):
     return a.shape == b.shape and sorted(map(bytes, a)) == sorted(map(bytes, b))
 
 
-def run(tool, *args):
+def run(tool, *args, preexec_fn=None):
     if tool == 'convert':
-        return subprocess.run([*(['node'] if WASM else []), PROG, *args], capture_output=True, text=True, timeout=60)
+        return subprocess.run([*(['node'] if WASM else []), PROG, *args], capture_output=True, text=True, timeout=60, preexec_fn=preexec_fn)
     if tool == 'append':  # the WebAssembly module cannot append: the program does
         return subprocess.run([NATIVE, 'append', *args], capture_output=True, text=True, timeout=60)
     r = subprocess.run(['node', os.path.join(SRC, tool + '.mjs'), *args], capture_output=True, text=True)  # lib/core/format.mjs reads the file as well
@@ -347,6 +351,20 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     for i, R in enumerate((A, B, C)):
         run('restore', p('l.srp'), p('b.las'), str(i))
         check(f'layers restore source {i}', same(R, body(load(p('b.las')))))
+    # as many layers as there can be: their trees have numbers up to 511 (#257)
+    R = [make(p(f'n{i}.las'), 7, 0, 500 + i, 300) for i in range(256)]
+    # as on macOS: a process may open 256 files until it asks for more
+    few = resource and (lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (256, resource.getrlimit(resource.RLIMIT_NOFILE)[1])))
+    r = run('convert', *[f'{i}={p(f"n{i}.las")}' for i in range(256)], p('n.srp'), preexec_fn=few)
+    check('256 layers (#257)', *(intact(p('n.srp')) if r.returncode == 0 else (False, r.stderr[-300:])))
+    if r.returncode == 0:
+        n = [0] * 256
+        for t in index(load(p('n.srp')))['trees']:
+            n[t['layer']] += t['points']
+        check('every layer has its own points', n == [300] * 256)
+        for i in (0, 127, 128, 255):
+            run('restore', p('n.srp'), p('b.las'), str(i))
+            check(f'256 layers restore source {i}', same(R[i], body(load(p('b.las')))))
 
     for pf, page in (3, 4096), (7, 1):
         R = make(p('heap.las'), pf, 0, 70 + pf, 100000, heap=70000)
