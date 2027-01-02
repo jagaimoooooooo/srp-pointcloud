@@ -108,7 +108,7 @@ components:
 
 主役は実データの点群です。暗い紺の地に点群を大きく映し、細くて大きな文字と数字を重ねます。箱やカードで囲まず、余白と1pxの罫線で分けます。飾りのための絵や影は付けません。Hallmarkの指針（AIらしい定型表現を避ける）にも合わせます。
 
-ページは4つです。`index.html` がトップ、`compare.html` が3形式を見比べる画面、`webgl.html` が形式の詳しい説明、`cesium/` が静岡市中心部の地図です。点群を動かして見比べる場所は `compare.html` の1か所にまとめます。
+ページは5つです。`index.html` がトップ、`compare.html` が3形式を見比べる画面、`webgl.html` が形式の詳しい説明、`open.html` が手持ちの点群を開く画面、`cesium/` が静岡市中心部の地図です。点群を動かして見比べる場所は `compare.html` の1か所にまとめます。
 
 ## Colors
 
@@ -120,9 +120,9 @@ components:
 - **白（ink）と灰（mute、rule）:** 文字、説明文、罫線
 - **青灰（cool、cool-2）:** 比較相手（3D Tiles、COPC）の図と帯。SRPより目立たせない
 
-WebGLで描く点の色は `viewer/top.mjs`、`viewer/logic.mjs`、`viewer/compare.html` のシェーダーに、上の色を0から1の値で書いています。点群の図の地の色は、`deep` のほかに `viewer/points.mjs`、`viewer/compare.html`、`scripts/shots.py`、`scripts/figures.py` にも値があります。色を変えるときは、これらの値も直します。
+WebGLで描く点の色は `viewer/top.mjs`、`viewer/logic.mjs`、`viewer/compare.html` のシェーダーに、上の色を0から1の値で書いています。点群の図の地の色は、`deep` のほかに `viewer/points.mjs`、`viewer/open.mjs`、`viewer/compare.html`、`scripts/shots.py`、`scripts/figures.py` にも値があります。色を変えるときは、これらの値も直します。
 
-CesiumJSの地図のページの地球の色（`#2b3a47`）と分類色は、`viewer/cesium/index.html` の値を正とします。地図とデータの色なので、画面の色には使いません。
+CesiumJSの地図のページの地球の色（`#2b3a47`）と分類色は、`viewer/cesium/index.html` の値を正とします（`viewer/open.mjs` にも同じ値があります）。地図とデータの色なので、画面の色には使いません。
 
 ## Typography
 
@@ -140,6 +140,7 @@ CesiumJSの地図のページの地球の色（`#2b3a47`）と分類色は、`vi
 - 中央寄せで最大 `page-max`、左右の余白は `gutter`、節の間は `section`
 - 点群の画面（トップの最初の画面、しくみの図、`compare.html`）は、画面の幅と高さをいっぱいに使う
 - 2列と3列は820px以下で1列にする。`compare.html` は700px未満で3つの画面を縦に並べ、820px以下で設定を「設定」ボタンの中に入れる
+- `open.html` は、点群と操作欄を罫線で分け、点群の上に部品を重ねない。幅820px以下では、値を下に、設定を「設定」ボタンの中に置く。横向きのスマホ（高さ480px以下で、幅が560pxより広い）では横に並べたままにする。補足の説明は「詳しく」に畳む
 - `viewer/cesium/` は、点群と操作欄を罫線で分け、点群の上に出典のほかは重ねない。幅820px以下では、点の値を下に、設定を「設定」ボタンの中に置く。横向きのスマホ（高さ480px以下で、幅が560pxより広い）では横に並べたままにする
 - 横スクロールを出さない。幅1280と390で確かめる
 

@@ -6,9 +6,9 @@ name: pages
 on:
   push:
     branches: [main]
-    paths: ['viewer/**', 'lib/cesium/**', 'lib/core/**', 'scripts/demo-data.sha256', 'scripts/build_center.mjs', 'scripts/build_demo.py', 'scripts/to_format7.py', 'scripts/demo_tiles.mjs', 'scripts/build_cesium.mjs', 'scripts/package.mjs', '.github/workflows/pages.yml']
+    paths: ['viewer/**', 'lib/cesium/**', 'lib/core/**', 'scripts/demo-data.sha256', 'scripts/build_center.mjs', 'scripts/build_demo.py', 'scripts/to_format7.py', 'scripts/demo_tiles.mjs', 'scripts/build_cesium.mjs', 'scripts/build_wasm.mjs', 'lib/rust/**', 'scripts/package.mjs', '.github/workflows/pages.yml']
   pull_request:
-    paths: ['viewer/cesium/**', 'viewer/index.html', 'viewer/top.mjs', 'viewer/points.mjs', 'scripts/demo-data.sha256', 'scripts/build_center.mjs', 'scripts/build_demo.py', 'scripts/to_format7.py', 'scripts/demo_tiles.mjs', 'scripts/build_cesium.mjs', 'scripts/package.mjs', 'scripts/srp.mjs', 'lib/**', 'test/viewer.py', 'test/browser.py', 'package.json', 'package-lock.json', 'requirements-dev.txt', 'scripts/py.mjs', '.github/workflows/pages.yml']
+    paths: ['viewer/cesium/**', 'viewer/index.html', 'viewer/top.mjs', 'viewer/points.mjs', 'viewer/open.html', 'viewer/open.mjs', 'viewer/local.mjs', 'scripts/demo-data.sha256', 'scripts/build_center.mjs', 'scripts/build_demo.py', 'scripts/to_format7.py', 'scripts/demo_tiles.mjs', 'scripts/build_cesium.mjs', 'scripts/build_wasm.mjs', 'scripts/package.mjs', 'scripts/srp.mjs', 'lib/**', 'test/viewer.py', 'test/browser.py', 'package.json', 'package-lock.json', 'requirements-dev.txt', 'scripts/py.mjs', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -70,11 +70,16 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm run build:cesium
+      - name: 手持ちの点群を見るページ（viewer/open.html）の変換ツールを、WebAssemblyで作る
+        run: |
+          python -m pip install -q -r requirements-dev.txt # ziglang（CコンパイラーとWASIのlibc）
+          rustup toolchain install 1.100.1 --profile minimal --target wasm32-wasip1 # converter.yml と同じ版
+          rustup default 1.100.1
+          npm run build:wasm
       # test.yml には shizuoka-center.srp が無く、中心部のページの確認は飛ばされる。点群がそろうここで確かめる（#142）。PRだけ（公開は止めない）
       - name: npm run test:viewer（中心部のページも開いて、点が描けることと点を押した結果を確かめる）
         if: github.event_name == 'pull_request'
         run: |
-          python -m pip install -q -r requirements-dev.txt
           npm run test:viewer
       - name: 試作ツールの zip を作る（ページの「試作ツールを入手する」。package.mjs も Cesium の部品を作るので、上の後に）
         run: |
