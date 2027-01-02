@@ -116,11 +116,10 @@ impl Thin<'_> {
         Ok(b)
     }
     /// Overlap: in every small cube of a survey one strip is primary - the densest, or among strips of similar density the one seen most
-    /// from above. The other points move to a second tree; nothing is dropped
+    /// from above. The other points move to a second tree; nothing is dropped. 1: this one moves
     fn split(&self, b: &[u8], n: usize) -> Vec<u8> {
         let (rl, w) = (self.rl, self.rl + 2);
-        let mut tree: Vec<u8> = (0..n).map(|i| 2 * self.survey[b[i * w + rl] as usize] as u8).collect();
-        let Some(j) = self.overlap else { return tree };
+        let Some(j) = self.overlap else { return vec![0; n] };
         let (src, ang) = if self.old { (18, 16) } else { (20, 18) };
         struct Strip {
             cell: u32,
@@ -131,11 +130,11 @@ impl Thin<'_> {
         type Key = ((u32, u32, u32, u8), u32);
         let (mut strips, mut ids, mut cells): (Vec<Strip>, HashMap<Key, u32, Quick>, HashMap<_, u32, Quick>) = (vec![], HashMap::default(), HashMap::default());
         let mut of = vec![0u32; n];
-        let mut last: (Key, u32) = (((0, 0, 0, u8::MAX), 0), 0);
+        let mut last: (Key, u32) = (((0, 0, 0, 0), u32::MAX), 0);
         for i in 0..n {
             let r = &b[i * w..(i + 1) * w];
             let c = |a: usize| ((i32_at(r, 4 * a) as i64 - self.min[a]) as u32).checked_shr(j).unwrap_or(0);
-            let key = ((c(0), c(1), c(2), tree[i]), (r[rl] as u32) << 16 | u16_at(r, src) as u32);
+            let key = ((c(0), c(1), c(2), self.survey[r[rl] as usize] as u8), (r[rl] as u32) << 16 | u16_at(r, src) as u32);
             if key != last.0 {
                 let id = *ids.entry(key).or_insert_with(|| {
                     let next = cells.len() as u32;
@@ -159,24 +158,24 @@ impl Thin<'_> {
             }
         }
         best.iter().for_each(|c| strips[c.2].moved = false);
-        tree.iter_mut().zip(&of).for_each(|(t, &i)| *t += strips[i as usize].moved as u8);
-        tree
+        of.iter().map(|&i| strips[i as usize].moved as u8).collect()
     }
     fn thin(&self, codec: &mut Codec, q: &Tile, near: &[Edge], k0: usize, k1: usize) -> Res<(Vec<u8>, Vec<Thinned>)> {
         let (w, side) = (self.rl + 2, 1i64 << self.side);
         let b = self.load(q)?;
-        // the first round leaves the tree of every record, then the steps, tree by tree
-        let (tree, state) = if k0 > 0 {
-            let mut tree = self.steps.read(2 * q.base as u64, 2 * q.n)?;
-            let state = tree.split_off(q.n);
-            (tree, state)
+        // the first round leaves for every record if it moved, then the steps, tree by tree
+        let (moved, state) = if k0 > 0 {
+            let mut moved = self.steps.read(2 * q.base as u64, 2 * q.n)?;
+            let state = moved.split_off(q.n);
+            (moved, state)
         } else {
             (self.split(&b, q.n), vec![])
         };
+        let mut of = vec![vec![]; 2 * self.surveys];
+        moved.iter().enumerate().for_each(|(i, &o)| of[2 * self.survey[b[i * w + self.rl] as usize] + o as usize].push(i as u32));
         let corner = [q.x * side, q.y * side, q.z * side];
         let mut lists = vec![];
-        for tr in 0..2 * self.surveys {
-            let mine: Vec<u32> = (0..q.n as u32).filter(|&i| tree[i as usize] == tr as u8).collect();
+        for (tr, mine) in of.into_iter().enumerate() {
             if !mine.is_empty() {
                 let at = |i: u32, a: usize| (i32_at(&b, i as usize * w + 4 * a) as i64 - self.min[a]) as i32;
                 let v: Vec<P3> = mine.iter().map(|&i| P3 { x: at(i, 0), y: at(i, 1), z: at(i, 2) }).collect();
@@ -207,7 +206,7 @@ impl Thin<'_> {
             parts.push(Thinned { tree: tr, from, edge, step, order, mine });
             from += m;
         }
-        Ok((tree, parts))
+        Ok((moved, parts))
     }
     /// The first steps of a tile
     fn coarse(&self, codec: &mut Codec, q: &Tile, near: &[Edge]) -> Res<Done> {
