@@ -16,7 +16,7 @@
 | `compare.html` | 静岡駅周辺の763万点（図郭08ND8704を形式7に移したもの）を、SRP、3D Tiles、COPCにして、CesiumJSで並べる。回線の速さ、往復の時間、描画の時間、細かさを選び、視点を決めてから点がそろうまでの時間と通信量を比べる |
 | `webgl.html` | 形式の詳しい説明と図 |
 | `open.html` | 手持ちのLAS、LAZ、COPCを、ブラウザの中でSRPに変換して表示する。SRPはそのまま開く。ファイルは送らない。地図に重ねるときだけ、その場所の地理院タイルを読む |
-| `cesium/` | 静岡市中心部の6,218万点を、改造していないCesiumJSで、地理院タイルに重ねて表示する。CesiumJSと `lib/` は `npm run build:cesium` で `cesium/vendor/` に写す（Gitには入れない）。Pagesのワークフローも同じことをする |
+| `cesium/` | 静岡市中心部の6,218万点を、改造していないCesiumJSで、地理院タイルに重ねて表示する。CesiumJSはソースを変えずに、サイトが使う部分だけを1つにまとめる（`scripts/build_cesium.mjs` の `USED`）。CesiumJSと `lib/` は `npm run build:cesium` で `cesium/vendor/` に写す（Gitには入れない）。Pagesのワークフローも同じことをする |
 
 中心部の点群は `npm run build:center` で、公開されているLAZから作ります。比較の点群は `npm run build:demo` で、同じく公開されているLAZから作ります。
 

@@ -45,6 +45,7 @@
   },
   "devDependencies": {
     "cesium": "1.148.1",
+    "esbuild": "0.28.2",
     "meshoptimizer": "1.3.0"
   }
 }

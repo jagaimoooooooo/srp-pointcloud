@@ -26,6 +26,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_response(206)
         self.send_header('Content-Range', f'bytes {a}-{b}/{n}')
         self.send_header('Content-Length', str(b - a + 1))
+        self.send_header('Last-Modified', self.date_time_string(os.path.getmtime(p)))
         self.end_headers()
         with open(p, 'rb') as f:
             f.seek(a)
