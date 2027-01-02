@@ -3,6 +3,7 @@ use crate::clock::Clock;
 use crate::codec::Model;
 use crate::input::{Input, RECORD};
 use crate::node::{compressor, squeeze, Coded, Color, Field, Region, LEVEL, LOW};
+use crate::scan::Scanners;
 use crate::tree::{Leaf, Tree, GRID, PER};
 use crate::util::*;
 use libdeflater::Compressor;
@@ -83,6 +84,7 @@ pub struct Survey<'a> {
     pub steps: &'a [(i64, i64)],
     pub model: &'a Model,
     pub attrs: &'a Model,
+    pub scan: &'a Scanners,
     pub points: usize,
     pub min: [i64; 3],
     pub max: [i64; 3],
@@ -95,7 +97,7 @@ pub struct Survey<'a> {
 }
 
 /// The second number of the version that is written, and of the oldest one that can still be read
-pub const VERSION: u8 = 10;
+pub const VERSION: u8 = 11;
 pub const OLDEST: u8 = 8;
 
 /// Consecutive levels of one subtree. Inside a page, every run and region follows the Hilbert order of the nodes
@@ -232,7 +234,7 @@ impl Survey<'_> {
     pub fn write(&self, path: &std::path::Path, append: bool, codes: &Store) -> Res<String> {
         let mut z = compressor(LEVEL);
         let le = |v: &[u16]| v.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
-        let attrs = squeeze(&mut z, &le(&self.attrs.freq));
+        let attrs = squeeze(&mut z, &le(&[&self.attrs.freq[..], &self.scan.words()].concat()));
         // which node is in which page, breadth first
         let size = self.page.unwrap_or(if self.nodes.len() > 4096 { 1024 } else { 4096 });
         let mut pages = vec![];

@@ -1,9 +1,10 @@
-//! LAS / LAZ / COPC -> SRP 0.10 draft, with codec.c. It never holds all points: they go through files next to the output, sorted by place.
+//! LAS / LAZ / COPC -> SRP 0.11 draft, with codec.c. It never holds all points: they go through files next to the output, sorted by place.
 //! Until #65 a Node.js converter made the same tree and the same codes (only the deflate library differed); this is the one converter now.
 use crate::codec::{self, Codec, Model};
 use crate::crew::{each, me, sum};
 use crate::input::{self, Input, Sort, Stats, RECORD};
 use crate::node::{self, Coder, Coding, Color, Field, Region};
+use crate::scan::Scanners;
 use crate::tree::{self, Thin, Tile, GRID, KMAX, PER};
 use crate::util::*;
 use crate::{clock, layout};
@@ -328,7 +329,12 @@ async fn convert(o: Options) -> Res<()> {
     }
     coarse.truncate(31);
     coarse.sort_unstable_by_key(|s| (std::cmp::Reverse(s.0), s.1));
-    let coding = Coding { rl, min: mn, root, color, fields, clock: found, steps: coarse };
+    let many = bins.iter().any(|b| b.many);
+    let scan = Scanners::find(bins.iter_mut().flat_map(|b| std::mem::take(&mut b.scales)), fields.iter().any(|f| f.name == "intensity"), many);
+    if scan.count() > 1 {
+        log(format!("{} scanners, told apart by their intensities", scan.count()));
+    }
+    let coding = Coding { rl, scan, min: mn, root, color, fields, clock: found, steps: coarse };
     let mut coders: Vec<Coder> = (0..threads).map(|_| Coder::new()).collect();
     let (spill, codes) = (temp.heap("tokens", o.cores)?, temp.heap("codes", o.cores)?);
     let mut order: Vec<usize> = (0..nodes.len()).collect();
@@ -368,7 +374,7 @@ async fn convert(o: Options) -> Res<()> {
     }
     let names: Vec<String> = o.surveys.iter().map(|s| s.0.clone()).collect();
     let stats = o.stats.then(|| Stats::json(bins.iter().map(|b| &b.stats), old)).unwrap_or_default();
-    let line = layout::Survey { inputs: &inputs, names: &names, trees: &trees, nodes: &nodes, coded: &coded, color: &coding.color, fields: &coding.fields, clock: &coding.clock, steps: &coding.steps, model: &model, attrs: &attrs, points, min: mn, max: mx, root, step0, page: o.page, stats: &stats }.write(&place.as_ref().map_or(o.out.clone(), |p| p.draft(&temp)), o.append, &codes)?;
+    let line = layout::Survey { inputs: &inputs, names: &names, trees: &trees, nodes: &nodes, coded: &coded, color: &coding.color, fields: &coding.fields, clock: &coding.clock, steps: &coding.steps, model: &model, attrs: &attrs, scan: &coding.scan, points, min: mn, max: mx, root, step0, page: o.page, stats: &stats }.write(&place.as_ref().map_or(o.out.clone(), |p| p.draft(&temp)), o.append, &codes)?;
     if let Some(p) = &place {
         p.finish(&temp)?;
     }

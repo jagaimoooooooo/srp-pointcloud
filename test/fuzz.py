@@ -105,9 +105,9 @@ def repack(good, base, d):
 failed, count, slow, differ = [], {}, 0, 0
 with tempfile.TemporaryDirectory(prefix='srp-fuzz-') as T:
     p = lambda name: os.path.join(T, name)
-    # RGB and waveforms, no waveforms but extra bytes, no colour; index split or not; every file with an appended part
+    # RGB and waveforms, no waveforms but extra bytes and two scanners, no colour; index split or not; every file with an appended part
     for name, pf, extra, more in [('format 5', 5, 0, '--page=4'), ('format 7', 7, 2, '--page=4096'), ('format 1', 1, 0, '--page=1')]:
-        want = [points(make(p(f'{i}.las'), pf, extra, 40 + i, n=3000)) for i in (0, 1)]
+        want = [points(make(p(f'{i}.las'), pf, extra, 40 + i, n=3000, scanners=pf == 7)) for i in (0, 1)]
         for args in (['0.las', 'a.srp', more], ['append', 'a.srp', '1.las', more]):
             r = convert(*(p(a) if a[-4:] in ('.las', '.srp') else a for a in args))
             if r.returncode:

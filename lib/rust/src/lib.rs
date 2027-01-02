@@ -7,6 +7,7 @@ mod input;
 mod layout;
 mod node;
 pub mod read;
+mod scan;
 mod tree;
 mod util;
 #[cfg(target_family = "wasm")]

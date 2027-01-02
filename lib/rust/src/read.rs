@@ -3,6 +3,7 @@
 use crate::codec::{self, Tables, ACTX, NCTX};
 use crate::layout::{OLDEST, VERSION};
 use crate::node::Coarse;
+use crate::scan::Scanners;
 use crate::util::*;
 use libdeflater::{DecompressionError, Decompressor};
 use std::fs::File;
@@ -187,6 +188,8 @@ struct Head {
     base: u64,
     /// the class has a region of its own (from version 0.10 on)
     split: bool,
+    /// scanners are told apart (from version 0.11 on)
+    scan: bool,
     points: u64,
     nodes: u64,
     root: [i64; 3],
@@ -213,6 +216,7 @@ fn head(b: &[u8], base: u64) -> Res<Head> {
     Ok(Head {
         base,
         split: b[5] > 9,
+        scan: b[5] > 10,
         points: u64_at(b, 8),
         nodes: u64_at(b, 16),
         root: [0, 4, 8].map(|i| i32_at(b, 72 + i) as i64),
@@ -263,6 +267,8 @@ pub struct Part {
     pages: usize,
     model: Tables,
     attrs: Tables,
+    /// intensities of every scanner
+    values: Vec<Vec<u16>>,
     crcs: Vec<u32>,
     /// of the whole file
     size: u64,
@@ -325,9 +331,14 @@ fn part(f: &File, size: u64, base: u64) -> Res<Part> {
     let mut o = 4 + jl;
     let model = Tables::new(&u16s(dir.get(o..o + NCTX * 128).ok_or_else(damaged)?)).ok_or_else(damaged)?;
     o += NCTX * 128;
-    let attr = inflate(&read(f, size, h.attr.0, h.attr.1 as u64)?, ACTX * 128, ACTX * 128)?;
-    let attrs = Tables::new(&u16s(attr.get(..ACTX * 128).ok_or_else(damaged)?)).ok_or_else(damaged)?;
-    let mut p = Part { h, info, meta: J::Null, blocks: 0, nodes: vec![], order: vec![], pages: 0, model, attrs, crcs: vec![], size, counted: 0, paged: 0, unpacked: 0 };
+    // the frequencies, and from version 0.11 on the intensities of every scanner
+    let (actx, most) = if h.scan { (ACTX, ACTX * 128 + 2 + codec::GROUPS * 65537 * 2) } else { (codec::OLD_ACTX, codec::OLD_ACTX * 128) };
+    let attr = inflate(&read(f, size, h.attr.0, h.attr.1 as u64)?, actx * 128, most)?;
+    let mut freq = u16s(attr.get(..actx * 128).ok_or_else(damaged)?);
+    freq.resize(ACTX * 64, 0);
+    let attrs = Tables::new(&freq).ok_or_else(damaged)?;
+    let values = if h.scan { Scanners::read(&u16s(&attr[actx * 128..])).ok_or_else(damaged)? } else { vec![] };
+    let mut p = Part { h, info, meta: J::Null, blocks: 0, nodes: vec![], order: vec![], pages: 0, model, attrs, values, crcs: vec![], size, counted: 0, paged: 0, unpacked: 0 };
     let mut roots = vec![];
     for _ in 0..p.info["trees"].list().len() {
         let len = u32_at(dir.get(o..o + 4).ok_or_else(damaged)?, 0) as usize;
@@ -545,7 +556,7 @@ impl Part {
                 out[p + 12..p + 14].copy_from_slice(&((c[1] as u32).checked_shl(shift).unwrap_or(0) as u16).to_le_bytes());
             }
         }
-        let mut a = self.attributes(f, nd, &pos)?;
+        let mut a = self.attributes(f, nd, &pos, &rgba)?;
         if rgb {
             // version 0.10: the lower bits of the three colours are a column of their own
             let low = color["low"].num() as usize;
@@ -580,13 +591,24 @@ impl Part {
     }
 
     /// The other attributes of a node: columns of w bytes per point, stored order. See decodeAttributes in format.mjs
-    fn attributes(&self, f: &File, nd: &Nd, pos: &[u32]) -> Res<Vec<(String, Vec<u8>)>> {
+    fn attributes(&self, f: &File, nd: &Nd, pos: &[u32], rgba: &[u32]) -> Res<Vec<(String, Vec<u8>)>> {
         let n = nd.n;
-        let mut out = vec![];
+        let (mut out, mut scanner) = (vec![], None);
         for (at, len) in [nd.class, nd.style] {
             let style = read(f, self.size, at, len as u64)?;
             if style.len() >= 4 && style[0] > 0 {
                 let has = style[0];
+                if has & 4 > 0 {
+                    let (mut i, g) = codec::scan_values(nd.cubic, nd.axis, &style[4..], has & 1 > 0, self.values.len().max(1), &nd.count, pos, &self.attrs).ok_or_else(damaged)?;
+                    if has & 1 > 0 {
+                        for (v, &g) in i.iter_mut().zip(&g) {
+                            *v = *self.values.get(g as usize).and_then(|l| l.get(*v as usize)).ok_or_else(damaged)?;
+                        }
+                        out.push(("intensity".to_string(), i.iter().flat_map(|v| v.to_le_bytes()).collect()));
+                    }
+                    scanner = Some(g);
+                    continue;
+                }
                 let (mut i, c) = codec::style_values(nd.cubic, nd.axis, &style[4..], has, &nd.count, pos, &self.attrs).ok_or_else(damaged)?;
                 let mul = u16_at(&style, 2);
                 if has & 1 > 0 {
@@ -604,24 +626,49 @@ impl Part {
         if cold.is_empty() {
             return Ok(out);
         }
-        // u8 1 if in time order, u8 pulse period, u16 0, u32 length of the time block, [f64 scan line], time block, then the columns
+        // see readCold in format.mjs: pulse period, scan period and length of every time block, and where the first one starts
         let timed = get(&cold, 0) & 1 > 0;
-        let at = if get(&cold, 0) & 2 > 0 { 16 } else { 8 };
-        let line = if at > 8 { f64_at(sub(&cold, 0, 16).get(..16).ok_or_else(damaged)?, 8) } else { 0.0 };
-        let len = u32_at(sub(&cold, 0, 8).get(..8).ok_or_else(damaged)?, 4) as usize;
+        let long = |o: usize| cold.get(o..o + 4).map(|b| u32_at(b, 0) as usize).ok_or_else(damaged);
+        let real = |o: usize| cold.get(o..o + 8).map(|b| f64_at(b, 0)).ok_or_else(damaged);
+        let (mut at, blocks) = if get(&cold, 0) & 4 > 0 {
+            let m = get(&cold, 1) as usize;
+            (4 + 16 * m, (0..m).map(|k| 4 + 16 * k).map(|o| Ok((get(&cold, o), real(o + 8)?, long(o + 4)?))).collect::<Res<Vec<_>>>()?)
+        } else if get(&cold, 0) & 2 > 0 {
+            (16, vec![(get(&cold, 1), real(8)?, long(4)?)])
+        } else {
+            (8, vec![(get(&cold, 1), 0.0, long(4)?)])
+        };
         let tm = &self.info["time"];
-        let period = match get(&cold, 1) { 0 => 0.0, k => tm["periods"].list().get(k as usize - 1).map_or(f64::NAN, J::num) };
-        let path = sub(&cold, at, at + len);
-        let b = sub(&cold, at + len, cold.len());
+        let paths: Vec<(f64, f64, &[u8])> = blocks.into_iter().map(|(period, line, len)| {
+            let period = match period { 0 => 0.0, k => tm["periods"].list().get(k as usize - 1).map_or(f64::NAN, J::num) };
+            at += len;
+            (period, line, sub(&cold, at - len, at))
+        }).collect();
+        let b = sub(&cold, at, cold.len());
         let list: Vec<&J> = self.info["fields"].list().iter().filter(|q| q["region"].text() == "cold" && !(timed && q["name"].text() == "gps")).collect();
         let order = if timed {
-            let (order, time) = codec::time_order(nd.axis, path, pos, &self.attrs, tm["unit"].num(), period, line).ok_or_else(damaged)?;
-            let mut t = vec![0f64; n];
-            for (j, &i) in order.iter().enumerate() {
-                t[i as usize] = time[j];
+            // the points of every scanner
+            let mut own: Vec<Vec<u32>> = vec![];
+            if paths.len() < 2 {
+                own.push((0..n as u32).collect());
+            } else {
+                let g = scanner.as_ref().ok_or_else(damaged)?;
+                own.extend((0..codec::GROUPS as u8).map(|k| (0..n as u32).filter(|&i| g[i as usize] == k).collect::<Vec<u32>>()).filter(|l| !l.is_empty()));
+            }
+            if own.len() != paths.len() {
+                return Err(damaged());
+            }
+            let (mut t, mut all) = (vec![0f64; n], Vec::with_capacity(n));
+            for (l, &(period, line, path)) in own.iter().zip(&paths) {
+                let p: Vec<u32> = l.iter().map(|&i| pos[i as usize]).collect();
+                let (order, time) = codec::time_order(nd.axis, path, &p, &self.attrs, tm["unit"].num(), period, line).ok_or_else(damaged)?;
+                for (&i, v) in order.iter().zip(time) {
+                    t[l[i as usize] as usize] = v;
+                    all.push(l[i as usize]);
+                }
             }
             out.push(("gps".to_string(), t.iter().flat_map(|v| v.to_le_bytes()).collect()));
-            Some(order)
+            Some(all)
         } else {
             None
         };
@@ -638,6 +685,7 @@ impl Part {
             let mut v = match kind {
                 0 => { let one: Vec<u8> = (0..w).map(|k| get(part, k)).collect(); one.repeat(n) }
                 3 => decode_ctx(part, n, w).ok_or_else(damaged)?,
+                4 if w == 1 => codec::low_bits(nd.cubic, nd.axis, part, &nd.count, pos, rgba, &self.attrs).ok_or_else(damaged)?,
                 _ => {
                     let raw;
                     let planes = if kind == 1 { raw = inflate(part, n * w, n * w)?; &raw[..] } else { part };
@@ -647,7 +695,7 @@ impl Part {
             if name == "source" {
                 group = Some(grouping(&(0..n).map(|i| value(&v, i, w)).collect::<Vec<_>>()));
             }
-            if let (Some(order), true) = (&order, kind > 0) {
+            if let (Some(order), true) = (&order, kind > 0 && kind != 4) {
                 let mut u = vec![0u8; n * w];
                 for (j, &i) in order.iter().enumerate() {
                     u[i as usize * w..i as usize * w + w].copy_from_slice(&v[j * w..j * w + w]);

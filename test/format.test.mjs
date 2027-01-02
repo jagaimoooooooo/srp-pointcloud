@@ -71,7 +71,7 @@ test('SRPでないファイルと、対応していない版は読まない', ()
   assert.throws(() => SRP.readHeader(b), /not supported/);
   b[5] = 7; // 版0.7は取得順の時刻の文脈が少ない
   assert.throws(() => SRP.readHeader(b), /not supported/);
-  b[5] = 11;
+  b[5] = 12;
   assert.throws(() => SRP.readHeader(b), /not supported/);
 });
 

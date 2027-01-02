@@ -369,7 +369,7 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     run('convert', ','.join(p(f'g{i}.las') for i in range(3)), p('g.srp'), '--page=1')
     check('coarse steps verify', *intact(p('g.srp')))
     b = load(p('g.srp'))
-    check('the file is of version 0.10', b[4:6] == b'\0\x0a')
+    check('the file is of version 0.11', b[4:6] == b'\0\x0b')
     for i, rec in enumerate(R):
         run('restore', p('g.srp'), p('b.las'), str(i))
         check(f'coarse steps restore source {i}', same(rec, body(load(p('b.las')))))
@@ -384,14 +384,25 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     ok, note = intact(p('h.srp'))
     check('a part with coarse steps behind one without', r.returncode == 0 and ok and ' 2 parts' in note, r.stderr[-300:] + note)
 
-    # small files that the converters of versions 0.8 and 0.9 wrote from synthetic points: they still open, and a new part can follow
+    # two scanners with intensities of their own are told apart. Alone, each of the two files has one
+    for pf in (1, 3, 7):
+        R = make(p('s.las'), pf, 0, 61, 40000, scanners=True)
+        r = run('convert', p('s.las'), p('s.srp'), '--no-overlap')
+        check(f'format {pf}: two scanners are found', r.returncode == 0 and '2 scanners' in r.stdout, r.stdout[-300:] + r.stderr[-300:])
+        check(f'format {pf}: two scanners verify', *intact(p('s.srp')))
+        run('restore', p('s.srp'), p('b.las'))
+        check(f'format {pf}: two scanners restore', same(R, body(load(p('b.las')))))
+        r = subprocess.run(['node', os.path.join(os.path.dirname(SRC), '..', 'test', 'point.mjs'), p('s.srp')], capture_output=True, text=True)
+        check(f'format {pf}: two scanners, single points', r.returncode == 0, (r.stdout + r.stderr[-300:]).strip())
+
+    # small files that the converters of versions 0.8 to 0.10 wrote from synthetic points: they still open, and a new part can follow
     for name, data in json.loads(load(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'old.json'))).items():
         with open(p('old.srp'), 'wb') as f:
             f.write(base64.b64decode(data))
         check(f'version {name} verify', *intact(p('old.srp')))
         c, d = run('restore', p('old.srp'), p('b.las')), run('append', p('old.srp'), p('g0.las'))
         ok, note = intact(p('old.srp'))
-        check(f'version {name} restore, and a part of version 0.10 behind it', c.returncode == 0 and d.returncode == 0 and ok and ' 2 parts' in note, c.stderr[-300:] + d.stderr[-300:] + note)
+        check(f'version {name} restore, and a part of version 0.11 behind it', c.returncode == 0 and d.returncode == 0 and ok and ' 2 parts' in note, c.stderr[-300:] + d.stderr[-300:] + note)
 
     # no RGB and intensities below 256: the display colour holds them, and the intensity region is empty
     make(p('i.las'), 6, 0, 51, 30000)
@@ -413,7 +424,7 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     b = load(p('g.srp'))
     ok, note = intact(p('g.srp'))
     at, size = struct.unpack_from('<QI', b, 88)
-    check('coarse steps with colours', ok and b[4:6] == b'\0\x0a' and b'"steps":' in zlib.decompressobj(-15).decompress(b[at:at + size]), note)
+    check('coarse steps with colours', ok and b[4:6] == b'\0\x0b' and b'"steps":' in zlib.decompressobj(-15).decompress(b[at:at + size]), note)
     r = run('append', p('h.srp'), p('g4.las'))
     ok, note = intact(p('h.srp'))
     check('a third part', r.returncode == 0 and ok and ' 3 parts' in note, r.stderr[-300:] + note)

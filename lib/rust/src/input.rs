@@ -1,5 +1,6 @@
 //! Steps 1 and 2: where the points are in every input, then all records sorted by tile. A record in the temporary files carries two more
 //! bytes: the number of its input file, and the step at which the thinning took it (255 = not yet).
+use crate::scan::Scale;
 use crate::util::*;
 use laz::laszip::{ChunkTable, ChunkTableEntry, LazVlr};
 use laz::record::{LayeredPointRecordDecompressor, RecordDecompressor, SequentialPointRecordDecompressor};
@@ -377,6 +378,10 @@ pub struct Bin {
     pub hi: [i64; 3],
     pub color_bits: u16,
     pub intensity_bits: u16,
+    /// the intensities of every source
+    pub scales: Vec<(u16, Scale)>,
+    /// too many sources to look at each: then `scales` has all intensities, but not by source
+    pub many: bool,
     pub times: Vec<f64>,
     pub stats: Stats,
 }
@@ -490,10 +495,11 @@ impl Sort<'_> {
         let (rl, w, q) = (self.rl, self.rl + 2, &self.inputs[job.file]);
         let mut raw = self.unpack(job)?;
         let moved = q.k != [1; 3] || q.d != [0; 3];
-        let mut b = Bin { at: job.at, n: 0, runs: vec![], lo: [i64::MAX; 3], hi: [i64::MIN; 3], color_bits: 0, intensity_bits: 0, times: vec![], stats: Stats::new(self.stats) };
+        let mut b = Bin { at: job.at, n: 0, runs: vec![], lo: [i64::MAX; 3], hi: [i64::MIN; 3], color_bits: 0, intensity_bits: 0, scales: vec![], many: false, times: vec![], stats: Stats::new(self.stats) };
         const OUT: u32 = u32::MAX;
         let mut tile = vec![OUT; job.n];
         let mut count: HashMap<u32, u32> = HashMap::new();
+        let mut scale = 0; // also in the same strip
         let mut last: (u32, u32) = (OUT, 0); // most points lie in the same tile as the one before
         for (i, r) in raw.chunks_exact_mut(rl).enumerate() {
             let mut v = [0i64; 3];
@@ -530,7 +536,13 @@ impl Sort<'_> {
             if let Some(c) = self.rgb {
                 b.color_bits |= u16_at(r, c) | u16_at(r, c + 2) | u16_at(r, c + 4);
             }
-            b.intensity_bits |= u16_at(r, 12);
+            let v = u16_at(r, 12);
+            b.intensity_bits |= v;
+            let id = u16_at(r, if q.pf < 6 { 18 } else { 20 });
+            if b.scales.get(scale).map_or(true, |s| s.0 != id && !b.many) {
+                scale = b.scales.iter().position(|s| s.0 == id).unwrap_or_else(|| { b.many = b.scales.len() == 256; if !b.many { b.scales.push((id, Scale::default())); } b.scales.len() - 1 });
+            }
+            b.scales[scale].1.add(v);
             if self.stats {
                 b.stats.add(r, q.pf < 6, self.gps);
             }
@@ -576,4 +588,4 @@ impl Sort<'_> {
     }
 }
 
-crate::wire!(Bin { at, n, runs, lo, hi, color_bits, intensity_bits, times, stats });
+crate::wire!(Bin { at, n, runs, lo, hi, color_bits, intensity_bits, scales, many, times, stats });
