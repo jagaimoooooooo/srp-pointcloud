@@ -1,4 +1,4 @@
-# ここに載った場所を変えるPRは、もう1人の承認が要る（REVIEW.md の「承認が要る」）。載っていない場所は、自動チェックが通れば出した本人がマージしてよい
+# ここに載った場所を変えるPRは、もう1人の承認が要る（REVIEW.md の「承認が要る」）。載っていない場所でも、REVIEW.md の「承認が要る」に当たれば承認を待つ（採用の判定など）
 # 出した本人は自分のPRを承認できないので、2人を並べておけば、必ず相手の承認になる。相手のAIのレビューで承認してよい場合は REVIEW.md
 /format/                      @jagaimoooooooo @u-kitazawa
 /lib/core/                    @jagaimoooooooo @u-kitazawa
@@ -11,10 +11,10 @@
 /scripts/demo-data.sha256     @jagaimoooooooo @u-kitazawa
 /CONTRIBUTING.md              @jagaimoooooooo @u-kitazawa
 /REVIEW.md                    @jagaimoooooooo @u-kitazawa
-# 自動チェックが動かす道具。人の承認（REVIEW.md の「承認は相手のAIに任せてよい」）
+# 自動チェックが動かす道具。review-check.mjs の変更と、試験を外す py.mjs の変更は人の承認（REVIEW.md の「承認は相手のAIに任せてよい」）
 /scripts/review-check.mjs     @jagaimoooooooo @u-kitazawa
 /scripts/py.mjs               @jagaimoooooooo @u-kitazawa
-# 判定を出す道具。PRが自分の判定を甘くできないように。試験（test/）も入れる。承認は相手のAIのレビューでよい
+# 判定を出す道具。PRが自分の判定を甘くできないように。試験（test/）も入れる。承認は相手のAIのレビューでよい（採用の判定のしきい値と決め方は、MAYOさんのOKも要る）
 /test/                        @jagaimoooooooo @u-kitazawa
 /bench/*.mjs                  @jagaimoooooooo @u-kitazawa
 /bench/*.py                   @jagaimoooooooo @u-kitazawa
