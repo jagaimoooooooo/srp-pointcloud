@@ -78,7 +78,7 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 
 - G1. ワークフローが、PR（`develop` へ、`main` へ）と `main` へのpushの両方で正しく動くか。秘密の値を出力していないか
 - G2. 依存を足したなら、ライセンスと大きさを確かめたか
-- G3. デモデータやReleasesのタグを変えたら、`scripts/demo-data.sha256` と `.github/workflows/pages.yml` も直したか
+- G3. デモデータの中身が変わったら、`scripts/demo-data.sha256` も直したか
 
 ### H. 文書
 
@@ -93,7 +93,7 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 
 | すぐマージしてよい | 承認が要る |
 | --- | --- |
-| 文書（`docs/`、`output.md`、`README.md`、`research/`、`bench/README.md`、`lib/rust/README.md`。`docs/metrics.md` を除く） | 形式の仕様（`format/`） |
+| 文書（`docs/`、`output.md`、`README.md`、`bench/README.md`、`lib/rust/README.md`。`docs/metrics.md` を除く） | 形式の仕様（`format/`） |
 | | 読み書きの核（`lib/core/`） |
 | | 出力のバイト列が変わる、変換ツールの変更 |
 | 例（`examples/`） | 版を上げる変更 |

@@ -1,8 +1,8 @@
-//! Step 7: header | directory | core | fine | attribute model + style | cold | index pages | metadata. See format/SPEC.md
+//! Step 7: header | directory | core | fine | attribute model + class | style | cold | index pages | metadata. See format/SPEC.md
 use crate::clock::Clock;
 use crate::codec::Model;
-use crate::input::Input;
-use crate::node::{compressor, squeeze, Coded, Color, Field, Region, LEVEL};
+use crate::input::{Input, RECORD};
+use crate::node::{compressor, squeeze, Coded, Color, Field, Region, LEVEL, LOW};
 use crate::tree::{Leaf, Tree, GRID, PER};
 use crate::util::*;
 use libdeflater::Compressor;
@@ -11,6 +11,65 @@ use std::io::{BufWriter, Seek, SeekFrom, Write};
 
 const HEADER: u64 = 256;
 const HI: u8 = 10;
+
+/// The data of the Extra Bytes record (LASF_Spec 4): a VLR, or in LAS 1.4 an EVLR
+fn extra_record(q: &Input) -> Option<&[u8]> {
+    let is = |b: &[u8]| b[2..18].starts_with(b"LASF_Spec\0") && u16_at(b, 18) == 4;
+    let h = &q.head;
+    let mut o = u16_at(h, 94) as usize;
+    for _ in 0..u32_at(h, 100) {
+        if o + 54 > h.len() {
+            break;
+        }
+        let len = u16_at(h, o + 20) as usize;
+        if is(&h[o..]) {
+            return Some(&h[o + 54..(o + 54 + len).min(h.len())]);
+        }
+        o += 54 + len;
+    }
+    let mut t = &q.tail[..];
+    while t.len() >= 60 {
+        let end = 60usize.saturating_add(u64_at(t, 20) as usize).min(t.len());
+        if is(t) {
+            return Some(&t[60..end]);
+        }
+        t = &t[end..];
+    }
+    None
+}
+
+/// The names and types of the extra bytes for the directory: a JSON list, or None without any.
+/// An entry of an unknown type, or one that does not fit into the record, ends the list, because the places of the later ones are unknown
+fn extra_bytes(q: &Input) -> Option<String> {
+    const TYPES: [(&str, usize); 10] = [("u8", 1), ("i8", 1), ("u16", 2), ("i16", 2), ("u32", 4), ("i32", 4), ("u64", 8), ("i64", 8), ("f32", 4), ("f64", 8)];
+    let mut at = RECORD[q.pf as usize];
+    let mut list = vec![];
+    for d in extra_record(q)?.chunks_exact(192) {
+        // type 0: bytes without a type, their number is in the options. 11 to 30: the arrays of 2 or 3 that later revisions dropped, passed over
+        let (kind, size) = match d[2] as usize {
+            0 => (None, d[3] as usize),
+            t @ 1..=10 => (Some(TYPES[t - 1].0), TYPES[t - 1].1),
+            t @ 11..=30 => (None, TYPES[(t - 11) % 10].1 * (2 + (t - 11) / 10)),
+            _ => break,
+        };
+        if size == 0 || at + size > q.rl {
+            break;
+        }
+        // a name that is not UTF-8 is left out rather than changed
+        if let (Some(kind), Ok(name)) = (kind, std::str::from_utf8(d[4..36].split(|&c| c == 0).next().unwrap())) {
+            let mut e = format!(r#"{{"name":{},"type":"{kind}","offset":{at}"#, quote(name));
+            for (bit, key, from) in [(8, "scale", 112), (16, "add", 136)] {
+                let v = f64_at(d, from);
+                if d[3] & bit != 0 && v.is_finite() {
+                    e += &format!(r#","{key}":{}"#, js(v));
+                }
+            }
+            list.push(e + "}");
+        }
+        at += size;
+    }
+    (!list.is_empty()).then(|| format!("[{}]", list.join(",")))
+}
 
 pub struct Survey<'a> {
     pub inputs: &'a [Input],
@@ -29,9 +88,15 @@ pub struct Survey<'a> {
     pub max: [i64; 3],
     pub root: u32,
     pub step0: f64,
-    /// nodes per index page
-    pub page: usize,
+    /// nodes per index page. None: a small file keeps each tree in one page, a large one is split so that opening it reads little
+    pub page: Option<usize>,
+    /// the member of the index that --stats adds, or nothing
+    pub stats: &'a str,
 }
+
+/// The second number of the version that is written, and of the oldest one that can still be read
+pub const VERSION: u8 = 10;
+pub const OLDEST: u8 = 8;
 
 /// Consecutive levels of one subtree. Inside a page, every run and region follows the Hilbert order of the nodes
 struct Page {
@@ -41,7 +106,7 @@ struct Page {
     below: Vec<usize>,
     /// step -> where its run starts in core; where the other regions start
     runs: Vec<(usize, u64)>,
-    at: [u64; 3],
+    at: [u64; 4],
 }
 
 /// Place of a node on a Hilbert curve over the whole root square. Nodes that are close on the ground end up close in the file
@@ -71,23 +136,23 @@ pub(crate) fn curve(x: u64, y: u64, d: u32) -> u64 {
 }
 
 impl Survey<'_> {
-    fn plan(&self, first: Vec<usize>, pages: &mut Vec<Page>) -> usize {
+    fn plan(&self, size: usize, first: Vec<usize>, pages: &mut Vec<Page>) -> usize {
         let (mut n, mut levels) = (first.len(), vec![first]);
         loop {
             let next: Vec<usize> = levels.last().unwrap().iter().flat_map(|&q| self.nodes[q].kids.iter().copied()).collect();
-            if next.is_empty() || n + next.len() > self.page {
+            if next.is_empty() || n + next.len() > size {
                 break;
             }
             n += next.len();
             levels.push(next);
         }
         let cut = levels.last().unwrap().iter().copied().filter(|&q| self.nodes[q].mask > 0).collect();
-        pages.push(Page { levels, cut, below: vec![], runs: vec![], at: [0; 3] });
+        pages.push(Page { levels, cut, below: vec![], runs: vec![], at: [0; 4] });
         pages.len() - 1
     }
 
     /// The raw page; the pages below it are written first
-    fn write_page(&self, pages: &[Page], p: usize, start: &[u64; 5], out: &mut (Vec<Vec<u8>>, u64), z: &mut Compressor) -> Vec<u8> {
+    fn write_page(&self, pages: &[Page], p: usize, start: &[u64; 6], out: &mut (Vec<Vec<u8>>, u64), z: &mut Compressor) -> Vec<u8> {
         let p = &pages[p];
         let mut b = vec![];
         let count: usize = p.levels.iter().map(Vec::len).sum();
@@ -95,7 +160,7 @@ impl Survey<'_> {
         for v in [count, p.cut.len(), p.runs.len()] {
             b.extend_from_slice(&(v as u32).to_le_bytes());
         }
-        for r in 0..3 {
+        for r in 0..4 {
             b.extend_from_slice(&(start[r + 1] + p.at[r]).to_le_bytes());
         }
         for &(k, at) in &p.runs {
@@ -105,8 +170,9 @@ impl Survey<'_> {
         for &q in p.levels.iter().flatten() {
             let c = &self.coded[q];
             b.extend_from_slice(&[self.nodes[q].mask, c.segs.len() as u8, c.zlo, c.zhi, c.spacing, c.cubic as u8 | c.axis << 1, c.grid as u8, (c.grid >> 8) as u8]);
-            b.extend_from_slice(&(c.style.1 as u32).to_le_bytes());
-            b.extend_from_slice(&(c.cold.1 as u32).to_le_bytes());
+            for part in [c.class, c.style, c.cold] {
+                b.extend_from_slice(&(part.1 as u32).to_le_bytes());
+            }
             for g in &c.segs {
                 b.extend_from_slice(&(g.step as u32 | g.points << 8).to_le_bytes());
                 b.extend_from_slice(&(g.len as u32).to_le_bytes());
@@ -115,7 +181,7 @@ impl Survey<'_> {
         for &q in &p.below {
             let raw = self.write_page(pages, q, start, out, z);
             let packed = squeeze(z, &raw);
-            b.extend_from_slice(&(start[4] + out.1).to_le_bytes());
+            b.extend_from_slice(&(start[5] + out.1).to_le_bytes());
             b.extend_from_slice(&(packed.len() as u32).to_le_bytes());
             b.extend_from_slice(&(raw.len() as u32).to_le_bytes());
             out.1 += packed.len() as u64;
@@ -124,23 +190,24 @@ impl Survey<'_> {
         b
     }
 
-    /// Does any node have a coarse axis? If not, the file is one of version 0.8
+    /// Does any node have a coarse axis?
     fn coarse(&self) -> bool {
         self.coded.iter().any(|c| c.grid > 0)
-    }
-    fn version(&self) -> u8 {
-        8 + self.coarse() as u8
     }
 
     fn info(&self) -> String {
         let q = &self.inputs[0];
         let color = match self.color {
-            Color::Rgb(b) => format!(r#"{{"from":"rgb","bytes":[{},{},{}]}}"#, b[0], b[1], b[2]),
+            Color::Rgb(b) => format!(r#"{{"from":"rgb","bytes":[{},{},{}],"low":{LOW}}}"#, b[0], b[1], b[2]),
             Color::Intensity { shift, exact } => format!(r#"{{"from":"intensity","shift":{shift},"exact":{exact}}}"#),
         };
         let join = |v: Vec<String>| v.join(",");
         let fields = join(self.fields.iter().map(|f| {
-            let region = if f.region == Region::Style { "style" } else { "cold" };
+            let region = match f.region {
+                Region::Class => "class",
+                Region::Style => "style",
+                Region::Cold => "cold",
+            };
             format!(r#"{{"name":{},"offset":{},"width":{},"region":"{region}"}}"#, quote(&f.name), f.offset.map_or(-1, |o| o as i64), f.width)
         }).collect());
         let periods = join(self.clock.periods.iter().map(|&p| js(p)).collect());
@@ -149,10 +216,14 @@ impl Survey<'_> {
             format!(r#"{{"layer":{},"kind":"{}","points":{},"nodes":{}}}"#, t.survey, if t.overlap { "overlap" } else { "primary" }, t.points, t.count)
         }).collect());
         let wkt = self.inputs.iter().find_map(|q| q.wkt.as_ref().filter(|w| !w.is_empty())).map_or("null".into(), |w| quote(w));
+        // only without a WKT: two descriptions of the system could disagree
+        let epsg = self.inputs.iter().find_map(|q| q.epsg).filter(|_| wkt == "null").map_or(String::new(), |c| format!(r#","epsg":{c}"#));
         let steps = if self.coarse() { format!(r#","steps":[{}]"#, join(self.steps.iter().map(|(k, r)| format!("[{k},{r}]")).collect())) } else { String::new() };
+        // only when all inputs describe their extra bytes alike
+        let extra = extra_bytes(q).filter(|e| self.inputs.iter().all(|i| extra_bytes(i).as_ref() == Some(e))).map_or(String::new(), |e| format!(r#","extra":{e}"#));
         format!(
-            r#"{{"format":"SRP","version":"0.{}","pointFormat":{},"recordLength":{},"color":{color},"fields":[{fields}],"time":{{"unit":{},"periods":[{periods}]}},"layers":[{layers}],"trees":[{trees}]{steps},"wkt":{wkt}}}"#,
-            self.version(), q.pf, q.rl, js(self.clock.unit)
+            r#"{{"format":"SRP","version":"0.{}","pointFormat":{},"recordLength":{},"color":{color},"fields":[{fields}],"time":{{"unit":{},"periods":[{periods}]}},"layers":[{layers}],"trees":[{trees}]{steps},"wkt":{wkt}{epsg}{extra}{}}}"#,
+            VERSION, q.pf, q.rl, js(self.clock.unit), self.stats
         )
     }
 
@@ -163,13 +234,14 @@ impl Survey<'_> {
         let le = |v: &[u16]| v.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
         let attrs = squeeze(&mut z, &le(&self.attrs.freq));
         // which node is in which page, breadth first
+        let size = self.page.unwrap_or(if self.nodes.len() > 4096 { 1024 } else { 4096 });
         let mut pages = vec![];
-        let mut now: Vec<usize> = self.trees.iter().map(|t| self.plan(vec![t.first], &mut pages)).collect();
+        let mut now: Vec<usize> = self.trees.iter().map(|t| self.plan(size, vec![t.first], &mut pages)).collect();
         while !now.is_empty() {
             let mut next = vec![];
             for p in now {
                 for q in pages[p].cut.clone() {
-                    let k = self.plan(self.nodes[q].kids.clone(), &mut pages);
+                    let k = self.plan(size, self.nodes[q].kids.clone(), &mut pages);
                     pages[p].below.push(k);
                     next.push(k);
                 }
@@ -177,17 +249,17 @@ impl Survey<'_> {
             now = next;
         }
         // where everything goes
-        let mut size = [0u64, 0, attrs.len() as u64, 0];
+        let mut size = [0u64, 0, attrs.len() as u64, 0, 0];
         let (mut order, mut runs) = (vec![], vec![vec![]; 64]);
         for (i, p) in pages.iter_mut().enumerate() {
             let mut all: Vec<usize> = p.levels.iter().flatten().copied().collect();
             all.sort_by_cached_key(|&q| hilbert(&self.nodes[q]));
-            p.at = [size[1], size[2], size[3]];
+            p.at = [size[1], size[2], size[3], size[4]];
             for q in all {
                 let c = &self.coded[q];
                 order.push(q);
                 c.segs.iter().for_each(|g| runs[g.step as usize].push((i, g)));
-                for (s, part) in size[1..].iter_mut().zip([c.fine, c.style, c.cold]) {
+                for (s, part) in size[1..].iter_mut().zip([c.fine, c.class, c.style, c.cold]) {
                     *s += part.1 as u64;
                 }
             }
@@ -209,9 +281,9 @@ impl Survey<'_> {
         let info = self.info();
         let (mut room, mut tries) = (0usize, 0);
         let (start, below, directory, used) = loop {
-            let mut start = [0u64; 5];
+            let mut start = [0u64; 6];
             start[0] = HEADER + room as u64;
-            for r in 0..4 {
+            for r in 0..5 {
                 start[r + 1] = start[r] + size[r];
             }
             let mut below = (vec![], 0);
@@ -235,7 +307,7 @@ impl Survey<'_> {
                 return Err("directory size does not settle".into());
             }
         };
-        let end = start[4] + below.1;
+        let end = start[5] + below.1;
         // metadata: checksums, and what is needed to write the original files again
         let mut data: Vec<u8> = self.coded.iter().flat_map(|c| c.crc.to_le_bytes()).collect();
         let mut blocks = vec![format!(r#"{{"name":"crc32","offset":0,"length":{}}}"#, data.len())];
@@ -259,7 +331,7 @@ impl Survey<'_> {
         let mut h = [0u8; HEADER as usize];
         let mut put = |o: usize, b: &[u8]| h[o..o + b.len()].copy_from_slice(b);
         put(0, b"SRP\x1a");
-        put(4, &[0, self.version()]);
+        put(4, &[0, VERSION]);
         put(6, &[PER as u8]);
         put(8, &(self.points as u64).to_le_bytes());
         put(16, &(self.nodes.len() as u64).to_le_bytes());
@@ -276,8 +348,8 @@ impl Survey<'_> {
         put(96, &(used.0 as u32).to_le_bytes());
         put(100, &(used.1 as u32).to_le_bytes());
         put(104, &(start[0] + first).to_le_bytes());
-        for r in 0..4 {
-            put(112 + 8 * r, &start[r].to_le_bytes());
+        for (o, r) in [(112, 0), (120, 1), (224, 2), (128, 3), (136, 4)] {
+            put(o, &start[r].to_le_bytes());
         }
         put(144, &end.to_le_bytes());
         put(152, &total.to_le_bytes());
@@ -298,6 +370,9 @@ impl Survey<'_> {
             }
             out.write_all(&attrs)?;
             for &q in &order {
+                copy(out, self.coded[q].class)?;
+            }
+            for &q in &order {
                 copy(out, self.coded[q].style)?;
             }
             for &q in &order {
@@ -314,8 +389,8 @@ impl Survey<'_> {
         };
         let per = |v: u64| v as f64 / self.points as f64;
         let done = format!(
-            "wrote {total} bytes = {:.3} B/pt; core {:.3}, fine {:.3}, style {:.3}, cold {:.3}; directory {}, index pages {} ({} bytes), first read {}, {} segments",
-            per(total), per(size[0]), per(size[1]), per(size[2]), per(size[3]), used.0, below.0.len(), below.1, start[0] + first, runs.iter().map(Vec::len).sum::<usize>()
+            "wrote {total} bytes = {:.3} B/pt; core {:.3}, fine {:.3}, class {:.3}, style {:.3}, cold {:.3}; directory {}, index pages {} ({} bytes), first read {}, {} segments",
+            per(total), per(size[0]), per(size[1]), per(size[2]), per(size[3]), per(size[4]), used.0, below.0.len(), below.1, start[0] + first, runs.iter().map(Vec::len).sum::<usize>()
         );
         let named = |e: std::io::Error| format!("{}: {e}", path.display());
         if !append {
@@ -403,7 +478,7 @@ fn last_part_of(f: &File, path: &std::path::Path) -> Res<(u64, u64)> {
             return Err(bad("the file is incomplete").into());
         }
         let h = slice(f, at, at + HEADER)?;
-        if &h[..4] != b"SRP\x1a" || h[4] != 0 || !(8..=9).contains(&h[5]) {
+        if &h[..4] != b"SRP\x1a" || h[4] != 0 || !(OLDEST..=VERSION).contains(&h[5]) {
             return Err(bad("not an SRP file of the version that this converter writes").into());
         }
         let (length, next) = (u64_at(&h, 152), u64_at(&h, 216));
@@ -430,8 +505,8 @@ fn last_part_of(f: &File, path: &std::path::Path) -> Res<(u64, u64)> {
 fn needs(f: &File, at: u64, length: u64, h: &[u8]) -> Res<Option<u64>> {
     let meta = u64_at(h, 144);
     let index = u64_at(h, 88).checked_add(u32_at(h, 96) as u64);
-    let style = u64_at(h, 200).checked_add(u32_at(h, 208) as u64);
-    if index.is_none_or(|e| e > meta) || style.is_none_or(|e| e > meta) || (112..144).step_by(8).any(|o| u64_at(h, o) > meta) || meta > length - 4 {
+    let model = u64_at(h, 200).checked_add(u32_at(h, 208) as u64);
+    if index.is_none_or(|e| e > meta) || model.is_none_or(|e| e > meta) || (112..144).step_by(8).chain((h[5] > 9).then_some(224)).any(|o| u64_at(h, o) > meta) || meta > length - 4 {
         return Ok(None);
     }
     let data = meta + 4 + u32_at(&slice(f, at + meta, at + meta + 4)?, 0) as u64;

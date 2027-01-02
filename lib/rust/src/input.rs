@@ -32,6 +32,8 @@ pub struct Input {
     /// everything behind them that belongs to the file (EVLRs or waveforms)
     pub tail: Vec<u8>,
     pub wkt: Option<String>,
+    /// the EPSG code of the horizontal system, from the GeoTIFF keys
+    pub epsg: Option<u16>,
     laz: Option<LazVlr>,
     chunks: Vec<Chunk>,
     /// LAZ without a usable table of chunks: only a pass from front to back can unpack it, see `unroll`
@@ -104,7 +106,7 @@ impl Input {
             vec![]
         };
         // VLRs: coordinate system, LASzip, COPC
-        let (mut wkt, mut laz, mut copc, mut one_piece) = (None, None, None, false);
+        let (mut wkt, mut epsg, mut laz, mut copc, mut one_piece) = (None, None, None, None, false);
         let mut o = u16_at(&head, 94) as usize;
         for _ in 0..u32_at(&head, 100) {
             if o + 54 > head.len() {
@@ -114,6 +116,8 @@ impl Input {
             let data = &head[(o + 54).min(head.len())..(o + 54 + len).min(head.len())];
             if user.starts_with(b"LASF_Projection") && id == 2112 {
                 wkt = Some(String::from_utf8_lossy(data).trim_end_matches('\0').to_string());
+            } else if user.starts_with(b"LASF_Projection") && id == 34735 {
+                epsg = geotiff_epsg(data).or(epsg); // a second record that cannot be read takes nothing away
             } else if user.starts_with(b"laszip encoded") && id == 22204 {
                 laz = Some(LazVlr::from_buffer(data)?);
                 one_piece = u16_at(data, 0) == 1;
@@ -121,6 +125,26 @@ impl Input {
                 copc = Some((u64_at(data, 40), u64_at(data, 48)));
             }
             o += 54 + len;
+        }
+        // LAS 1.4 may also keep the coordinate system in an EVLR. The lengths were checked above
+        if evlrs > 0 && wkt.as_ref().is_none_or(|w| w.is_empty()) {
+            for &s in &starts {
+                let b = &tail[(s - evlrs) as usize..];
+                if b[2..18].starts_with(b"LASF_Projection") && u16_at(b, 18) == 2112 {
+                    let w = String::from_utf8_lossy(&b[60..60 + u64_at(b, 20) as usize]).trim_end_matches('\0').to_string();
+                    if !w.is_empty() {
+                        wkt = Some(w);
+                    }
+                }
+            }
+        }
+        if evlrs > 0 && epsg.is_none() {
+            for &s in &starts {
+                let b = &tail[(s - evlrs) as usize..];
+                if b[2..18].starts_with(b"LASF_Projection") && u16_at(b, 18) == 34735 {
+                    epsg = geotiff_epsg(&b[60..60 + u64_at(b, 20) as usize]).or(epsg); // as for the VLRs
+                }
+            }
         }
         if h[104] & 128 == 0 {
             laz = None;
@@ -173,7 +197,7 @@ impl Input {
             ends.push(u64_at(&slice(&file, size - 8, size)?, 0)); // the place of a table can also be the last thing in the file
         }
         let f3 = |o: usize, step: usize| [0, 1, 2].map(|a| f64_at(&h, o + step * a));
-        Ok(Input { path: path.into(), survey, pf, rl, count, scale: f3(131, 8), offset: f3(155, 8), max: f3(179, 16), min: f3(187, 16), head, tail, wkt, laz, chunks, rolled, one_piece, ends, k: [1; 3], d: [0; 3], file })
+        Ok(Input { path: path.into(), survey, pf, rl, count, scale: f3(131, 8), offset: f3(155, 8), max: f3(179, 16), min: f3(187, 16), head, tail, wkt, epsg, laz, chunks, rolled, one_piece, ends, k: [1; 3], d: [0; 3], file })
     }
     /// Unpacks a rolled file into `to`, from `base` on. From then on it is read from there, like a plain LAS file
     pub fn unroll(&self, base: u64, to: &Store) -> Res<()> {
@@ -254,6 +278,28 @@ impl Input {
     }
 }
 
+/// The EPSG code in a GeoKeyDirectory: the projected system (key 3072), or the geographic one (2048) if the coordinates are not projected.
+/// None for a system of the file's own (32767), and for a directory that is cut off or says something else
+fn geotiff_epsg(b: &[u8]) -> Option<u16> {
+    if b.len() < 8 || u16_at(b, 0) != 1 {
+        return None;
+    }
+    let count = u16_at(b, 6) as usize;
+    let keys: Vec<&[u8]> = b[8..].chunks_exact(8).take(count).collect();
+    if keys.len() < count {
+        return None;
+    }
+    // a value stands in the entry itself only if the place (second number) is 0
+    let get = |id| keys.iter().find(|k| u16_at(k, 0) == id).map(|k| if u16_at(k, 2) == 0 { u16_at(k, 6) } else { 0 });
+    let code = match (get(1024), get(3072)) {
+        (Some(2), _) => get(2048)?, // geographic coordinates: a projected code left in the directory does not describe them
+        (_, Some(projected)) => projected,
+        (None, None) => get(2048)?,
+        _ => return None,
+    };
+    (code > 0 && code < 32767).then_some(code)
+}
+
 /// Chunks of the point formats from 6 on say how many points they have, behind the first one
 fn points_in(chunk: &[u8], rl: usize) -> usize {
     chunk.get(rl..rl + 4).map_or(0, |b| u32_at(b, 0) as usize)
@@ -312,6 +358,8 @@ pub struct Sort<'a> {
     pub gps: Option<usize>,
     /// keep the time of every nth point
     pub every: usize,
+    /// count classes, returns and ranges for the index (--stats)
+    pub stats: bool,
     pub clip: Option<[f64; 4]>,
 }
 pub struct Job {
@@ -330,6 +378,66 @@ pub struct Bin {
     pub color_bits: u16,
     pub intensity_bits: u16,
     pub times: Vec<f64>,
+    pub stats: Stats,
+}
+
+/// What --stats puts into the index. Empty lists when it is off
+#[derive(Default)]
+pub struct Stats {
+    /// points per class code (256), and per return number (16)
+    pub classes: Vec<u64>,
+    pub returns: Vec<u64>,
+    /// lowest and highest: intensity, point source ID
+    pub intensity: [u16; 2],
+    pub source: [u16; 2],
+    /// lowest and highest finite GPS time; empty without any
+    pub gps: Vec<f64>,
+}
+crate::wire!(Stats { classes, returns, intensity, source, gps });
+impl Stats {
+    fn new(on: bool) -> Stats {
+        let list = |n| if on { vec![0; n] } else { vec![] };
+        Stats { classes: list(256), returns: list(16), intensity: [u16::MAX, 0], source: [u16::MAX, 0], gps: vec![] }
+    }
+    fn time(&mut self, lo: f64, hi: f64) {
+        match self.gps[..] {
+            [a, b] => self.gps = vec![a.min(lo), b.max(hi)],
+            _ => self.gps = vec![lo, hi],
+        }
+    }
+    /// old: point formats 0 to 5, where the upper bits of the class byte are flags
+    fn add(&mut self, r: &[u8], old: bool, gps: Option<usize>) {
+        let class = if old { r[15] & 31 } else { r[16] };
+        self.classes[class as usize] += 1;
+        self.returns[(r[14] & if old { 7 } else { 15 }) as usize] += 1;
+        for (range, v) in [(&mut self.intensity, u16_at(r, 12)), (&mut self.source, u16_at(r, if old { 18 } else { 20 }))] {
+            *range = [range[0].min(v), range[1].max(v)];
+        }
+        if let Some(t) = gps.map(|g| f64_at(r, g)).filter(|t| t.is_finite()) {
+            self.time(t, t);
+        }
+    }
+    /// The member of the index. Needs at least one point
+    pub fn json<'a>(parts: impl Iterator<Item = &'a Stats>, old: bool) -> String {
+        let mut all = Stats::new(true);
+        for p in parts {
+            all.classes.iter_mut().zip(&p.classes).for_each(|(a, b)| *a += b);
+            all.returns.iter_mut().zip(&p.returns).for_each(|(a, b)| *a += b);
+            for (a, b) in [(&mut all.intensity, p.intensity), (&mut all.source, p.source)] {
+                *a = [a[0].min(b[0]), a[1].max(b[1])];
+            }
+            if let [lo, hi] = p.gps[..] {
+                all.time(lo, hi);
+            }
+        }
+        let classes: Vec<String> = all.classes.iter().enumerate().filter(|c| *c.1 > 0).map(|(c, n)| format!(r#""{c}":{n}"#)).collect();
+        let returns: Vec<String> = all.returns[1..if old { 8 } else { 16 }].iter().map(u64::to_string).collect();
+        let gps = match all.gps[..] {
+            [lo, hi] => format!(r#","gpsTime":[{},{}]"#, js(lo), js(hi)),
+            _ => String::new(),
+        };
+        format!(r#","stats":{{"intensity":[{},{}],"pointSourceId":[{},{}]{gps},"returns":[{}],"classes":{{{}}}}}"#, all.intensity[0], all.intensity[1], all.source[0], all.source[1], returns.join(","), classes.join(","))
+    }
 }
 
 /// Groups the chunks into jobs of up to 200,000 points
@@ -382,7 +490,7 @@ impl Sort<'_> {
         let (rl, w, q) = (self.rl, self.rl + 2, &self.inputs[job.file]);
         let mut raw = self.unpack(job)?;
         let moved = q.k != [1; 3] || q.d != [0; 3];
-        let mut b = Bin { at: job.at, n: 0, runs: vec![], lo: [i64::MAX; 3], hi: [i64::MIN; 3], color_bits: 0, intensity_bits: 0, times: vec![] };
+        let mut b = Bin { at: job.at, n: 0, runs: vec![], lo: [i64::MAX; 3], hi: [i64::MIN; 3], color_bits: 0, intensity_bits: 0, times: vec![], stats: Stats::new(self.stats) };
         const OUT: u32 = u32::MAX;
         let mut tile = vec![OUT; job.n];
         let mut count: HashMap<u32, u32> = HashMap::new();
@@ -423,6 +531,9 @@ impl Sort<'_> {
                 b.color_bits |= u16_at(r, c) | u16_at(r, c + 2) | u16_at(r, c + 4);
             }
             b.intensity_bits |= u16_at(r, 12);
+            if self.stats {
+                b.stats.add(r, q.pf < 6, self.gps);
+            }
             if let Some(g) = self.gps {
                 if (job.at + i) % self.every == 0 {
                     let v = f64_at(r, g);
@@ -465,4 +576,4 @@ impl Sort<'_> {
     }
 }
 
-crate::wire!(Bin { at, n, runs, lo, hi, color_bits, intensity_bits, times });
+crate::wire!(Bin { at, n, runs, lo, hi, color_bits, intensity_bits, times, stats });

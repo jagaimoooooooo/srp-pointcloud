@@ -11,7 +11,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC, OUT = ROOT / 'bench' / '.local' / 'figures', ROOT / 'viewer' / 'img'
 DRAW = '''({ w, px, rad, pts }) => {
   const c = document.createElement('canvas'); c.width = c.height = px; const g = c.getContext('2d');
-  g.fillStyle = 'rgb(7,20,24)'; g.fillRect(0, 0, px, px); pts.sort((a, b) => a[2] - b[2]);
+  g.fillStyle = 'rgb(8,20,30)'; g.fillRect(0, 0, px, px); pts.sort((a, b) => a[2] - b[2]);
   for (const [x, y, , r, gr, b] of pts) { g.fillStyle = `rgb(${r},${gr},${b})`; g.beginPath(); g.arc((x / w + .5) * px, (.5 - y / w) * px, rad, 0, 2 * Math.PI); g.fill(); }
   return [c.toDataURL('image/webp', .82), c.toDataURL('image/png')];
 }'''

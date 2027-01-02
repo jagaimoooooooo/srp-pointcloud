@@ -39,7 +39,7 @@ IN u32 zig(int s) { return (u32)s << 1 ^ (u32)(s >> 31); } IN int zag(u32 z) { r
 
 // ---- looking around. pt: points of a node in stored order. The points of earlier segments are kept row by row in a small grid,
 // so the cells around a point are a few short runs in memory. In the first segment of a node the last OWN points of the segment are looked at.
-// The neighbour rules are part of the format; research/v0.7/codec_knobs.c has the variants that were measured
+// The neighbour rules are part of the format; the variants that were measured: git show 44bb396:research/v0.7/codec_knobs.c
 typedef struct { short a, b, h, _; u32 c; } Pt; // c: g, r - g, b - g
 #define OWN 8
 #define CAP 4096 // points of the grid looked at, at most
@@ -171,7 +171,13 @@ static int *HD, *NX, *PV; static void gridAll(int n, const Pt *pt, int *hd, int 
 IN void take(int i) { int p = PV[i], n = NX[i]; if (p < 0) HD[-1 - p] = n; else NX[p] = n; if (n >= 0) PV[n] = p; }
 #define REACH 12
 #define DIST(j) ((u64)((pt[j].a - a) * (pt[j].a - a) + (pt[j].b - b) * (pt[j].b - b)) << 32 | (u32)(j))
-static int rankOf(const Pt *pt, int a, int b, int i) { u64 me = DIST(i); u32 d = me >> 32, lim = (u32)(REACH - 1) << GS; if (d >= lim * lim) return -1; int S = 10 - GS, W = 1 << S, q = 0; while ((u32)(q * q) <= d) q++; int r = 0; for (int y = max(b - q, 0) >> GS; y <= min(b + q, 1023) >> GS; y++) for (int x = max(a - q, 0) >> GS; x <= min(a + q, 1023) >> GS; x++) for (int j = HD[(y << S) + x]; j >= 0; j = NX[j]) r += DIST(j) < me; return r < 512 ? r : -1; }
+// The coder asks for ranks only. It counts in a grid with cells twice as wide as the one the decoder searches (the reach stays that of GS): E holds
+// the points of every cell side by side, pv the end of every cell, nx the place of every point. Cells that lie wholly inside or outside the circle
+// are not looked into
+static void gridRank(int n, const Pt *pt, int *hd, int *nx, int *pv, Pt *E) { GS = 3; while (GS < 9 && (1 << 2 * (10 - GS)) * 2 > n) GS++; const int G = GS + 1; int c = 1 << 2 * (10 - G); for (int i = 0; i < c; i++) pv[i] = 0; for (int i = 0; i < n; i++) pv[(pt[i].b >> G << (10 - G)) + (pt[i].a >> G)]++; for (int i = 0, at = 0; i < c; i++) { hd[i] = at; at += pv[i]; pv[i] = hd[i]; } for (int i = 0; i < n; i++) { int k = pv[(pt[i].b >> G << (10 - G)) + (pt[i].a >> G)]++; E[k] = pt[i]; E[k].c = i; nx[i] = k; } }
+IN void takeRank(const Pt *pt, int i, int *nx, int *pv, Pt *E) { const int G = GS + 1; int k = nx[i], e = --pv[(pt[i].b >> G << (10 - G)) + (pt[i].a >> G)]; E[k] = E[e]; nx[E[k].c] = k; }
+static int rankOf(const Pt *pt, int a, int b, int i, const int *hd, const int *pv, const Pt *E) { u32 d = (u32)(DIST(i) >> 32), lim = (u32)(REACH - 1) << GS; if (d >= lim * lim) return -1; const int G = GS + 1; int S = 10 - G, W = 1 << S, last = (1 << G) - 1, q = (int)__builtin_sqrt((double)d) + 1; int r = 0;
+  for (int y = max(b - q, 0) >> G; y <= min(b + q, 1023) >> G; y++) { int y0 = (y << G) - b, y1 = y0 + last, yn = max(max(y0, -y1), 0), yf = max(-y0, y1); for (int x = max(a - q, 0) >> G; x <= min(a + q, 1023) >> G; x++) { int x0 = (x << G) - a, x1 = x0 + last, xn = max(max(x0, -x1), 0), xf = max(-x0, x1), j = hd[(y << S) + x], e = pv[(y << S) + x]; if ((u32)(xn * xn + yn * yn) > d) continue; if ((u32)(xf * xf + yf * yf) < d) r += e - j; else for (; j < e; j++) { int u = E[j].a - a, v = E[j].b - b; u32 f = u * u + v * v; r += (f < d) | ((f == d) & ((int)E[j].c < i)); } } if (r >= 512) return -1; } return r; }
 static int byRank(const Pt *pt, int a, int b, int r, u64 *cand) { int S = 10 - GS, W = 1 << S, ca = a >> GS, cb = b >> GS, n = 0, seen = 0; for (int R = 0; R <= REACH; R++) {
     for (int y = max(cb - R, 0); y <= min(cb + R, W - 1); y++) { int step = y == cb - R || y == cb + R || !R ? 1 : 2 * R; for (int x = ca - R; x <= ca + R; x += step) if (x >= 0 && x < W) for (int j = HD[(y << S) + x]; j >= 0; j = NX[j]) { u64 v = DIST(j); int k = n < r + 1 ? n++ : v < cand[r] ? r : -1; if (k >= 0) { while (k && cand[k - 1] > v) { cand[k] = cand[k - 1]; k--; } cand[k] = v; } } }
     // everything closer than the edge of the square looked at so far is known
@@ -193,8 +199,8 @@ IN u64 dist64(i64 a, i64 b) { return a > b ? (u64)a - (u64)b : (u64)b - (u64)a; 
 IN void keep(Track *s, int sl, i64 rr) { for (int q = sl; q > 0; q--) s->rho[q] = s->rho[q - 1]; s->rho[0] = rr; }
 // ord: stored index of every point in time order; time: null if there is none. ranks: n words. They do not depend on unit, period and line:
 // the first call for a node (known = 0) counts them, further calls that try another line (known = 1) read them, which saves most of the time
-int EX(tokPath)(int known, int *ranks, int n, const Pt *pt, const int *ord, const double *time, double unit, double period, double line, int *hd, int *nx, int *pv, u16 *tok, u8 *raw, int *count) { openRaw(raw); const u16 *t0 = tok; if (!known) gridAll(n, pt, hd, nx, pv); int a = 512, b = 512, pa = 0, pb = 0, c = 17, same = 0, ib = width(n - 1); double per = 0; Track S = { 0, 0, 0, { 0, 0, 0 } };
-  for (int j = 0; j < n; j++) { int i = ord[j], r = known ? ranks[j] : (ranks[j] = j ? rankOf(pt, a, b, i) : -1); if (r < 0) { *tok++ = (u16)((RANK + c) << 6 | 63); put(i, ib); } else *tok++ = numTok(r, RANK + c); if (!known) take(i); int x = pt[i].a, y = pt[i].b;
+int EX(tokPath)(int known, int *ranks, int n, const Pt *pt, const int *ord, const double *time, double unit, double period, double line, int *hd, int *nx, int *pv, Pt *cp, u16 *tok, u8 *raw, int *count) { openRaw(raw); const u16 *t0 = tok; if (!known) gridRank(n, pt, hd, nx, pv, cp); int a = 512, b = 512, pa = 0, pb = 0, c = 17, same = 0, ib = width(n - 1); double per = 0; Track S = { 0, 0, 0, { 0, 0, 0 } };
+  for (int j = 0; j < n; j++) { int i = ord[j], r = known ? ranks[j] : (ranks[j] = j ? rankOf(pt, a, b, i, hd, pv, cp) : -1); if (r < 0) { *tok++ = (u16)((RANK + c) << 6 | 63); put(i, ib); } else *tok++ = numTok(r, RANK + c); if (!known) takeRank(pt, i, nx, pv, cp); int x = pt[i].a, y = pt[i].b;
     if (time) { if (!j) put64(bitsOf(time[0]), 64); else { double t1 = time[j], tp = time[j - 1]; int s = t1 == tp && bitsOf(t1) == bitsOf(tp); *tok++ = (u16)((SAME + same) << 6 | s); same = s; if (!s) { i64 k = unit > 0 ? roundd((t1 - tp) / unit) : bitsOf(t1) - bitsOf(tp); double dist = __builtin_sqrt((double)((x - pa) * (x - pa) + (y - pb) * (y - pb))); i64 m = period > 0 && k > 0 ? roundd((double)k / period) : 0; if (m < 1 && period > 0 && k > 0) m = 1;
           Guess g = guess(&S, x - pa, y - pb, line, period); int c0 = g.on ? PRED + g.pc : !(period > 0) ? MULT : MULT + farClass(dist, per);
           if (line > 0 && (double)k > line / 4) { *tok++ = (u16)(c0 << 6 | 62); i64 nn = roundd(((double)k - g.dt) / line); if (nn < 0) nn = 0; i64 rr = k - roundd((double)nn * line + g.dt); int sl = 0; for (int q = 1; q < 3; q++) if (dist64(rr, S.rho[q]) < dist64(rr, S.rho[sl])) sl = q; i64 e = rr - S.rho[sl];
@@ -225,7 +231,9 @@ typedef struct { int x, y, z; } P3; typedef struct { int x, y, z, st; } PS;
 void EX(orderTile)(int n, const P3 *P, int J, int b, u32 *e, u32 *key, u32 *out) { const u32 m = (1u << b) - 1, nc = 1u << 3 * b; int bits = 1; while (bits < 31 && (1u << bits) < (u32)n) bits++; const u32 mask = (1u << bits) - 1; for (u32 i = 0; i <= nc; i++) e[i] = 0;
   for (int i = 0; i < n; i++) e[(key[i] = S3[(u32)P[i].x >> J & m] | S3[(u32)P[i].y >> J & m] << 1 | S3[(u32)P[i].z >> J & m] << 2) + 1]++; for (u32 i = 0; i < nc; i++) e[i + 1] += e[i];
   for (u32 q = 0; q <= mask; q++) { u32 x = q * 0x2c1b3c6du & mask; x ^= x >> (bits / 2 + 1); x = x * 0x297a2d39u & mask; x ^= x >> (bits / 2 + 1); if (x < (u32)n) out[e[key[x]]++] = x; } }
-IN u32 cellHash(int a, int b, int c, u32 m) { return (((u32)a * 73856093u ^ (u32)b * 19349663u ^ (u32)c * 83492791u) * 2654435761u) >> 7 & m; }
+// neighbours in x land next to each other in the table. The hash only picks the chain: for the step0 values the converter uses, it does not change which
+// points are chosen
+IN u32 cellHash(int a, int b, int c, u32 m) { return ((((u32)b * 19349663u ^ (u32)c * 83492791u) * 2654435761u >> 7) + (u32)a) & m; }
 static const i8 AROUND[27][3] = {{0,0,0},{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1},{1,1,0},{1,-1,0},{-1,1,0},{-1,-1,0},{1,0,1},{1,0,-1},{-1,0,1},{-1,0,-1},{0,1,1},{0,1,-1},{0,-1,1},{0,-1,-1},{1,1,1},{1,1,-1},{1,-1,1},{1,-1,-1},{-1,1,1},{-1,1,-1},{-1,-1,1},{-1,-1,-1}};
 // steps k0 to k1 - 1 of one tile. st: 255 = not chosen yet. D: distance to a chosen point, squared. F: nf chosen points of the tiles around it.
 // A chosen point of a later step in a neighbouring tile must keep its own spacing too. Scratch: L n, A n, nx nf + n, hd 2^21

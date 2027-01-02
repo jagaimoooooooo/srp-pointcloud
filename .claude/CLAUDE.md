@@ -1,6 +1,6 @@
 # 開発の約束
 
-SRPは、Webビューワー向けの1ファイル点群形式です。経緯は `docs/requirements.md`、仕様は `format/SPEC.md`、未決事項は `output.md` にあります。
+SRPは、Webビューワー向けの1ファイル点群形式です。決まったことと理由は `docs/decisions.md`、仕様は `format/SPEC.md`、未決事項は `output.md` にあります。
 
 ## 守ること
 
@@ -30,7 +30,7 @@ SRPは、Webビューワー向けの1ファイル点群形式です。経緯は 
 
 - 回答と文書は日本語。短く書く
 - 手戻りの小さい不明点は、仮に決めて実装する。大きいものは `output.md` に、選択肢と仮の選択を書く
-- 頼まれた方針もそのまま受け入れず、実データで評価してから実装する。変えた点は `docs/requirements.md` に残す
+- 頼まれた方針もそのまま受け入れず、実データで評価してから実装する。変えた点は `docs/decisions.md` に、見送った案は `docs/tried.md` に1行で残す
 
 ## 変更したら
 
@@ -43,10 +43,10 @@ SRPは、Webビューワー向けの1ファイル点群形式です。経緯は 
 | `lib/cesium/`、CesiumJSの版 | `npm run test:cesium`、`npm run build:cesium` のあと `examples/cesium/` と `viewer/cesium/` を幅1280と390で確認 |
 | `viewer/` | `npm run test:viewer`、幅1280と390で表示を確認。見た目や文章は `DESIGN.md` に合わせ、決まりを変えたら `DESIGN.md` も直す（`npx -p @google/design.md@0.5.0 designmd lint DESIGN.md` で誤り0） |
 
-- 確認済みの実データ：静岡市中心部の8図郭、6,218万点（VIRTUAL SHIZUOKA、`viewer/cesium/` の表示）と、そのうちの08ND8704（ページの入口の比較と計測）。版0.6までは分類済みのAutzen、元のAutzen、lone-star、ellipsoid（PDALなどの公開サンプル）でも確かめた。どれも大きいのでリポジトリには入れていない
+- 確認済みの実データ：静岡市中心部の8図郭、6,218万点（VIRTUAL SHIZUOKA、`viewer/cesium/` の表示）と、そのうちの08ND8704（ページの比較と計測）。版0.6までは分類済みのAutzen、元のAutzen、lone-star、ellipsoid（PDALなどの公開サンプル）でも確かめた。どれも大きいのでリポジトリには入れていない
 - `lib/` と `viewer/` のコードは1行が長い書き方。整形だけの変更はしない
-- 点群はGitに入れない。中心部の `shizuoka-center.srp`（491 MB）は `npm run build:center` で公開LAZから作り、Pagesのワークフローも同じ手順で作る。比較デモの5ファイル（約280 MB）はGitHub Releasesのタグ `shizuoka-data-v0.8.1` に置き、`gh release download shizuoka-data-v0.8.1 --dir viewer --pattern '*.bin'` で取ってくる。どちらかを作り直したら、`scripts/demo-data.sha256`（と、タグを変えたら `.github/workflows/pages.yml`）を直す。Pagesのサイトは全部で1 GBまで（いま約790 MB）
-- `main` にpushすると、`viewer/` がGitHub Pagesに載る（`.github/workflows/pages.yml`）。`main` と `develop` へ直接pushしない（`main` は保護ルールでもできない。`develop` は削除と強制pushだけ止めてある）。既定のブランチは `develop`。`develop` から `main` へのPR（公開）は、本人が決めてマージする。作業ブランチのpushは、確認なしでしてよい（強制pushはしない。本人の決定、2026-12-27）。リモートのブランチは、マージで GitHub が自動で消す。手元のブランチは、`git fetch --prune` の後に `git branch --merged origin/develop` に出るものなら、確認なしで `git branch -d` で消してよい（`-D` は使わない。本人の決定、2026-12-27）。ほかのブランチの削除は本人に確認する。PRのマージは `REVIEW.md` の「人の承認なしでマージしてよいか」に従う。「すぐマージしてよい」なら確認なしでマージしてよい（本人の決定、2026-12-26）。「承認が要る」に触れるなら、もう1人の承認を待つ
+- 点群はGitに入れない。中心部の `shizuoka-center.srp`（502 MB）は `npm run build:center` で公開LAZから作り、Pagesのワークフローも同じ手順で作る。比較デモの5ファイル（約280 MB）も `npm run build:demo` で公開LAZから作り、CIとPagesも同じ手順で作る（Releasesには上げない。古い版のデータだけが残っている）。どちらかの出力が変わったら、`scripts/demo-data.sha256` を直す。Pagesのサイトは全部で1 GBまで（いま約800 MB）
+- `main` にpushすると、`viewer/` がGitHub Pagesに載る（`.github/workflows/pages.yml`）。`lib/rust/Cargo.toml` の版が新しければ、変換ツールもReleasesに載る（`.github/workflows/converter.yml`）。`main` と `develop` へ直接pushしない（`main` は保護ルールでもできない。`develop` は削除と強制pushだけ止めてある）。既定のブランチは `develop`。`develop` から `main` へのPR（公開）は、本人が決めてマージする。作業ブランチのpushは、確認なしでしてよい（強制pushはしない。本人の決定、2026-12-27）。リモートのブランチは、マージで GitHub が自動で消す。手元のブランチは、`git fetch --prune` の後に `git branch --merged origin/develop` に出るものなら、確認なしで `git branch -d` で消してよい（`-D` は使わない。本人の決定、2026-12-27）。ほかのブランチの削除は本人に確認する。PRのマージは `REVIEW.md` の「人の承認なしでマージしてよいか」に従う。「すぐマージしてよい」なら確認なしでマージしてよい（本人の決定、2026-12-26）。「承認が要る」に触れるなら、もう1人の承認を待つ
 - ブランチ、コミット、PR、イシューの決まりは `CONTRIBUTING.md`。イシューに担当を付けてから、`develop` から短い作業ブランチを切り、`develop` へPRを出す
 - サイトの文章と見た目は、`DESIGN.md` と、AIらしい定型表現を避けるHallmarkの指針に合わせている。デザインには taste-skill（`Leonxlnx/taste-skill`、コミット 033b4aa に固定）を使う。入れ方は `CONTRIBUTING.md` の「道具」。作業用の `.taste-skill/` はGitに入れない
 - 返答は caveman で、実装は ponytail で短くする。文書、コミット、PR、イシューの日本語は普通の文で書き、書いたら yomiyasu で推敲する（入れ方は `CONTRIBUTING.md` の「道具」）

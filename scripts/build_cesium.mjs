@@ -1,4 +1,4 @@
-// viewer/cesium/vendor: what viewer/cesium/index.html and viewer/index.html (the comparison) need besides themselves, CesiumJS as distributed on npm and lib/. Not in Git: npm run build:cesium
+// viewer/cesium/vendor: what viewer/cesium/index.html viewer/compare.html (the comparison) and viewer/index.html (format.mjs, codec.wasm) need besides themselves, CesiumJS as distributed on npm and lib/. Not in Git: npm run build:cesium
 import fs from 'fs'; import { randomUUID } from 'crypto';
 // --optional (npm run site, npm start): without CesiumJS installed, or when the build fails, leave vendor/ as it is and go on, so the server still starts (#108, #121)
 const optional = process.argv.includes('--optional'), stop = (say, error) => { if (optional) { console.warn(say); process.exit(0); } console.error(say); if (error) console.error(error); process.exit(1); };

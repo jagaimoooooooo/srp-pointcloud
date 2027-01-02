@@ -28,13 +28,16 @@
     "package": "node scripts/package.mjs",
     "site": "node scripts/build_cesium.mjs --optional && node scripts/serve.mjs",
     "start": "node scripts/build_cesium.mjs --optional && node scripts/serve.mjs",
-    "test": "npm run build:convert && npm run test:node && node scripts/py.mjs test/roundtrip.py && node scripts/py.mjs test/python_sdk.py",
+    "test": "npm run build:convert && npm run test:node && node scripts/py.mjs test/roundtrip.py && node scripts/py.mjs test/python_sdk.py && npm run test:docs",
     "example:cesium": "node scripts/serve.mjs 8080 .",
-    "test:node": "node --test test/format.test.mjs test/japan-plane.test.mjs test/cesium-measure.test.mjs && node test/demo.mjs",
+    "test:node": "node --test test/format.test.mjs test/japan-plane.test.mjs test/cesium-measure.test.mjs test/line.test.mjs && node test/demo.mjs",
+    "test:docs": "node --test test/docs.test.mjs",
     "test:viewer": "node scripts/py.mjs test/viewer.py",
     "test:cesium": "node scripts/py.mjs test/cesium.py",
     "metrics": "node bench/run.mjs",
-    "bench:decode": "node bench/decode.mjs"
+    "bench:decode": "node bench/decode.mjs",
+    "bench:load": "node scripts/build_cesium.mjs && node scripts/py.mjs bench/load.py",
+    "bench:server": "node bench/server.mjs"
   },
   "dependencies": {
     "copc": "0.0.9"

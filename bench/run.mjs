@@ -36,7 +36,7 @@ function measure(dir, label) {
     for (const [key, net, cpu] of LINES) {
       const all = [];
       for (let i = 0; i < runs; i++) {
-        // CesiumJS (#102): each format alone in viewer/index.html?measure=, one JSON line each (bench/cesium.py)
+        // CesiumJS (#102): each format alone in viewer/compare.html?measure=, one JSON line each (bench/cesium.py)
         log(`[${label}] 表示 ${key} ${i + 1}/${runs}`); const got = sh(py, [path.join(root, 'bench', 'cesium.py'), '--net', net, '--cpu', cpu, ...(cpuDraw ? ['--cpu-draw'] : []), '--site', path.join(dir, 'viewer')], { cwd: root }).trim().split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(l)), bad = got.filter(x => x.error);
         if (!got.length || bad.length) throw new Error(`[${label}] ページでエラーが出た。この計測は使えない：${bad.map(x => `${x.key} ${x.error}`).slice(0, 3).join(' / ') || '結果が無い'}`); all.push({ results: Object.fromEntries(got.map(x => [x.key, x])) });
       }
@@ -45,7 +45,7 @@ function measure(dir, label) {
   }
   return out;
 }
-// the demo data of a checkout, from the Releases tag its pages.yml names (once)
+// the demo data of a checkout (once): made from the LAZ, or, for a commit whose pages.yml still names a Releases tag, fetched from there
 function data(dir) {
   // the files must be the ones this checkout's scripts/demo-data.sha256 names: an old tag left in viewer/ would make the two sides incomparable
   const want = fs.readFileSync(path.join(dir, 'scripts', 'demo-data.sha256'), 'utf8').split('\n').map(l => l.trim().split(/\s+/)).filter(([h, n]) => h && /\.bin$/.test(n || ''));
@@ -53,13 +53,13 @@ function data(dir) {
   if (good()) return;
   // in this checkout a file that differs may be one npm run build:demo just made: never overwrite it, only fetch what is missing
   const mine = dir === root, differ = want.filter(([, n]) => fs.existsSync(path.join(dir, 'viewer', n))).filter(([h, n]) => createHash('sha256').update(fs.readFileSync(path.join(dir, 'viewer', n))).digest('hex') !== h).map(([, n]) => n);
-  if (mine && differ.length) throw new Error(`viewer/ の ${differ.join('、')} が scripts/demo-data.sha256 と合わない。作り直したデータなら --build を付けて測る（または sha256 を直す）。Releases のデータで測るなら、そのファイルを消してからもう一度`);
+  if (mine && differ.length) throw new Error(`viewer/ の ${differ.join('、')} が scripts/demo-data.sha256 と合わない。作り直したデータなら --build を付けて測る（または sha256 を直す）。決まったデータで測るなら、そのファイルを消してからもう一度`);
   const tag = /DATA_TAG:\s*(\S+)/.exec(fs.readFileSync(path.join(dir, '.github', 'workflows', 'pages.yml'), 'utf8'))?.[1];
-  if (!tag) throw new Error(`${dir}: pages.yml に DATA_TAG がない`);
+  if (!tag) { log(`デモデータを LAZ から作る（${path.relative(root, dir) || '.'}）`); const { SRP_CONVERT, ...env } = process.env; /* the converter of that checkout, as in bench/file.mjs */ sh(py, [path.join(dir, 'scripts', 'build_demo.py'), ...(fs.existsSync(LAZ) ? ['--source', LAZ] : [])], { cwd: dir, env }); if (!good()) throw new Error(`${dir}: 作ったデモデータが scripts/demo-data.sha256 と合わない。Rust の版か sha256 を確かめる`); return; }
   log(`デモデータ ${tag} を取ってくる（${path.relative(root, dir) || '.'}）`); sh(gh, ['release', 'download', tag, '--dir', path.join(dir, 'viewer'), '--pattern', '*.bin', mine ? '--skip-existing' : '--clobber'], { cwd: root });
   if (!good()) throw new Error(`${dir}: Releases の ${tag} が scripts/demo-data.sha256 と合わない。DATA_TAG か sha256 が古い`);
 }
-// "before": a clean worktree of that commit, with its own demo data from Releases. Kept per commit: main is measured once on this PC
+// "before": a clean worktree of that commit, with its own demo data. Kept per commit: main is measured once on this PC
 // The key holds everything that shapes the numbers: the commit, what is measured, the LAZ, the lines and the measuring tools themselves.
 // The worktrees live beside the repository, not in it (searches would find them twice), and only the newest two are kept
 const TOOLS = createHash('sha256').update(['bench/file.mjs', 'bench/cesium.py', 'bench/h2.mjs', 'test/browser.py'].map(f => fs.readFileSync(path.join(root, f))).join('') + JSON.stringify([LINES, LAZ, only, runs, process.version, cpuDraw])).digest('hex').slice(0, 10);

@@ -21,6 +21,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return super().do_GET()
         n = os.path.getsize(p)
         a, b = int(m[1]), min(int(m[2]), n - 1)
+        if a >= n:
+            return self.send_error(416)
         self.send_response(206)
         self.send_header('Content-Range', f'bytes {a}-{b}/{n}')
         self.send_header('Content-Length', str(b - a + 1))
@@ -30,8 +32,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(f.read(b - a + 1))
 
 
-def serve(directory=PUBLIC, ranged=True):
-    kind = type('H', (Handler,), {'ranged': ranged})
+def serve(directory=PUBLIC, ranged=True, kind=Handler):
+    kind = type('H', (kind,), {'ranged': ranged})
     s = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(kind, directory=directory))
     threading.Thread(target=s.serve_forever, daemon=True).start()
     return f'http://127.0.0.1:{s.server_address[1]}/'

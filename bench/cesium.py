@@ -1,4 +1,4 @@
-"""The measurement in CesiumJS (#102): each format alone in viewer/index.html?measure=<format>. Prints one JSON line per run.
+"""The measurement in CesiumJS (#102): each format alone in viewer/compare.html?measure=<format>. Prints one JSON line per run.
 npm run metrics (bench/run.mjs) measures the viewer with this since 2026-12-28; bench/viewer.py measured the WebGL viewer before.
 
 The site is served over HTTP/2 (bench/h2.mjs), as by a real host: many requests share one connection, and bytes arrive as they come. The line is
@@ -28,7 +28,7 @@ async def one(p, url, spki, key, mbps, rtt, limit=600, gpu=False, query='', cpu=
         await page.wait_for_timeout(1500)
         # a page from before #103 has no ?measure=: it would never give a result, and each format would wait out the limit
         if not await page.evaluate("document.documentElement.innerHTML.includes('measure.mjs')"):
-            return {'key': key, 'net': f'{mbps:g},{rtt:g}', 'error': 'this index.html has no ?measure= (before #103): it cannot be measured in CesiumJS'}
+            return {'key': key, 'net': f'{mbps:g},{rtt:g}', 'error': 'this page has no ?measure= (before #103): it cannot be measured in CesiumJS'}
         # what draws: asked for the GPU, Chrome may still fall back to SwiftShader (no GPU, a VM), and the times would then be those of the CPU
         renderer = await page.evaluate("(() => { const g = document.createElement('canvas').getContext('webgl2'), e = g && g.getExtension('WEBGL_debug_renderer_info'); return g ? String(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER)) : 'no WebGL2'; })()")
         if gpu and re.search(r'swiftshader|llvmpipe|software|no WebGL2', renderer, re.I):
@@ -64,7 +64,7 @@ async def main(a):
         sys.exit(f'{a.site}/cesium/vendor/ is missing: run npm run build:cesium first')
     server = subprocess.Popen(['node', os.path.join(HERE, 'h2.mjs'), a.site], stdout=subprocess.PIPE, text=True)
     try:
-        url = f'https://127.0.0.1:{server.stdout.readline().strip()}/index.html'
+        url = f'https://127.0.0.1:{server.stdout.readline().strip()}/{"compare.html" if os.path.isfile(os.path.join(a.site, "compare.html")) else "index.html"}'  # the comparison was the entry itself before #210
         spki = server.stdout.readline().strip()
         out = open(a.out, 'a', encoding='utf-8') if a.out else None
         async with async_playwright() as p:

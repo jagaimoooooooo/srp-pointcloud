@@ -1,5 +1,5 @@
 """Synthetic LAS and LAZ files for the tests, and the converter they go through."""
-import os, struct
+import os, struct, zlib
 import lazrs
 import numpy as np
 
@@ -100,3 +100,35 @@ def body(b):
 def load(path):
     with open(path, 'rb') as f:
         return f.read()
+
+
+def bomb(s, pages=6, padding=b'', count=None, short=0):
+    """the file s with another index: pages of 8 empty nodes that all point to the same next page. padding: behind the nodes of the last one. short: how much less than its length is said"""
+    node = lambda mask: struct.pack('<6BHIII', mask, 0, 0, 255, 0, 1, 0, 0, 0, 0)  # no points
+    def page(nodes, mask, to):
+        children = nodes if mask else 0
+        return struct.pack('<HHIII4Q', 1, 0, nodes, children, 0, 0, 0, 0, 0) + node(mask) * nodes + to * children
+    def packed(raw):
+        c = zlib.compressobj(9, zlib.DEFLATED, -15)
+        return c.compress(raw) + c.flush()
+    off, size = struct.unpack_from('<QI', s, 88)
+    d = zlib.decompress(s[off:off + size], -15)
+    o = 4 + struct.unpack_from('<I', d)[0] + 426 * 128
+    out, to = bytearray(s), b''
+    for k in range(pages):  # the last one first
+        raw = page(8, 255 if k else 0, to)
+        if not k:
+            raw += padding  # readers stop at the last node
+        z = packed(raw)
+        to = struct.pack('<QII', len(out), len(z), len(raw) - short)
+        out += z
+    root = page(1, 255, to)
+    d = d[:o] + struct.pack('<I', len(root)) + root + d[o + 4 + struct.unpack_from('<I', d, o)[0]:]
+    z = packed(d)
+    struct.pack_into('<QII', out, 88, len(out), len(z), len(d))
+    out += z
+    struct.pack_into('<Q', out, 152, len(out))
+    struct.pack_into('<I', out, 184, zlib.crc32(z))
+    if count:
+        struct.pack_into('<Q', out, 16, count)
+    return bytes(out)

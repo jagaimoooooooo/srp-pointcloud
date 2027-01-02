@@ -37,7 +37,7 @@ extern "C" {
     fn srp_cumulate(freq: *const u16, cum: *mut u16, nctx: c_int);
     fn srp_encode(count: c_int, tok: *const u16, freq: *const u16, cum: *const u16, scratch: *mut u16, out: *mut u8) -> c_int;
     fn srp_tokStyle(cub: c_int, nseg: c_int, cnt: *const c_int, pt: *const Pt, i: *const u16, c: *const u8, hd: *mut c_int, cp: *mut Pt, ci: *mut c_int, tok: *mut u16, raw: *mut u8, count: *mut c_int) -> c_int;
-    fn srp_tokPath(known: c_int, ranks: *mut c_int, n: c_int, pt: *const Pt, ord: *const c_int, time: *const f64, unit: f64, period: f64, line: f64, hd: *mut c_int, nx: *mut c_int, pv: *mut c_int, tok: *mut u16, raw: *mut u8, count: *mut c_int) -> c_int;
+    fn srp_tokPath(known: c_int, ranks: *mut c_int, n: c_int, pt: *const Pt, ord: *const c_int, time: *const f64, unit: f64, period: f64, line: f64, hd: *mut c_int, nx: *mut c_int, pv: *mut c_int, cp: *mut Pt, tok: *mut u16, raw: *mut u8, count: *mut c_int) -> c_int;
     fn srp_orderTile(n: c_int, p: *const P3, j: c_int, b: c_int, e: *mut u32, key: *mut u32, out: *mut u32);
     fn srp_tables(freq: *const u16, t: *mut u32, nctx: c_int);
     fn srp_fillPt(n: c_int, ax: c_int, pos: *const u32, pt: *mut Pt);
@@ -129,15 +129,15 @@ impl Codec {
         room(&mut self.tok, 8 * n + 64);
         room(&mut self.raw, 40 * n + 64);
     }
-    /// Intensity and class, from the same neighbours as the colours
-    pub fn style(&mut self, cubic: bool, counts: &[u32], pt: &[Pt], intensity: Option<&[u16]>, class: &[u8]) -> Tokens<'_> {
-        let n = class.len();
-        assert!(pt.len() >= n + PAD && intensity.map_or(true, |i| i.len() == n));
+    /// Intensity or class, from the same neighbours as the colours
+    pub fn style(&mut self, cubic: bool, counts: &[u32], pt: &[Pt], intensity: Option<&[u16]>, class: Option<&[u8]>) -> Tokens<'_> {
+        let n = counts.iter().sum::<u32>() as usize;
+        assert!(pt.len() >= n + PAD && intensity.map_or(true, |i| i.len() == n) && class.map_or(true, |c| c.len() == n));
         self.scratch(n);
         let cnt: Vec<c_int> = counts.iter().map(|&m| m as c_int).collect();
         assert_eq!(cnt.iter().sum::<c_int>() as usize, n);
         let mut count: c_int = 0;
-        let r = unsafe { srp_tokStyle(cubic as c_int, cnt.len() as c_int, cnt.as_ptr(), pt.as_ptr(), intensity.map_or(std::ptr::null(), |i| i.as_ptr()), class.as_ptr(), self.cells.as_mut_ptr(), self.near.as_mut_ptr(), self.index.as_mut_ptr(), self.tok.as_mut_ptr(), self.raw.as_mut_ptr(), &mut count) };
+        let r = unsafe { srp_tokStyle(cubic as c_int, cnt.len() as c_int, cnt.as_ptr(), pt.as_ptr(), intensity.map_or(std::ptr::null(), |i| i.as_ptr()), class.map_or(std::ptr::null(), |c| c.as_ptr()), self.cells.as_mut_ptr(), self.near.as_mut_ptr(), self.index.as_mut_ptr(), self.tok.as_mut_ptr(), self.raw.as_mut_ptr(), &mut count) };
         (&self.tok[..count as usize], &self.raw[..r as usize])
     }
     /// The points in time order, and their times. known: only `line` differs from the call before, so the ranks of the points are still there
@@ -150,7 +150,7 @@ impl Codec {
             room(&mut self.ranks, n);
         }
         let mut count: c_int = 0;
-        let r = unsafe { srp_tokPath(known as c_int, self.ranks.as_mut_ptr(), n as c_int, pt.as_ptr(), order.as_ptr() as *const c_int, time.as_ptr(), unit, period, line, self.cells.as_mut_ptr(), self.index.as_mut_ptr(), self.prev.as_mut_ptr(), self.tok.as_mut_ptr(), self.raw.as_mut_ptr(), &mut count) };
+        let r = unsafe { srp_tokPath(known as c_int, self.ranks.as_mut_ptr(), n as c_int, pt.as_ptr(), order.as_ptr() as *const c_int, time.as_ptr(), unit, period, line, self.cells.as_mut_ptr(), self.index.as_mut_ptr(), self.prev.as_mut_ptr(), self.near.as_mut_ptr(), self.tok.as_mut_ptr(), self.raw.as_mut_ptr(), &mut count) };
         (&self.tok[..count as usize], &self.raw[..r as usize])
     }
     /// One entropy-coded block
