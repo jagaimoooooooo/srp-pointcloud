@@ -86,6 +86,21 @@ test('次の部分が今の部分より後ろに無いファイルは読まな�
   v.setBigUint64(152, 0n, true); next(9000); assert.throws(() => SRP.readHeader(b, 9000), /next part/); // 長さも壊れて、自分を指す
 });
 
+test('版0.11のヘッダーは検査値を照合し、知らない機能のうち必須のものだけを断る', () => {
+  const b = new Uint8Array(256), v = new DataView(b.buffer), seal = () => v.setUint32(248, SRP.crc32(Uint8Array.from([...b.subarray(0, 216), ...b.subarray(224, 248), ...b.subarray(252)])), true);
+  b.set([0x53, 0x52, 0x50, 0x1a, 0, 11]); v.setBigUint64(152, 9000n, true); assert.throws(() => SRP.readHeader(b), /checksum/); seal(); SRP.readHeader(b);
+  v.setBigUint64(216, 9008n, true); assert.equal(SRP.readHeader(b).next, 9008); // 追記は検査値を書き直さない
+  v.setUint32(244, 1, true); seal(); SRP.readHeader(b); v.setUint32(240, 1, true); seal(); assert.throws(() => SRP.readHeader(b), /newer reader/);
+});
+
+test('精密座標は、段ごとに始まる版0.11も、ひと続きの版0.10も同じ値に戻る', () => {
+  const count = [3, 1, 2], lb = 3, val = Uint32Array.from({ length: 18 }, (_, i) => i * 5 % 8), nd = { fine: 100, count, bit: 9 }, pos = new Uint32Array(6), pack = a => { const o = new Uint8Array(SRP.fineLen(a.length, lb)); a.forEach((x, i) => { for (let k = 0; k < lb; k++) o[i * lb + k >> 3] |= (x >> k & 1) << (i * lb + k & 7); }); return o; };
+  const whole = new Uint8Array(200); whole.set(pack(val), 100); const u32 = x => new Uint8Array(Uint32Array.of(x).buffer), steps = new Uint8Array(200); let at = 100, n = 0;
+  for (const c of count) { const b = pack(val.slice(3 * n, 3 * (n += c))); steps.set(b, at); steps.set(u32(SRP.crc32(b)), at += b.length); at += 4; }
+  for (const [checked, f] of [[false, whole], [true, steps]]) assert.deepEqual(SRP.readLow({ checked }, f, { ...nd, lb, grid: null }, pos), val);
+  steps[105] ^= 1; assert.throws(() => SRP.readLow({ checked: true }, steps, { ...nd, lb, grid: null }, pos), /checksum/);
+});
+
 test('WebAssemblyの復号器を初期化できる', async () => {
   const K = await SRP.createCodec(await readFile(new URL('../lib/core/codec.wasm', import.meta.url)));
   assert.equal(typeof K.decode, 'function');
