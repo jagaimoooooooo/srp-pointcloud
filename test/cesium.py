@@ -196,7 +196,7 @@ async def main():
             r = await page.evaluate(SHOW, [{}, .0001, 'heap.srp'])
             check('many points in one place: Cesium gets past the empty nodes above them (#234)', r['done'] and not r['bad'] and r['shown'] == r['total'] == 40000, r)
             r = await page.evaluate(LOOK, ['heap.srp', top.tolist()])
-            check('points far above the others are there when nothing else is in view, and the others are not read (#237)', r['done'] and not r['bad'] and 29000 <= r['shown'] < 40000, r)
+            check('points far above the others are there when nothing else is in view, and the others are not read (#237)', r['done'] and not r['bad'] and 29000 <= r['shown'] < 38000, r)
             r = await page.evaluate(SHOW, [{'layers': ['new']}, .0001])
             check('one layer alone', r['done'] and not r['bad'] and r['shown'] == 30000, r)
             r = await page.evaluate(SHOW, [{'attributes': 'class'}, .0001])
