@@ -1,16 +1,18 @@
 """Damaged files: many small SRP files with one thing broken in each. Nothing may crash, hang or pass wrong points as right.
 
 - srp-convert verify and the Node.js reader end by themselves, one file after the other
-- when one of them says that all records are identical, it gives back exactly the points of the sources. Not asked of damage
-  to the header and the extra data at the end, which have no checksum (#162)
+- damage that no checksum was made to fit is always noticed
+- when one of them says that all records are identical, it gives back exactly the points of the sources (#165). Not asked where the
+  checksum of a header or of the extra data at the end was made to fit the damage (*), nor of the pointer to the next part, which has none
 A panic inside srp-convert is not seen here: it ends as an ordinary refusal (run in lib/rust/src/read.rs).
 Case i of a file is the same on every run. usage: python3 test/fuzz.py [cases per file, default 300] [first case, default 0]
 """
 import hashlib, json, os, random, struct, subprocess, sys, tempfile, time, zlib
-from las import NATIVE, body, load, make
+from las import NATIVE, body, load, make, seal
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CASES, FIRST = int(sys.argv[1]) if len(sys.argv) > 1 else 300, int(sys.argv[2]) if len(sys.argv) > 2 else 0
+LOOSE = ('header*', 'extra*', 'next part')  # where wrong points can pass as right, see above
 BATCH, LIMIT = 25, 20  # files per Node.js process, seconds for one file
 ODD = [0, 1, 2, 0x7f, 0x80, 0xff, 0xffff, 0x7fffffff, 0x80000000, 0xffffffff, 2**53, 2**63 - 1, 2**64 - 1]
 
@@ -45,7 +47,7 @@ def hurt(r, b, lo, hi):
     return f'{kind} at {at - lo}'
 
 
-def broken(good, name, i):
+def broken(good, units, name, i):
     """case i: the damaged file, and what was done to it"""
     r, b = random.Random(f'{name} {i}'), bytearray(good)
     base = r.choice([0, struct.unpack_from('<Q', good, 216)[0]])
@@ -55,7 +57,19 @@ def broken(good, name, i):
         n = r.randrange(len(good))
         return b[:n], what, f'at {n}'
     if what != 'index':
-        return b, what, hurt(r, b, lo, hi)
+        note = hurt(r, b, lo, hi)
+        if r.random() < .6 and what != 'directory':  # with checksums that fit again: a wrong writer, and the only way to the checks behind them
+            for at, n in units:
+                if at < hi and at + n > lo:
+                    struct.pack_into('<I', b, at + n, zlib.crc32(b[at:at + n]))
+            try:
+                seal(b, base, more=what != 'header')
+            except struct.error:  # a place outside of the file
+                pass
+            what += '*'
+        elif what == 'header' and b[:base + 216] + b[base + 224:] == good[:base + 216] + good[base + 224:]:
+            what = 'next part'
+        return b, what, note
     # inside the index, with a checksum that fits again: a wrong writer, or the only way to the checks behind the checksum
     _, lo, hi = all_[1]
     d = bytearray(zlib.decompress(good[lo:hi], -15))
@@ -99,7 +113,7 @@ def repack(good, base, d):
     b, z = bytearray(good), c.compress(bytes(d)) + c.flush()
     struct.pack_into('<QII', b, base + 88, len(b) - base, len(z), len(d))
     struct.pack_into('<I', b, base + 184, zlib.crc32(z))
-    return b + z
+    return seal(b + z, base, more=False)
 
 
 failed, count, slow, differ = [], {}, 0, 0
@@ -122,10 +136,11 @@ with tempfile.TemporaryDirectory(prefix='srp-fuzz-') as T:
         for k, (bad, _, why, sums) in enumerate(reader([p(f'whole{k}.srp') for k in range(len(whole))])):
             if bad != 0 or sums != want:
                 sys.exit(f'{name}: the Node.js reader refuses the undamaged file {k}, or reads other points: {why}')
+        units = json.loads(program('node', os.path.join(HERE, 'fuzz.mjs'), '--units', p('a.srp')).stdout)
         for start in range(FIRST, FIRST + CASES, BATCH):
             todo = []
             for i in range(start, min(start + BATCH, FIRST + CASES)):
-                b, what, note = broken(good, name, i)
+                b, what, note = broken(good, units, name, i)
                 with open(p(f'{i}.srp'), 'wb') as f:
                     f.write(b)
                 wrong, t = [], time.time()
@@ -138,7 +153,7 @@ with tempfile.TemporaryDirectory(prefix='srp-fuzz-') as T:
                     code = None
                     wrong.append('verify hangs')
                 slow = max(slow, time.time() - t)
-                if code == 0 and what not in ('header', 'extra'):
+                if code == 0 and what not in LOOSE:
                     for k in (0, 1):
                         try:
                             q = convert('restore', p(f'{i}.srp'), p('b.las'), str(k))
@@ -147,15 +162,20 @@ with tempfile.TemporaryDirectory(prefix='srp-fuzz-') as T:
                             continue
                         if q.returncode or points(body(load(p('b.las')))) != want[k]:
                             wrong.append(f'verify says identical, but source {k} is not: {q.stderr[-300:]}')
-                todo.append((i, what, note, code, wrong))
-            for (i, what, note, code, wrong), (bad, ms, why, sums) in zip(todo, reader([p(f'{c[0]}.srp') for c in todo])):
+                seen = b != good and what[-1] != '*' and what not in ('index', 'next part')  # a checksum tells it
+                if code == 0 and seen:
+                    wrong.append('verify does not notice the damage')
+                todo.append((i, what, note, code, wrong, seen))
+            for (i, what, note, code, wrong, seen), (bad, ms, why, sums) in zip(todo, reader([p(f'{c[0]}.srp') for c in todo])):
                 slow = max(slow, ms / 1000)
                 if bad is None:
                     wrong.append(f'the Node.js reader {why}')
                 elif ms > 1000 * LIMIT:
                     wrong.append(f'the Node.js reader takes {ms / 1000:.0f} s')
-                elif bad == 0 and what not in ('header', 'extra') and sums != want:
+                elif bad == 0 and what not in LOOSE and sums != want:
                     wrong.append('the Node.js reader says identical, but the points are not')
+                if bad == 0 and seen:
+                    wrong.append('the Node.js reader does not notice the damage')
                 differ += None not in (bad, code) and bad != code
                 found, total = count.get(what, (0, 0))
                 count[what] = (found + bool(code), total + 1)

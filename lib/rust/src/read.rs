@@ -1,7 +1,7 @@
 //! Reads an .srp file again, the same way as lib/core/format.mjs. `verify` compares every node with the checksum of its original records,
 //! `restore` writes the LAS file of one source. The file is read node by node, never as a whole.
 use crate::codec::{self, Tables, ACTX, NCTX};
-use crate::layout::{OLDEST, VERSION};
+use crate::layout::{head_sum, tail, OLDEST, VERSION};
 use crate::node::Coarse;
 use crate::scan::Scanners;
 use crate::util::*;
@@ -190,6 +190,10 @@ struct Head {
     split: bool,
     /// scanners are told apart (from version 0.11 on)
     scan: bool,
+    /// the header, the pages, the metadata and every unit have a CRC32 (from version 0.11 on)
+    checked: bool,
+    meta_crc: u32,
+    attr_crc: u32,
     points: u64,
     nodes: u64,
     root: [i64; 3],
@@ -209,6 +213,13 @@ fn head(b: &[u8], base: u64) -> Res<Head> {
     if b[4] != 0 || !(OLDEST..=VERSION).contains(&b[5]) {
         return Err(format!("SRP {}.{} is not supported by this 0.{VERSION} reader", b[4], b[5]).into());
     }
+    let checked = b[5] > 10;
+    if checked && head_sum(b) != u32_at(b, 248) {
+        return Err("the file is damaged: its header does not match its checksum".into());
+    }
+    if checked && u32_at(b, 240) != 0 {
+        return Err("the file needs a newer reader".into());
+    }
     if b[84] > 32 {
         return Err(damaged());
     }
@@ -217,6 +228,9 @@ fn head(b: &[u8], base: u64) -> Res<Head> {
         base,
         split: b[5] > 9,
         scan: b[5] > 10,
+        checked,
+        meta_crc: u32_at(b, 232),
+        attr_crc: u32_at(b, 236),
         points: u64_at(b, 8),
         nodes: u64_at(b, 16),
         root: [0, 4, 8].map(|i| i32_at(b, 72 + i) as i64),
@@ -239,6 +253,8 @@ struct Nd {
     z: i64,
     n: usize,
     lb: u32,
+    /// exact low bits of a point, all axes
+    bits: usize,
     /// per axis, if it is coarse
     grid: [Option<Coarse>; 3],
     cubic: bool,
@@ -253,7 +269,7 @@ struct Nd {
     cold: (u64, usize),
     mask: u8,
     kids: Vec<usize>,
-    page: Option<(u64, usize, usize)>,
+    page: Option<(u64, usize, usize, u32)>,
 }
 pub struct Part {
     h: Head,
@@ -333,7 +349,11 @@ fn part(f: &File, size: u64, base: u64) -> Res<Part> {
     o += NCTX * 128;
     // the frequencies, and from version 0.11 on the intensities of every scanner
     let (actx, most) = if h.scan { (ACTX, ACTX * 128 + 2 + codec::GROUPS * 65537 * 2) } else { (codec::OLD_ACTX, codec::OLD_ACTX * 128) };
-    let attr = inflate(&read(f, size, h.attr.0, h.attr.1 as u64)?, actx * 128, most)?;
+    let packed = read(f, size, h.attr.0, h.attr.1 as u64)?;
+    if h.checked && crc32fast::hash(&packed) != h.attr_crc {
+        return Err("the file is damaged: a table does not match its checksum".into());
+    }
+    let attr = inflate(&packed, actx * 128, most)?;
     let mut freq = u16s(attr.get(..actx * 128).ok_or_else(damaged)?);
     freq.resize(ACTX * 64, 0);
     let attrs = Tables::new(&freq).ok_or_else(damaged)?;
@@ -357,6 +377,9 @@ fn part(f: &File, size: u64, base: u64) -> Res<Part> {
         }
     }
     let m = p.h.meta;
+    if p.h.checked && crc32fast::hash(&slice(f, m, base.saturating_add(p.h.file_len).max(m))?) != p.h.meta_crc {
+        return Err("the file is damaged: its metadata does not match its checksum".into());
+    }
     let jl = u32_at(&read(f, size, m, 4)?, 0) as u64;
     p.meta = json(&read(f, size, m + 4, jl)?)?;
     p.blocks = m + 4 + jl;
@@ -371,14 +394,18 @@ fn part(f: &File, size: u64, base: u64) -> Res<Part> {
 }
 impl Part {
     fn load(&mut self, f: &File, q: usize) -> Res<()> {
-        if let Some((off, len, raw)) = self.nodes[q].page {
+        if let Some((off, len, raw, sum)) = self.nodes[q].page {
             // pages lie apart in their part. Pointed to over and over, one large page would be read again and again (#223)
             self.paged += len as u64;
             self.unpacked += raw as u64;
             if self.paged > self.h.file_len || self.unpacked > most(self.h.file_len) {
                 return Err(PAGES.into());
             }
-            let page = inflate(&read(f, self.size, off, len as u64)?, raw, raw)?;
+            let packed = read(f, self.size, off, len as u64)?;
+            if self.h.checked && crc32fast::hash(&packed) != sum {
+                return Err("the file is damaged: an index page does not match its checksum".into());
+            }
+            let page = inflate(&packed, raw, raw)?;
             self.page(Some(q), &page)?;
             self.pages += 1;
         }
@@ -386,6 +413,20 @@ impl Part {
             self.load(f, k)?;
         }
         Ok(())
+    }
+    /// A unit of a node: a step of core, fine, class, style or cold
+    fn unit(&self, f: &File, at: u64, len: usize) -> Res<Vec<u8>> {
+        let mut b = read(f, self.size, at, (len + self.tail(len)) as u64)?;
+        if b.len() > len {
+            if crc32fast::hash(&b[..len]) != u32_at(&b, len) {
+                return Err(damaged());
+            }
+            b.truncate(len);
+        }
+        Ok(b)
+    }
+    fn tail(&self, len: usize) -> usize {
+        if self.h.checked { tail(len) } else { 0 }
     }
     /// None if the metadata has no block of this name
     fn block(&self, f: &File, name: &str) -> Res<Option<Vec<u8>>> {
@@ -456,7 +497,9 @@ impl Part {
                     }
                 }
                 let bits: usize = nd.grid.iter().map(|g| g.as_ref().map_or(nd.lb, |g| g.bits) as usize).sum();
-                nd.fine.1 = (bits * nd.n).div_ceil(8);
+                nd.bits = bits;
+                // from version 0.11 on every step starts at a byte of its own and has its own checksum
+                nd.fine.1 = if self.h.checked { nd.count.iter().map(|&c| { let len = (bits * c as usize).div_ceil(8); len + tail(len) }).sum() } else { (bits * nd.n).div_ceil(8) };
                 if more > 0 {
                     nd.class.1 = u32_at(b, o + 8) as usize;
                 }
@@ -494,17 +537,18 @@ impl Part {
             for (k, len) in nd.step.iter().zip(&nd.seg_len) {
                 let a = run.get_mut(&(*k as u32)).ok_or_else(damaged)?;
                 nd.seg.push(*a);
-                *a += *len as u64;
+                *a += (*len as usize + if self.h.checked { tail(*len as usize) } else { 0 }) as u64;
             }
             for (r, place) in [&mut nd.fine, &mut nd.class, &mut nd.style, &mut nd.cold].into_iter().enumerate() {
                 place.0 = at[r];
-                at[r] += place.1 as u64;
+                at[r] += (place.1 + if self.h.checked && r > 0 { tail(place.1) } else { 0 }) as u64;
             }
         }
-        need(o + 16 * last.len())?;
+        let each = if self.h.checked { 20 } else { 16 };
+        need(o + each * last.len())?;
         for q in last {
-            self.nodes[q].page = Some((u64at(o), u32_at(b, o + 8) as usize, u32_at(b, o + 12) as usize));
-            o += 16;
+            self.nodes[q].page = Some((u64at(o), u32_at(b, o + 8) as usize, u32_at(b, o + 12) as usize, if each > 16 { u32_at(b, o + 16) } else { 0 }));
+            o += each;
         }
         Ok(out)
     }
@@ -518,13 +562,20 @@ impl Part {
             let none = nd.seg.is_empty() && [nd.class.1, nd.style.1, nd.cold.1] == [0; 3];
             return if none { Ok((vec![], None)) } else { Err(damaged()) };
         }
-        let segs: Vec<Vec<u8>> = nd.seg.iter().zip(&nd.seg_len).map(|(&a, &l)| read(f, self.size, a, l as u64)).collect::<Res<_>>()?;
+        let segs: Vec<Vec<u8>> = nd.seg.iter().zip(&nd.seg_len).map(|(&a, &l)| self.unit(f, a, l as usize)).collect::<Res<_>>()?;
         let (pos, rgba) = codec::display_points(nd.cubic, nd.axis, &segs, &nd.count, &self.model).ok_or_else(damaged)?;
-        let fine = read(f, self.size, nd.fine.0, nd.fine.1 as u64)?;
         let mut low = vec![0u32; 3 * n];
-        if lb > 0 {
+        // one run of bits for the node, or from version 0.11 on one for each step
+        let whole = [n as u32];
+        let (mut at, mut j) = (nd.fine.0, 0);
+        for &c in if h.checked { &nd.count[..] } else { &whole } {
+            let len = (nd.bits * c as usize).div_ceil(8);
+            let fine = self.unit(f, at, len)?;
+            at += (len + self.tail(len)) as u64;
             let (mut acc, mut have, mut p) = (0u64, 0, 0);
-            for (i, v) in low.iter_mut().enumerate() {
+            let from = j;
+            j += 3 * c as usize;
+            for (i, v) in low.iter_mut().enumerate().take(j).skip(from) {
                 let g = nd.grid[i % 3].as_ref();
                 let w = g.map_or(lb, |g| g.bits);
                 while have < w {
@@ -600,7 +651,7 @@ impl Part {
         let n = nd.n;
         let (mut out, mut scanner) = (vec![], None);
         for (at, len) in [nd.class, nd.style] {
-            let style = read(f, self.size, at, len as u64)?;
+            let style = self.unit(f, at, len)?;
             if style.len() >= 4 && style[0] > 0 {
                 let has = style[0];
                 if has & 4 > 0 {
@@ -627,7 +678,7 @@ impl Part {
                 }
             }
         }
-        let cold = read(f, self.size, nd.cold.0, nd.cold.1 as u64)?;
+        let cold = self.unit(f, nd.cold.0, nd.cold.1)?;
         if cold.is_empty() {
             return Ok(out);
         }

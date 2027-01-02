@@ -307,7 +307,8 @@ impl Coder {
         let step = [0, 1, 2].map(|a| if lb == 0 { None } else { c.steps.iter().position(|&(k, r)| v[a].iter().all(|&x| (o[a] + x as i64 - r) % k == 0)) });
         let grid = [0, 1, 2].map(|a| step[a].map(|i| Coarse::new(o[a], lb, c.steps[i])));
         // exact low bits, the height range that is used, and the real distance between points, from the share of 64 x 64 cells that have any
-        let (mut fine, mut acc, mut have) = (Vec::with_capacity((3 * lb as usize * n).div_ceil(8)), 0u64, 0);
+        let (mut fine, mut acc, mut have) = (Vec::with_capacity((3 * lb as usize * n).div_ceil(8) + 5 * segs.len()), 0u64, 0);
+        let (mut from, mut j, mut ends) = (0, 0, counts.iter().scan(0, |s, &c| { *s += c as usize; Some(*s) }).peekable());
         let (mut zl, mut zh, mut occ, mut cells) = (u32::MAX, 0, [false; 4096], 0u32);
         for &i in &seq {
             let i = i as usize;
@@ -325,9 +326,18 @@ impl Coder {
             (zl, zh) = (zl.min(v[2][i]), zh.max(v[2][i]));
             let q = if s >= 6 { v[0][i] >> (s - 6) | (v[1][i] >> (s - 6)) << 6 } else { 0 };
             cells += !std::mem::replace(&mut occ[q as usize], true) as u32;
-        }
-        if have > 0 {
-            fine.push(acc as u8);
+            // the end of a step: the rest of the last byte, and the checksum. A step can be read without the others (#165)
+            j += 1;
+            if ends.next_if_eq(&j).is_some() {
+                if have > 0 {
+                    fine.push(acc as u8);
+                    (acc, have) = (0, 0);
+                }
+                if fine.len() > from {
+                    fine.extend_from_slice(&crc32fast::hash(&fine[from..]).to_le_bytes());
+                    from = fine.len();
+                }
+            }
         }
         let side = (1u64 << s) as f64;
         let area = cells as f64 * 4f64.powi(s.saturating_sub(6) as i32) / n as f64;

@@ -111,6 +111,15 @@ def load(path):
         return f.read()
 
 
+def seal(b, base=0, more=True):
+    """makes the checksums in the header of the part at base fit again (version 0.11). more: those of the metadata and the table for the attributes too"""
+    u64 = lambda o: base + struct.unpack_from('<Q', b, base + o)[0]
+    if more:
+        struct.pack_into('<II', b, base + 232, zlib.crc32(b[u64(144):u64(152)]), zlib.crc32(b[u64(200):u64(200) + struct.unpack_from('<I', b, base + 208)[0]]))
+    struct.pack_into('<I', b, base + 248, zlib.crc32(bytes(b[base:base + 216] + b[base + 224:base + 248] + b[base + 252:base + 256])))
+    return b
+
+
 def bomb(s, pages=6, padding=b'', count=None, short=0):
     """the file s with another index: pages of 8 empty nodes that all point to the same next page. padding: behind the nodes of the last one. short: how much less than its length is said"""
     node = lambda mask: struct.pack('<6BHIII', mask, 0, 0, 255, 0, 1, 0, 0, 0, 0)  # no points
@@ -129,7 +138,7 @@ def bomb(s, pages=6, padding=b'', count=None, short=0):
         if not k:
             raw += padding  # readers stop at the last node
         z = packed(raw)
-        to = struct.pack('<QII', len(out), len(z), len(raw) - short)
+        to = struct.pack('<QIII', len(out), len(z), len(raw) - short, zlib.crc32(z))
         out += z
     root = page(1, 255, to)
     d = d[:o] + struct.pack('<I', len(root)) + root + d[o + 4 + struct.unpack_from('<I', d, o)[0]:]
@@ -140,4 +149,5 @@ def bomb(s, pages=6, padding=b'', count=None, short=0):
     struct.pack_into('<I', out, 184, zlib.crc32(z))
     if count:
         struct.pack_into('<Q', out, 16, count)
-    return bytes(out)
+    struct.pack_into('<I', out, 232, zlib.crc32(out[struct.unpack_from('<Q', out, 144)[0]:]))
+    return bytes(seal(out, more=False))

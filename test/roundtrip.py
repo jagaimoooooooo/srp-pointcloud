@@ -6,7 +6,7 @@ appended surveys, a flipped byte and a file that is cut off. usage: python3 test
 import base64, json, os, pathlib, signal, struct, subprocess, sys, tempfile, time, zlib
 import lazrs
 import numpy as np
-from las import LEN, NATIVE, PROG, body, bomb, load, make, pack
+from las import LEN, NATIVE, PROG, body, bomb, load, make, pack, seal
 
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'lib', 'node')  # verify.mjs and restore.mjs: the second reader
 WASM = PROG.endswith('.mjs')  # SRP_CONVERT=lib/rust/wasm/convert-node.mjs: the WebAssembly module, without append and --dump
@@ -485,9 +485,9 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         f.write(after[:-9])
     check('cut file is refused', run('verify', p('cut.srp')).returncode != 0)
     # both readers give the same reason: cut right behind the first part, and a header with a wrong number of points or nodes or a length that cannot be
-    for what, b, why in (('cut behind the first part', after[:len(before)], 'incomplete copy'), ('wrong number of points', before[:8] + struct.pack('<Q', struct.unpack_from('<Q', before, 8)[0] - 1) + before[16:], 'the file is damaged'),
-                         *((f'wrong number of nodes ({n:+}, part {k})', s[:o] + struct.pack('<Q', struct.unpack_from('<Q', s, o)[0] + n) + s[o + 8:], 'as many nodes as its header says') for k, s, o in ((1, before, 16), (2, after, struct.unpack_from('<Q', after, 216)[0] + 16)) for n in (1, -1)),
-                         ('length 0', before[:152] + bytes(8) + before[160:], 'the file is damaged')):
+    for what, b, why in (('cut behind the first part', after[:len(before)], 'incomplete copy'), ('wrong number of points', bytes(seal(bytearray(before[:8] + struct.pack('<Q', struct.unpack_from('<Q', before, 8)[0] - 1) + before[16:]))), 'the file is damaged'),
+                         *((f'wrong number of nodes ({n:+}, part {k})', bytes(seal(bytearray(s[:o] + struct.pack('<Q', struct.unpack_from('<Q', s, o)[0] + n) + s[o + 8:]), o - 16)), 'as many nodes as its header says') for k, s, o in ((1, before, 16), (2, after, struct.unpack_from('<Q', after, 216)[0] + 16)) for n in (1, -1)),
+                         ('length 0', bytes(seal(bytearray(before[:152] + bytes(8) + before[160:]), more=False)), 'the file is damaged')):
         with open(p('bad.srp'), 'wb') as f:
             f.write(b)
         for q in (run('verify', p('bad.srp')), subprocess.run([NATIVE, 'verify', p('bad.srp')], capture_output=True, text=True)):
@@ -539,6 +539,7 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         b, at = bytearray(after), struct.unpack_from('<Q', after, 216)[0]
         struct.pack_into('<Q', b, at + 152, length)
         struct.pack_into('<Q', b, at + 216, at + nx)
+        seal(b, at, more=False)
         with open(p('loop.srp'), 'wb') as f:
             f.write(b)
         r = run('append', p('loop.srp'), p('e5.las'))
@@ -546,6 +547,7 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     for name, less in (('one byte', 1), ('its metadata', None)):  # cutting there would lose what is needed to restore the files
         b = bytearray(after)
         struct.pack_into('<Q', b, at + 152, struct.unpack_from('<Q', b, at + 144)[0] + 4 if less is None else struct.unpack_from('<Q', b, at + 152)[0] - less)
+        seal(b, at)
         with open(p('short.srp'), 'wb') as f:
             f.write(b)
         r = run('append', p('short.srp'), p('e5.las'))
@@ -615,6 +617,7 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         size, = struct.unpack_from('<I', b, meta)
         at, = [q for q in json.loads(b[meta + 4:meta + 4 + size])['blocks'] if q['name'] == 'evlr 0']
         b[meta + 4 + size + at['offset']] = 255  # no kind of deflate block begins like this
+        seal(b)
         put('link.srp', b)
         put('back.las', las)
         r = prog('restore', k('link.srp'), k('back.las'))
