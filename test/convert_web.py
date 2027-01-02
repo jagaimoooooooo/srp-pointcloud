@@ -77,7 +77,9 @@ async def main():
         await tab.goto(base + 'package.json')
         await tab.evaluate('([bytes, go]) => { eval(go)([bytes, {}]); }', [small, GO])
         names = "navigator.storage.getDirectory().then(async d => { const k = []; for await (const n of d.keys()) if (n.startsWith('srp-')) k.push(n); return k; })"
-        while len(await page.evaluate(names)) < 2:
+        for _ in range(500):
+            if len(await page.evaluate(names)) == 2:
+                break
             await asyncio.sleep(.01)
         r = await go(small, name='b.srp')
         alive = await page.evaluate(names)
