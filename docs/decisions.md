@@ -61,6 +61,7 @@
 | 変換ツール | Rustの `srp-convert` 1つ。直接実行とwasm（#65） | 1つのソースから両方を作れて、出力が同じ。Windows、macOS、Linux用をReleasesに載せる |
 | 検査と復元 | `srp-convert` と、Node.jsの `verify.mjs`、`restore.mjs` の両方 | 別の実装で読み、往復試験で結果を比べる |
 | wasmの複数コア | コアごとに別のwasmを動かし、ファイルだけを共有する | 共有メモリに要るHTTPヘッダーを、GitHub Pagesでは付けられない |
+| 点を押したときの読み方 | 候補の点の下位ビットだけを読み、属性も同時に読み始める（#251） | 待ちのほとんどは通信の往復。値は [benchmarks.md](benchmarks.md) |
 | 3D Tilesは1ファイルでよいか | 標準の、多数のファイルのままで比べる | `.3tz` でまとめられるが、CesiumJSは直接読めない |
 
 ## VIRTUAL SHIZUOKA の入手先と中身（2026-12-25に確認）
