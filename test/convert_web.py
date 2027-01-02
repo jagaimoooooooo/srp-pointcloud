@@ -12,7 +12,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 GO = """async ([bytes, opts]) => {
   const { srpConvert } = await import('/lib/rust/wasm/convert-web.mjs'), root = await navigator.storage.getDirectory(), out = { files: {} };
   const sum = async f => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await f.arrayBuffer()))].join();
-  try { const r = await srpConvert([new File([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))], 'a.las')], opts); out.sum = await sum(r.file); out.name = r.file.name; out.cores = r.cores; } catch (e) { out.error = `${e.name}: ${e.message}`; }
+  try { const r = await srpConvert([new File([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))], 'a.las')], opts); out.sum = await sum(r.file); out.name = r.file.name; out.cores = r.cores; } catch (e) { out.error = `${e.name}: ${e.message}`; out.kept = e.kept; }
   for await (const [name, h] of root.entries()) out.files[name] = h.kind === 'file' ? await sum(await h.getFile()) : null;
   return out;
 }"""
@@ -63,9 +63,9 @@ async def main():
         check('a LAS file of that name is not replaced', 'LAS or LAZ' in r.get('error', '') and len(r['files']) == 2, r)
         await page.evaluate("navigator.storage.getDirectory().then(async d => { await d.removeEntry('a.las'); window.busy = await (await d.getFileHandle('out.srp')).createWritable(); })")
         r = await go(small)
-        new = [n for n in r['files'] if n.startswith('out.srp.new-')]
-        check('the older output is open elsewhere: both stay', 'cannot be replaced' in r.get('error', '') and r['files'].get('out.srp') == before['out.srp'] and [r['files'][n] for n in new] == [first['sum']], r)
-        await page.evaluate("n => busy.abort().then(() => navigator.storage.getDirectory()).then(d => d.removeEntry(n))", new[0] if new else '')
+        again = await go(small)  # the next one takes the same other name
+        check('the older output is open elsewhere: both stay', r.get('kept') == 'out.srp.new' and r['files'].get('out.srp') == before['out.srp'] and r['files'].get('out.srp.new') == first['sum'] and again['files'] == r['files'], r)
+        await page.evaluate("busy.abort().then(() => navigator.storage.getDirectory()).then(d => d.removeEntry('out.srp.new').catch(() => {}))")
         await page.evaluate("delete FileSystemFileHandle.prototype.move")
         r = await go(small)
         check('a browser that cannot move files writes directly', r.get('sum') == first['sum'] and r['files'] == first['files'], r)
