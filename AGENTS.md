@@ -27,12 +27,14 @@
 
 ## レビュー
 
-コミットした後、書いた会話とは別に、読み取り専用で回す。強さは `REVIEW.md` の手順1の表のもの（`high` か `medium`）を `--effort` に入れる。
+コミットした後、書いた会話とは別に、読み取り専用で回す。Codex CLI 0.180.0以上を使う（確かめた版。古い版には `--effort` が無いことがある）。強さは `REVIEW.md` の手順1の表のもの（`high` か `medium`）、モデルは一番上のものを入れる。
 
 ```sh
-codex exec -s read-only --effort 強さ "REVIEW.md の観点と指摘の重さに従い、git diff origin/develop...HEAD をレビューする。変更の周りのコードも読む。重要、既存、小さいに分け、省かずに全部、ファイルと行を付けて出す。ファイルは直さない"
+codex exec -s read-only -m モデル --effort 強さ "REVIEW.md の観点と指摘の重さに従い、git diff origin/develop...HEAD をレビューする。変更の周りのコードも読む。重要、既存、小さいに分け、省かずに全部、ファイルと行を付けて出す。ファイルは直さない"
 ```
 
-`codex review --base` は使わない。上の観点を一緒に渡せない。
+- サンドボックスの中からは、モデルにつながらないことがある。外で動かす許可を求め、もらえなければ、この命令を人に渡して別の端末で回してもらう。レビューせずに記録を書かない
+- `codex review --base` は使わない。上の観点を一緒に渡せない
+- 相手のPRは、`develop` にいるまま `git fetch` し、命令の範囲を `origin/develop...origin/PRのブランチ` に、`REVIEW.md` を「`git show origin/develop:REVIEW.md` で読んだもの」に替える。PRのブランチを checkout しない（PRが、自分のレビューの決まりを書き換えられないように）
 
-PR本文の「方法」には、`codex exec --effort high（Codex 0.180.0、モデル名、表の行）` のように書く。
+PR本文の「方法」には、`codex exec -m モデル --effort high（Codex 0.180.0、表の行）` のように書く。

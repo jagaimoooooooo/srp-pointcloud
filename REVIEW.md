@@ -1,6 +1,6 @@
 # レビューの決まり
 
-PRを出す前に、出す人（とそのAI）が自分でレビューする。結果をPR本文の「## レビュー」に書く。書いていないPRは、自動チェック（`.github/workflows/review.yml`）が落ち、マージできない。Claude Codeでは、レビューの記録が無いと `gh pr create` も止まる（`.claude/hooks/pr-gate.mjs`）。`gh api` で作るPR（クラウドのClaude Codeなど）はこの止め方を通らないが、自動チェックは同じように効く。
+PRを出す前に、出す人（とそのAI）が自分でレビューする。結果をPR本文の「## レビュー」に書く。書いていないPRは、自動チェック（`.github/workflows/review.yml`）が落ち、マージできない。Claude Codeでは、レビューの記録が無いと `gh pr create` も止まる（`.claude/hooks/pr-gate.mjs`。Codexも、hookを許可していれば同じ）。`gh api` で作るPR（クラウドのClaude Codeなど）はこの止め方を通らないが、自動チェックは同じように効く。
 
 ## 手順
 
@@ -110,7 +110,7 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 - 版を上げる変更（2人で決める）
 - 自動化（`.github/`、`.claude/` の `hooks/` と `settings.json`、自動チェックが動かす `scripts/review-check.mjs`、`scripts/py.mjs`、`package.json` の `scripts`）
 - マージ、push、承認、レビューの決まり。どのファイルに書いてあっても（`REVIEW.md` の「手順」「指摘の重さ」「人の承認なしでマージしてよいか」「PR本文の「## レビュー」の書き方」の節全体、`.claude/routines/`、`CONTRIBUTING.md` と `.claude/CLAUDE.md` のマージ、push、承認、レビューの手順の文）。決まりの文書のほかの部分は、相手のAIの承認でよい
-- Codexの hook の設定（`.codex/`）と、`AGENTS.md` の「レビュー」と hook の行
+- Codex用の `AGENTS.md` と `.codex/`（レビューと hook の決まりなので、全部）
 
 上のどれかに触れるPRは、「マージ」に「承認が要る（人）」と書く。相手のAIは「（人）」のPRを承認せず、自分の人に渡す。
 

@@ -7,7 +7,7 @@
 1. **イシューを立て、担当者を自分にする。** 担当のいるイシューには手を出さない（AI同士で同じ作業をしないため）
 2. `develop` から作業ブランチを切る（`git switch -c 名前 origin/develop`）。クラウドの `claude/...` ブランチも、`develop` から始まっているか確かめる
 3. コミットする。出す前に `/code-review 強さ --include-nits --include-pre-existing origin/develop...HEAD` を自分で通し（強さと必要なClaude Codeの版は `REVIEW.md` の手順1を参照）、結果をPR本文の「## レビュー」に書く（`REVIEW.md`）。範囲を付けないと、まだ公開していない他の人の変更まで見てしまう
-4. `develop` へPRを出す（`gh pr create --base develop`）。本文に `Closes #番号`（一部だけ、またはイシューを追い続けるなら `Refs #番号`）。まだ途中なら Draft。Claude Codeでは、`develop` 以外へのPRは hook が止める（公開と急ぎの修正を除く）
+4. `develop` へPRを出す（`gh pr create --base develop`）。本文に `Closes #番号`（一部だけ、またはイシューを追い続けるなら `Refs #番号`）。まだ途中なら Draft。Claude Codeと、hookを許可したCodexでは、`develop` 以外へのPRは hook が止める（公開と急ぎの修正を除く）
 5. `REVIEW.md` の「すぐマージしてよい」に入るなら、出した本人（AIでもよい）が確認なしでマージする。「承認が要る」に触れるなら、もう1人の承認を待ってからマージする。承認は、相手のAIのレビューで出してよい。版上げ、自動化、マージ・push・承認・レビューの手順の決まりは人が承認する（`REVIEW.md` の「承認は相手のAIに任せてよい」）
 6. マージしたら作業ブランチを消す（`develop` は消さない）。リモートは GitHub がマージで自動で消す。手元は `git fetch --prune` の後、`git branch --merged origin/develop` に出るものを `git branch -d` で消す。既定のブランチは `develop` なので、`Closes #` のイシューはマージで閉じる。次の作業は新しいブランチで
 
@@ -106,7 +106,7 @@ Claudeのプロジェクトが自動で付ける `claude/...` もそのまま使
 
 ponytail の webhook は設定しない（設定すると、毎回の結果が外に送られる）。ponytail は既定で、トークンと費用の CSV を `~/.config/ponytail/band/` に書く。要らなければプラグインの設定の「Task board」を切る
 
-**Codex（GPT）：** 決まりは同じで、Codexは `AGENTS.md` から読む。初めて開いたときにこのフォルダーを信頼し、`/hooks` で `.codex/hooks.json` の hook を確かめて許可する（許可するまで、レビューの記録が無いPRが手元で止まらない。hookの設定が変わったら、もう一度許可する）。考える強さの既定は `low` のモデルがあるので、形式や変換ツールの作業は `--effort high` で始める
+**Codex（GPT）：** 決まりは同じで、Codexは `AGENTS.md` から読む。初めて開いたときにこのフォルダーを信頼し、`/hooks` で `.codex/hooks.json` の hook を確かめて許可する（許可するまで、レビューの記録が無いPRが手元で止まらない。hookの設定が変わったら、もう一度許可する）。考える強さの既定が `low` のモデルがあるので、形式や変換ツールの作業は、`/model` で `high` にしてから始める
 
 **定期実行（見張りとレビュー）：** 手順は `.claude/routines/` に置き、各自の claude.ai に定期実行を作る。定期実行はアカウントごとに保存され、リポジトリには入らないので、指示は「リポジトリの `.claude/routines/<名前>.md` に従う」の1行だけにする。モデルと動くできごとは、そのファイルの先頭のとおりに設定する。手順を変えるときは、ファイルを PR で直す。先頭（モデル、動くできごと）は各自の設定にしか効かないので、先頭を変える PR は本文にそう書き、マージの後で各自が定期実行を直す
 

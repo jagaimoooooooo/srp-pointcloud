@@ -24,7 +24,7 @@ const branch = () => { try { return execFileSync('git', ['branch', '--show-curre
 // without it gh may take a gh-merge-base, a variable or quoted text may hide main. A base that cannot be read as develop counts as wrong
 const wrongBase = (base, head) => base !== 'develop' && !(head === 'develop' || /^hotfix\//.test(head || ''));
 let body = null, base = null;
-if (/create_pull_request$/.test(tool)) { if (!inp.draft) { body = inp.head === 'develop' ? null : inp.body || ''; if (wrongBase(inp.base, inp.head)) base = inp.base || '（base なし）'; } }
+if (/create_pull_request$/.test(tool)) { const b = inp.base ?? inp.base_branch, h = inp.head ?? inp.head_branch; if (!inp.draft) { body = h === 'develop' ? null : inp.body || ''; if (wrongBase(b, h)) base = b || '（base なし）'; } }
 else if (typeof inp.command === 'string') {
   const g = gate(inp.command);
   if (g) {
@@ -47,6 +47,6 @@ if (base !== null) {
 if (body !== null) {
   const r = check(body);
   if (!r.ok) {
-    console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `PRを出す前にレビューする（REVIEW.md）。/code-review を手順1の表の強さで通し、PR本文に「## レビュー」を書く：${r.errors.join('／')}` } }));
+    console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `PRを出す前にレビューする（REVIEW.md）。/code-review（Codexなら AGENTS.md の「レビュー」の命令）を手順1の表の強さで通し、PR本文に「## レビュー」を書く：${r.errors.join('／')}` } }));
   }
 }
