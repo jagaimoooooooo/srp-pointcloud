@@ -96,9 +96,9 @@ impl Thin<'_> {
     }
     /// Overlap: in every small cube of a survey one strip is primary - the densest, or among strips of similar density the one seen most
     /// from above. The other points move to a second tree; nothing is dropped
-    fn split(&self, b: &[u8], n: usize) -> Vec<u8> {
+    fn split(&self, b: &[u8], n: usize) -> Vec<u16> {
         let (rl, w) = (self.rl, self.rl + 2);
-        let mut tree: Vec<u8> = (0..n).map(|i| 2 * self.survey[b[i * w + rl] as usize] as u8).collect();
+        let mut tree: Vec<u16> = (0..n).map(|i| 2 * self.survey[b[i * w + rl] as usize] as u16).collect();
         let Some(j) = self.overlap else { return tree };
         let (src, ang) = if self.old { (18, 16) } else { (20, 18) };
         struct Cell {
@@ -106,9 +106,9 @@ impl Thin<'_> {
             best: u32,
         }
         let mut cells: Vec<Cell> = vec![];
-        let mut ids: HashMap<(u32, u32, u32, u8), u32> = HashMap::new();
+        let mut ids: HashMap<(u32, u32, u32, u16), u32> = HashMap::new();
         let mut of = vec![(0u32, 0u32); n];
-        let mut last = ((u32::MAX, u32::MAX, u32::MAX, 0u8), 0u32);
+        let mut last = ((u32::MAX, u32::MAX, u32::MAX, 0u16), 0u32);
         for i in 0..n {
             let r = &b[i * w..(i + 1) * w];
             let c = |a: usize| ((i32_at(r, 4 * a) as i64 - self.min[a]) as u32).checked_shr(j).unwrap_or(0);
@@ -157,7 +157,7 @@ impl Thin<'_> {
         let state = if k0 > 0 { self.steps.read(q.base as u64, q.n)? } else { vec![] };
         let (mut parts, mut from) = (vec![], 0);
         for tr in 0..2 * self.surveys {
-            let mine: Vec<u32> = (0..q.n as u32).filter(|&i| tree[i as usize] == tr as u8).collect();
+            let mine: Vec<u32> = (0..q.n as u32).filter(|&i| tree[i as usize] == tr as u16).collect();
             let m = mine.len();
             if m == 0 {
                 continue;

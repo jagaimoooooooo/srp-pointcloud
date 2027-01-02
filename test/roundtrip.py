@@ -347,6 +347,18 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     for i, R in enumerate((A, B, C)):
         run('restore', p('l.srp'), p('b.las'), str(i))
         check(f'layers restore source {i}', same(R, body(load(p('b.las')))))
+    # as many layers as there can be: their trees have numbers up to 511 (#257)
+    R = [make(p(f'n{i}.las'), 7, 0, 500 + i, 300) for i in range(256)]
+    r = run('convert', *[f'{i}={p(f"n{i}.las")}' for i in range(256)], p('n.srp'))
+    check('256 layers (#257)', r.returncode == 0 and intact(p('n.srp'))[0], r.stderr[-300:])
+    if r.returncode == 0:
+        n = [0] * 256
+        for t in index(load(p('n.srp')))['trees']:
+            n[t['layer']] += t['points']
+        check('every layer has its own points', n == [300] * 256)
+        for i in (0, 127, 128, 255):
+            run('restore', p('n.srp'), p('b.las'), str(i))
+            check(f'256 layers restore source {i}', same(R[i], body(load(p('b.las')))))
 
     for pf, page in (3, 4096), (7, 1):
         R = make(p('heap.las'), pf, 0, 70 + pf, 100000, heap=70000)
