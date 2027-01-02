@@ -50,12 +50,12 @@ PICK = """async () => { const out = []; for (const [p, H] of s.parts.entries()) 
 
 
 # slanted rays that pass many points: pick() must give the same point as a look at the exact places of all points that were loaded (#251). In each node the point with the lowest t (1 + 8 e), of these the nearest
-SEEK = """async ([n, far]) => { const C = Cesium, file = new Uint8Array(await (await fetch('a.srp')).arrayBuffer()), K = await SRP.createCodec(await (await fetch('lib/core/codec.wasm')).arrayBuffer()), nodes = [], bad = []; let hits = 0, seed = 1; const rnd = () => (seed = seed * 48271 % 2147483647) / 2147483647;
+SEEK = """async ([n, far]) => { const C = Cesium, file = new Uint8Array(await (await fetch('a.srp')).arrayBuffer()), K = await SRP.createCodec(await (await fetch('lib/core/codec.wasm')).arrayBuffer()), nodes = [], bad = [], low = s.parts.flatMap(H => H.known.filter(q => q.used)); let hits = 0, dropped = 0, seed = 1; const rnd = () => (seed = seed * 48271 % 2147483647) / 2147483647;
   for (const H of s.parts) { K.setModel(H.model); for (const nd of H.known) { if (!nd.used) continue; const m = nd.count.slice(0, nd.used).reduce((a, b) => a + b, 0), { pos } = K.decode(nd.seg.slice(0, nd.used).map((o, q) => file.slice(o, o + nd.segLen[q])), nd.count.slice(0, nd.used), nd), low = SRP.decodeFine(file.subarray(nd.fine, nd.fine + nd.fineLen), m, nd.lb, nd.grid, pos), P = []; for (let j = 0; j < m; j++) { const raw = [0, 1, 2].map(c => SRP.nodeOrigin(H, nd, c) + (pos[j] >>> 10 * c & 1023) * 2 ** nd.lb + low[3 * j + c]), v = s.place(H, ...raw); P.push([raw, v.x, v.y, v.z]); } nodes.push(P); } }
-  for (let i = 0; i < n; i++) { const P = nodes[Math.floor(rnd() * nodes.length)], [, x, y, z] = P[Math.floor(rnd() * P.length)], to = new C.Cartesian3(x, y, z), up = C.Cartesian3.normalize(to, new C.Cartesian3()), side = C.Cartesian3.normalize(C.Cartesian3.cross(up, new C.Cartesian3(rnd() - .5, rnd() - .5, rnd() - .5), new C.Cartesian3()), new C.Cartesian3()), dir = C.Cartesian3.normalize(C.Cartesian3.add(C.Cartesian3.negate(up, new C.Cartesian3()), C.Cartesian3.multiplyByScalar(side, 3 * rnd(), side), new C.Cartesian3()), new C.Cartesian3()), d = 10 ** (1 + 2 * rnd()), o = [x - dir.x * d, y - dir.y * d, z - dir.z * d], angle = [.0005, .004, .03][i % 3]; if (far) for (const [k, v] of s.segs) if (/low|few/.test(k)) { s.segs.delete(k); s.held -= v.size; }
+  for (let i = 0; i < n; i++) { const P = nodes[Math.floor(rnd() * nodes.length)], [, x, y, z] = P[Math.floor(rnd() * P.length)], to = new C.Cartesian3(x, y, z), up = C.Cartesian3.normalize(to, new C.Cartesian3()), side = C.Cartesian3.normalize(C.Cartesian3.cross(up, new C.Cartesian3(rnd() - .5, rnd() - .5, rnd() - .5), new C.Cartesian3()), new C.Cartesian3()), dir = C.Cartesian3.normalize(C.Cartesian3.add(C.Cartesian3.negate(up, new C.Cartesian3()), C.Cartesian3.multiplyByScalar(side, 3 * rnd(), side), new C.Cartesian3()), new C.Cartesian3()), d = 10 ** (1 + 2 * rnd()), o = [x - dir.x * d, y - dir.y * d, z - dir.z * d], angle = [.0005, .004, .03][i % 3]; if (far) for (const [k, v] of s.segs) { const a = parseInt(k); if (low.some(q => a >= q.fine && a < q.fine + q.fineLen)) { s.segs.delete(k); s.held -= v.size; dropped++; } }
     let want = null; for (const Q of nodes) { let b = null; for (const [raw, x, y, z] of Q) { const u = [x - o[0], y - o[1], z - o[2]], t = u[0] * dir.x + u[1] * dir.y + u[2] * dir.z; if (t <= 0) continue; const e = Math.sqrt(Math.max(0, u[0] ** 2 + u[1] ** 2 + u[2] ** 2 - t * t)) / t; if (e <= angle && (!b || t * (1 + 8 * e) < b.s)) b = { s: t * (1 + 8 * e), t, raw }; } if (b && (!want || b.t < want.t)) want = b; }
     const got = await s.pick(new C.Ray(new C.Cartesian3(...o), dir), { angle }); if (want) hits++; if (String(got?.raw) !== String(want?.raw)) bad.push([angle, d, want, got?.raw]); }
-  return { hits, bad }; }"""
+  return { hits, bad, dropped }; }"""
 
 
 async def old(page, p):  # in these files the class is in one block with the intensity: it is read and left out
@@ -209,20 +209,20 @@ async def main():
             r = await page.evaluate(SHOW, [{'layers': ['new']}, .0001])
             check('one layer alone', r['done'] and not r['bad'] and r['shown'] == 30000, r)
             r = await page.evaluate("""async () => { const file = new Uint8Array(await (await fetch('a.srp')).arrayBuffer()), read = async (s, back) => { const H = s.parts[0], left = H.known.filter(q => q.page); if (back) left.reverse(); for (const q of left) await s.page(0, q); return H.known.filter(q => q.seg.length); }, order = l => l.map(q => q.seg[0]).join();
-              const a = await open_(), la = await read(a, true); await Promise.all(la.map(q => a.seg(0, q, 0))); const b = await open_({ from: a }), lb = await read(b), asked = b.io.reqs; let wrong = 0; for (const q of lb) { const v = await b.seg(0, q, 0); if (v.length !== q.segLen[0] || v.some((x, i) => x !== file[q.seg[0] + i])) wrong++; }
+              const a = await open_(), la = await read(a, true); await Promise.all(la.map(q => a.tile(0, q, '0'))); const b = await open_({ from: a }), lb = await read(b), asked = b.io.reqs; let wrong = 0; for (const q of lb) { const v = await b.seg(0, q, 0); if (v.length !== q.segLen[0] || v.some((x, i) => x !== file[q.seg[0] + i])) wrong++; }
               const c = await open_({ from: a }, 'small.srp'), r = { nodes: lb.length, other: order(la) !== order(lb), wrong, asked: b.io.reqs - asked, held: b.held === [...b.segs.values()].reduce((t, v) => t + v.size, 0), strange: c.segs.size }; for (const s of [a, b, c]) s.destroy(); return r; }""")
             check('a source takes over what another one of the same file has read, and nothing of another file (#245)', r['nodes'] > 1 and r['other'] and not r['wrong'] and not r['asked'] and r['held'] and not r['strange'], r)
             shutil.copy(p('small.srp'), p('swap.srp'))
-            r = [await page.evaluate("""async () => { window.was = await open_({}, 'swap.srp'); const nd = was.parts[0].known.find(q => q.seg.length); await was.seg(0, nd, 0); window.held = async () => { const s = await open_({ from: was }, 'swap.srp'), n = s.segs.size; s.destroy(); return n; }; return held(); }""")]
+            r = [await page.evaluate("""async () => { window.was = await open_({}, 'swap.srp'); const nd = was.parts[0].known.find(q => q.seg.length); await was.tile(0, nd, '0'); window.held = async () => { const s = await open_({ from: was }, 'swap.srp'), n = s.segs.size; s.destroy(); return n; }; return await held() > 0; }""")]
             r.append(await page.evaluate("async () => { was.parts[0].dirCrc ^= 1; const n = await held(); was.parts[0].dirCrc ^= 1; return n; }"))
             os.utime(p('swap.srp'), (1, 1))
             r.append(await page.evaluate('held()'))
-            check('a file replaced at the same address: nothing is taken over (#245)', r == [1, 0, 0], r)
+            check('a file replaced at the same address: nothing is taken over (#245)', r == [True, 0, 0], r)
             r = await page.evaluate("""async () => { const real = window.fetch, s = await open_(), H = s.parts[0], nd = H.known.find(q => q.page), at = nd.page, out = []; let hurt = true;
               s.segs.clear(); s.held = 0; nd.ahead = null; window.fetch = async (u, o) => { const a = await real(u, o); return hurt ? new Response(new Uint8Array((await a.arrayBuffer()).byteLength), { status: a.status, headers: a.headers }) : a; };
               try { await s.page(0, nd).then(() => out.push('read'), () => out.push('failed')); hurt = false; out.push(s.segs.has(`${at.off}-${at.off + at.len}`), s.held); await s.page(0, nd).then(() => out.push('read'), x => out.push(x.message)); } finally { window.fetch = real; }
-              const n = async () => { const q = await open_({ from: s }), k = q.segs.size; q.destroy(); return k; }; out.push(await n() > 0); s.bad = true; out.push(await n()); s.destroy(); return out; }""")
-            check('an index page damaged on the way is asked for again, and points that could not be decoded are not taken over (#245)', r == ['failed', False, 0, 'read', True, 0], r)
+              const n = async () => { const q = await open_({ from: s }), k = q.segs.size; q.destroy(); return k; }; const u = H.known.find(q => q.seg.length), had = await n(); out.push(had > 0); await s.seg(0, u, 0); out.push(await n() - had); await s.tile(0, u, '0'); out.push(await n() > had); s.destroy(); return out; }""")
+            check('an index page damaged on the way is asked for again, and only points that were decoded are taken over (#245)', r == ['failed', False, 0, 'read', True, 0, True], r)
             r = await page.evaluate("""async () => { const real = window.fetch; let give, asked; const later = new Promise(ok => { give = ok; }), head = new Promise(ok => { asked = ok; }); window.fetch = (u, o) => { if (/a\\.srp$/.test(u)) asked(true); return real(u, o); };
               try { const p = M.SrpSource.open('a.srp', { Cesium: later, project: M.japanPlane(8) }), early = await Promise.race([head, new Promise(ok => setTimeout(ok, 10000, false))]); give(Cesium); const s = await p, t = await s.tileset(), r = [early, t instanceof Cesium.Cesium3DTileset]; t.destroy(); s.destroy(); return r; } finally { window.fetch = real; } }""")
             check('the file is read before CesiumJS is there (#244)', r == [True, True], r)
@@ -234,7 +234,7 @@ async def main():
             check('close: Cesium shows all points of both surveys', r['done'] and not r['bad'] and r['shown'] == r['total'] == 100000, r)
             for far, what in ((False, 'low bits that are here already'), (True, 'only the low bits around the points')):
                 r = await page.evaluate(SEEK, [60, far])
-                check(f'a click finds the same point as a look at the exact places of all points, {what} (#251)', r['hits'] > 40 and not r['bad'], r)
+                check(f'a click finds the same point as a look at the exact places of all points, {what} (#251)', r['hits'] > 40 and not r['bad'] and (r['dropped'] > 0) == far, r)
             r = await page.evaluate(PICK)
             for q in r['out']:
                 rec, g = recs[q['part']], q['got']
