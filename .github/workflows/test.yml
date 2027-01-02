@@ -48,6 +48,8 @@ jobs:
         run: |
           rustup target add wasm32-wasip1
           npm run build:wasm
+      - name: npm run test:wasm（WebAssembly版の変換。Nodeでの往復と、ブラウザでの変換）
+        run: npm run test:wasm
       - name: npm run test:viewer（トップページ、比較の3形式、説明のページ、手持ちの点群のページ、幅1280と390。CesiumJS を置く）
         run: |
           npm run build:cesium
