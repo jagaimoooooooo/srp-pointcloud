@@ -35,7 +35,7 @@ CLASS = """async file => { const o = { Cesium, project: M.japanPlane(8) }, open 
     if (a.seg.length) { const w = await all(whole, p, a, 'all'); let i = 0; for (const k of b.seg.keys()) { const c = await all(alone, p, b, String(k)); for (let j = 0; j < c.length; j += 2, i += 2) { wrong += c[j] !== w[i]; lit += c[j + 1]; const h = p + '/' + c[j]; hist[h] = (hist[h] || 0) + 1; const q = p + '/' + w[i + 1]; light[q] = (light[q] || 0) + 1; } } wrong += i !== w.length; points += i / 2; }
     for (const [i, q] of a.kids.entries()) await load(p, q, b.kids[i]); };
   for (const [p, H] of whole.parts.entries()) for (const [i, t] of H.trees.entries()) await load(p, t[0], alone.parts[p].trees[i][0]);
-  const read = [...alone.segs.keys()].filter(k => k.endsWith('/style')).length; whole.destroy(); alone.destroy(); return { points, wrong, lit, read, hist, light }; }"""
+  const read = alone.parts.flatMap(H => H.known).filter(q => q.styleLen && alone.segs.has(`${q.style}-${q.style + q.styleLen}`)).length; whole.destroy(); alone.destroy(); return { points, wrong, lit, read, hist, light }; }"""
 
 # test only, in the copy of worker.mjs: a message with `die` ends or blocks the worker when its turn comes. DIE sets it on the messages that `which` picks and counts the workers that start
 AT = 'const r = await jobs[m.job](m);'
@@ -199,6 +199,10 @@ async def main():
             check('points far above the others are there when nothing else is in view, and the others are not read (#237)', r['done'] and not r['bad'] and 29000 <= r['shown'] < 38000, r)
             r = await page.evaluate(SHOW, [{'layers': ['new']}, .0001])
             check('one layer alone', r['done'] and not r['bad'] and r['shown'] == 30000, r)
+            r = await page.evaluate("""async () => { const file = new Uint8Array(await (await fetch('a.srp')).arrayBuffer()), read = async (s, back) => { const H = s.parts[0], left = H.known.filter(q => q.page); if (back) left.reverse(); for (const q of left) await s.page(0, q); return H.known.filter(q => q.seg.length); }, order = l => l.map(q => q.seg[0]).join();
+              const a = await open_(), la = await read(a, true); await Promise.all(la.map(q => a.seg(0, q, 0))); const b = await open_({ from: a }), lb = await read(b), asked = b.io.reqs; let wrong = 0; for (const q of lb) { const v = await b.seg(0, q, 0); if (v.length !== q.segLen[0] || v.some((x, i) => x !== file[q.seg[0] + i])) wrong++; }
+              const c = await open_({ from: a }, 'small.srp'), r = { nodes: lb.length, other: order(la) !== order(lb), wrong, asked: b.io.reqs - asked, held: b.held === [...b.segs.values()].reduce((t, v) => t + v.size, 0), strange: c.segs.size }; for (const s of [a, b, c]) s.destroy(); return r; }""")
+            check('a source takes over what another one of the same file has read, and nothing of another file (#245)', r['nodes'] > 1 and r['other'] and not r['wrong'] and not r['asked'] and r['held'] and not r['strange'], r)
             r = await page.evaluate(SHOW, [{'attributes': 'class'}, .0001])
             check('with the class: Cesium shows all points', r['done'] and not r['bad'] and r['shown'] == r['total'] == 100000, r)
             r = await page.evaluate(SHOW, [{}, 20])
@@ -308,7 +312,10 @@ async def main():
                 r = await page.evaluate("""async () => { const io = new s.io.constructor(s.url, 60), t = performance.now(), x = io.raw(0, 60000).then(() => 'read', e => e.name); setTimeout(() => io.stop.abort(), 200); return [await x, performance.now() - t]; }""")
                 check(f'{what}: destroy() ends it at once, and no request follows', r[0] == 'AbortError' and r[1] < 2000 and Odd.asked == 5, r)
             Odd.silent, Odd.part, Odd.asked = 1, False, 0
-            r = await page.evaluate("""async () => { const io = new s.io.constructor(s.url, .5), other = new s.io.constructor(s.url + '?other', 0) /* the browser queues requests for one address */, t = performance.now(); let on = true; const x = io.raw(0, 9).then(() => { on = false; return performance.now() - t; });
+            r = await page.evaluate("""async () => { const io = new s.io.constructor(s.url, 30), t = performance.now(), first = io.raw(0, 9).catch(x => x.name); await new Promise(ok => setTimeout(ok, 100)); await Promise.race([io.raw(20, 29), new Promise(ok => setTimeout(ok, 5000))]); const ms = performance.now() - t; io.stop.abort(); return [ms, await first]; }""")
+            check('a range does not wait for the one before it (#245)', r[0] < 2000 and r[1] == 'AbortError', r)
+            Odd.silent, Odd.part, Odd.asked = 1, False, 0
+            r = await page.evaluate("""async () => { const io = new s.io.constructor(s.url, .5), other = new s.io.constructor(s.url, 0), t = performance.now(); let on = true; const x = io.raw(0, 9).then(() => { on = false; return performance.now() - t; });
               await new Promise(ok => setTimeout(ok, 50)); while (on) { await other.raw(0, 9); await new Promise(ok => setTimeout(ok, 50)); } return x; }""")
             check('while other bytes come, a silent request waits longer, but not for ever', 4900 < r < 9000, r)
             Odd.code = 1
