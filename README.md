@@ -59,7 +59,8 @@ SRPの秒数は版0.8のデータで測ったものです。今の版0.10は、�
 | `test/` | 往復試験、デモデータの照合、ブラウザでの表示確認 |
 | `bench/` | 計測ツール |
 | `scripts/` | `viewer/` の生成物、デモデータ、配布用zipの作成と、範囲取得に対応した開発サーバー |
-| `.claude/` | Claude用の[開発の約束](.claude/CLAUDE.md) |
+| `.claude/` | [開発の約束](.claude/CLAUDE.md)と、Claude Codeの設定 |
+| `AGENTS.md`、`.codex/` | Codex（GPT）で作業するときの[読み替え](AGENTS.md)と設定。決まりは `.claude/` と同じ |
 | `docs/` | 設計書、計測、決まったことと理由、見送った案、開発の進め方を決めた理由 |
 | `output.md` | 判断が必要な点と、次の改良案 |
 | `CHANGELOG.md` | 版ごとの変更 |

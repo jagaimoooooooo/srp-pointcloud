@@ -9,6 +9,8 @@
 /.github/                     @jagaimoooooooo @u-kitazawa
 /.claude/                     @jagaimoooooooo @u-kitazawa
 /scripts/demo-data.sha256     @jagaimoooooooo @u-kitazawa
+/.codex/                      @jagaimoooooooo @u-kitazawa
+/AGENTS.md                    @jagaimoooooooo @u-kitazawa
 /CONTRIBUTING.md              @jagaimoooooooo @u-kitazawa
 /REVIEW.md                    @jagaimoooooooo @u-kitazawa
 # 自動チェックが動かす道具。人の承認（REVIEW.md の「承認は相手のAIに任せてよい」）
