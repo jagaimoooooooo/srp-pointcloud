@@ -1,4 +1,4 @@
-srp-convert：LAS / LAZ / COPC を .srp に変換する。形式の仕様は草案で、ツールの版の最初の2つの数字は、書き出す形式の版（0.10）。版0.9までのビューワーでは開けない
+srp-convert：LAS / LAZ / COPC を .srp に変換する。形式の仕様は草案で、ツールの版の最初の2つの数字は、書き出す形式の版（0.11）。版0.10までのビューワーでは開けない
 
   srp-convert input.laz output.srp                 1つを変換
   srp-convert a.laz,b.laz merged.srp               1つの計測としてまとめる

@@ -1,6 +1,6 @@
 //! Steps 1 and 2: where the points are in every input, then all records sorted by tile. A record in the temporary files carries two more
 //! bytes: the number of its input file, and the step at which the thinning took it (255 = not yet).
-use crate::scan::Scale;
+use crate::scan::{Packed, Scale};
 use crate::util::*;
 use laz::laszip::{ChunkTable, ChunkTableEntry, LazVlr};
 use laz::record::{LayeredPointRecordDecompressor, RecordDecompressor, SequentialPointRecordDecompressor};
@@ -379,7 +379,7 @@ pub struct Bin {
     pub color_bits: u16,
     pub intensity_bits: u16,
     /// the intensities of every source
-    pub scales: Vec<(u16, Scale)>,
+    pub scales: Vec<(u16, Packed)>,
     /// too many sources to look at each: then `scales` has all intensities, but not by source
     pub many: bool,
     pub times: Vec<f64>,
@@ -496,6 +496,7 @@ impl Sort<'_> {
         let mut raw = self.unpack(job)?;
         let moved = q.k != [1; 3] || q.d != [0; 3];
         let mut b = Bin { at: job.at, n: 0, runs: vec![], lo: [i64::MAX; 3], hi: [i64::MIN; 3], color_bits: 0, intensity_bits: 0, scales: vec![], many: false, times: vec![], stats: Stats::new(self.stats) };
+        let mut scales: Vec<(u16, Scale)> = vec![];
         const OUT: u32 = u32::MAX;
         let mut tile = vec![OUT; job.n];
         let mut count: HashMap<u32, u32> = HashMap::new();
@@ -539,10 +540,10 @@ impl Sort<'_> {
             let v = u16_at(r, 12);
             b.intensity_bits |= v;
             let id = u16_at(r, if q.pf < 6 { 18 } else { 20 });
-            if b.scales.get(scale).map_or(true, |s| s.0 != id && !b.many) {
-                scale = b.scales.iter().position(|s| s.0 == id).unwrap_or_else(|| { b.many = b.scales.len() == 256; if !b.many { b.scales.push((id, Scale::default())); } b.scales.len() - 1 });
+            if scales.get(scale).map_or(true, |s| s.0 != id && !b.many) {
+                scale = scales.iter().position(|s| s.0 == id).unwrap_or_else(|| { b.many = scales.len() == 256; if !b.many { scales.push((id, Scale::default())); } scales.len() - 1 });
             }
-            b.scales[scale].1.add(v);
+            scales[scale].1.add(v);
             if self.stats {
                 b.stats.add(r, q.pf < 6, self.gps);
             }
@@ -558,6 +559,7 @@ impl Sort<'_> {
         if last.1 > 0 {
             *count.entry(last.0).or_default() += last.1;
         }
+        b.scales = scales.iter().map(|(id, s)| (*id, s.pack())).collect();
         let mut keys: Vec<u32> = count.keys().copied().collect();
         keys.sort_unstable();
         let (mut place, mut s) = (HashMap::new(), 0);

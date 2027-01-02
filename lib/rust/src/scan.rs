@@ -8,7 +8,6 @@ const APART: f64 = 0.5;
 const CLASSES: usize = 68;
 
 /// Intensities of some points: which values there are, and roughly how often
-#[derive(Clone)]
 pub struct Scale {
     seen: Vec<u64>,
     hist: Vec<u64>,
@@ -18,7 +17,6 @@ impl Default for Scale {
         Scale { seen: vec![0; 1024], hist: vec![0; CLASSES] }
     }
 }
-crate::wire!(Scale { seen, hist });
 impl Scale {
     /// four classes per power of two
     pub fn add(&mut self, v: u16) {
@@ -29,6 +27,15 @@ impl Scale {
     fn join(&mut self, o: &Scale) {
         self.seen.iter_mut().zip(&o.seen).for_each(|(a, b)| *a |= b);
         self.hist.iter_mut().zip(&o.hist).for_each(|(a, b)| *a += b);
+    }
+    /// The same without the empty places: every job keeps one per source until all points are read
+    pub fn pack(&self) -> Packed {
+        let (at, seen) = self.seen.iter().enumerate().filter(|w| *w.1 > 0).map(|(i, &w)| (i as u16, w)).unzip();
+        Packed { at, seen, hist: self.hist.iter().map(|&n| n as u32).collect() }
+    }
+    fn unpack(&mut self, p: &Packed) {
+        p.at.iter().zip(&p.seen).for_each(|(&i, w)| self.seen[i as usize] |= w);
+        self.hist.iter_mut().zip(&p.hist).for_each(|(a, &b)| *a += b as u64);
     }
     fn n(&self) -> u64 {
         self.hist.iter().sum()
@@ -42,6 +49,14 @@ impl Scale {
     }
 }
 
+/// A Scale of one job
+pub struct Packed {
+    at: Vec<u16>,
+    seen: Vec<u64>,
+    hist: Vec<u32>,
+}
+crate::wire!(Packed { at, seen, hist });
+
 /// The scanners of a file
 pub struct Scanners {
     /// by source
@@ -53,14 +68,14 @@ pub struct Scanners {
 }
 impl Scanners {
     /// intensity: is there a column of it? Without one all points count as one scanner. one: take them for one in any case
-    pub fn find(parts: impl Iterator<Item = (u16, Scale)>, intensity: bool, one: bool) -> Scanners {
+    pub fn find(parts: impl Iterator<Item = (u16, Packed)>, intensity: bool, one: bool) -> Scanners {
         let mut of = vec![0; 1 << 16];
         if !intensity {
             return Scanners { of, values: vec![], rank: vec![] };
         }
         let mut by: BTreeMap<u16, Scale> = BTreeMap::new();
         for (id, s) in parts {
-            by.entry(id).or_default().join(&s);
+            by.entry(id).or_default().unpack(&s);
         }
         let all: u64 = by.values().map(Scale::n).sum();
         let mut list: Vec<(u16, Scale)> = by.into_iter().collect();
