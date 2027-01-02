@@ -30,9 +30,9 @@ with tempfile.TemporaryDirectory() as d:
     assert srp.convert('a=1.las', 'x.srp', threads=1, page=64, overlap=False)
     r = srp.verify('x.srp')
     assert r.ok and r.points == 9000 and r.parts == 1 and r.nodes > 0, r
-    assert srp.restore('x.srp', 'back.las') == 9000 and same('back.las', a)
+    assert srp.restore('x.srp', 'back.las', threads=2) == 9000 and same('back.las', a)
     srp.append('x.srp', '--b.las')
-    assert srp.verify('x.srp')[:2] == (True, 16000)
+    assert srp.verify('x.srp', threads=1)[:2] == (True, 16000)
     assert srp.restore('x.srp', 'back.las', 1) == 7000 and same('back.las', b)
     srp.convert({'old': 'a=1.las', 'new': ['--b.las']}, 'y.srp')
     assert srp.verify('y.srp').points == 16000 and srp.restore('y.srp', 'back.las', 1) == 7000 and same('back.las', b)

@@ -1,9 +1,10 @@
 //! Steps 3 and 4: thinning by distance, tile by tile, and the octree that comes out of it. Every point lives in exactly one node.
 //! Step k takes the points that keep a distance of step0 * 2^(-k/2) to everything taken before.
 use crate::codec::{Codec, P3, PS};
-use crate::crew::each;
+use crate::crew::chain;
 use crate::util::*;
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 /// steps per level, grid cells per node side (log2), most steps, points in a leaf, points a child needs
 pub const PER: usize = 2;
@@ -15,6 +16,8 @@ const COARSE: usize = 8;
 
 /// A chosen point close to the side of a tile, for the tiles next to it
 type Edge = Vec<PS>;
+/// What a round leaves of a tile: the edges of its trees, and after the last round the trees
+type Done = (Vec<(usize, Edge)>, Vec<Part>);
 
 #[derive(Default)]
 pub struct Tile {
@@ -27,7 +30,6 @@ pub struct Tile {
     pub base: usize,
     /// (first record, records) in the file of runs
     pub runs: Vec<(usize, usize)>,
-    pub edges: Vec<(usize, Edge)>,
     pub trees: Vec<Part>,
 }
 /// The points of one tree in one tile
@@ -83,6 +85,25 @@ struct Thinned {
     mine: Vec<u32>,
 }
 
+/// Writes a tile piece by piece
+struct Out<'a> {
+    to: &'a Store,
+    at: u64,
+    b: Vec<u8>,
+}
+impl Out<'_> {
+    const FULL: usize = 1 << 20;
+    /// if there are more than `over` bytes
+    fn write(&mut self, over: usize) -> Res<()> {
+        if self.b.len() > over {
+            self.to.write(self.at, &self.b)?;
+            self.at += self.b.len() as u64;
+            self.b.clear();
+        }
+        Ok(())
+    }
+}
+
 impl Thin<'_> {
     fn load(&self, q: &Tile) -> Res<Vec<u8>> {
         let w = self.rl + 2;
@@ -95,80 +116,81 @@ impl Thin<'_> {
         Ok(b)
     }
     /// Overlap: in every small cube of a survey one strip is primary - the densest, or among strips of similar density the one seen most
-    /// from above. The other points move to a second tree; nothing is dropped
-    fn split(&self, b: &[u8], n: usize) -> Vec<u16> {
+    /// from above. The other points move to a second tree; nothing is dropped. 1: this one moves
+    fn split(&self, b: &[u8], n: usize) -> Vec<u8> {
         let (rl, w) = (self.rl, self.rl + 2);
-        let mut tree: Vec<u16> = (0..n).map(|i| 2 * self.survey[b[i * w + rl] as usize] as u16).collect();
-        let Some(j) = self.overlap else { return tree };
+        let Some(j) = self.overlap else { return vec![0; n] };
         let (src, ang) = if self.old { (18, 16) } else { (20, 18) };
-        struct Cell {
-            strips: Vec<(u32, usize, f64)>,
-            best: u32,
+        struct Strip {
+            cell: u32,
+            n: u32,
+            angles: f64,
+            moved: bool,
         }
-        let mut cells: Vec<Cell> = vec![];
-        let mut ids: HashMap<(u32, u32, u32, u16), u32> = HashMap::new();
-        let mut of = vec![(0u32, 0u32); n];
-        let mut last = ((u32::MAX, u32::MAX, u32::MAX, 0u16), 0u32);
+        type Key = ((u32, u32, u32, u8), u32);
+        let (mut strips, mut ids, mut cells): (Vec<Strip>, HashMap<Key, u32, Quick>, HashMap<_, u32, Quick>) = (vec![], HashMap::default(), HashMap::default());
+        let mut of = vec![0u32; n];
+        let mut last: (Key, u32) = (((0, 0, 0, 0), u32::MAX), 0);
         for i in 0..n {
             let r = &b[i * w..(i + 1) * w];
             let c = |a: usize| ((i32_at(r, 4 * a) as i64 - self.min[a]) as u32).checked_shr(j).unwrap_or(0);
-            let key = (c(0), c(1), c(2), tree[i]);
+            let key = ((c(0), c(1), c(2), self.survey[r[rl] as usize] as u8), (r[rl] as u32) << 16 | u16_at(r, src) as u32);
             if key != last.0 {
                 let id = *ids.entry(key).or_insert_with(|| {
-                    cells.push(Cell { strips: vec![], best: 0 });
-                    cells.len() as u32 - 1
+                    let next = cells.len() as u32;
+                    strips.push(Strip { cell: *cells.entry(key.0).or_insert(next), n: 0, angles: 0.0, moved: true });
+                    strips.len() as u32 - 1
                 });
                 last = (key, id);
             }
-            let strip = (r[rl] as u32) << 16 | u16_at(r, src) as u32;
-            of[i] = (last.1, strip);
-            let a = if self.old { (r[ang] as i8 as f64 / 0.006).abs() } else { (u16_at(r, ang) as i16 as f64).abs() };
-            let list = &mut cells[last.1 as usize].strips;
-            match list.iter_mut().find(|s| s.0 == strip) {
-                Some(s) => {
-                    s.1 += 1;
-                    s.2 += a;
-                }
-                None => list.push((strip, 1, a)),
+            of[i] = last.1;
+            let s = &mut strips[last.1 as usize];
+            s.n += 1;
+            s.angles += if self.old { (r[ang] as i8 as f64 / 0.006).abs() } else { (u16_at(r, ang) as i16 as f64).abs() };
+        }
+        // by cell: most points in a strip, lowest angle and its strip
+        let mut best = vec![(0u32, f64::INFINITY, 0usize); cells.len()];
+        strips.iter().for_each(|s| best[s.cell as usize].0 = best[s.cell as usize].0.max(s.n));
+        for (i, s) in strips.iter().enumerate() {
+            let (c, a) = (&mut best[s.cell as usize], s.angles / s.n as f64);
+            if s.n as u64 * 2 >= c.0 as u64 && a < c.1 {
+                (c.1, c.2) = (a, i);
             }
         }
-        for c in &mut cells {
-            let top = c.strips.iter().map(|s| s.1).max().unwrap_or(0);
-            let mut low = f64::INFINITY;
-            for s in &c.strips {
-                let a = s.2 / s.1 as f64;
-                if s.1 * 2 >= top && a < low {
-                    (low, c.best) = (a, s.0);
-                }
-            }
-        }
-        for (t, &(c, strip)) in tree.iter_mut().zip(&of) {
-            if strip != cells[c as usize].best {
-                *t += 1;
-            }
-        }
-        tree
+        best.iter().for_each(|c| strips[c.2].moved = false);
+        of.iter().map(|&i| strips[i as usize].moved as u8).collect()
     }
     fn thin(&self, codec: &mut Codec, q: &Tile, near: &[Edge], k0: usize, k1: usize) -> Res<(Vec<u8>, Vec<Thinned>)> {
         let (w, side) = (self.rl + 2, 1i64 << self.side);
         let b = self.load(q)?;
-        let tree = self.split(&b, q.n);
+        // the first round leaves for every record if it moved, then the steps, tree by tree
+        let (moved, state) = if k0 > 0 {
+            let mut moved = self.steps.read(2 * q.base as u64, 2 * q.n)?;
+            let state = moved.split_off(q.n);
+            (moved, state)
+        } else {
+            (self.split(&b, q.n), vec![])
+        };
+        let tree: Vec<u16> = moved.iter().enumerate().map(|(i, &o)| 2 * self.survey[b[i * w + self.rl] as usize] as u16 + o as u16).collect();
         let corner = [q.x * side, q.y * side, q.z * side];
-        let state = if k0 > 0 { self.steps.read(q.base as u64, q.n)? } else { vec![] };
-        let (mut parts, mut from) = (vec![], 0);
+        let mut lists = vec![];
         for tr in 0..2 * self.surveys {
             let mine: Vec<u32> = (0..q.n as u32).filter(|&i| tree[i as usize] == tr as u16).collect();
-            let m = mine.len();
-            if m == 0 {
-                continue;
+            if !mine.is_empty() {
+                let at = |i: u32, a: usize| (i32_at(&b, i as usize * w + 4 * a) as i64 - self.min[a]) as i32;
+                let v: Vec<P3> = mine.iter().map(|&i| P3 { x: at(i, 0), y: at(i, 1), z: at(i, 2) }).collect();
+                lists.push((tr, mine, v));
             }
+        }
+        drop((b, tree));
+        let (mut parts, mut from) = (vec![], 0);
+        for (tr, mine, v) in lists {
+            let m = mine.len();
             let (mut bits, mut cells) = (0, 1);
             while bits < 7 && bits < self.side && m > 512 * cells {
                 cells *= 4;
                 bits += 1;
             }
-            let at = |i: u32, a: usize| (i32_at(&b, i as usize * w + 4 * a) as i64 - self.min[a]) as i32;
-            let v: Vec<P3> = mine.iter().map(|&i| P3 { x: at(i, 0), y: at(i, 1), z: at(i, 2) }).collect();
             let order = codec.order_tile(&v, self.side - bits, bits);
             let p: Vec<P3> = order.iter().map(|&j| v[j as usize]).collect();
             drop(v);
@@ -184,21 +206,22 @@ impl Thin<'_> {
             parts.push(Thinned { tree: tr, from, edge, step, order, mine });
             from += m;
         }
-        Ok((b, parts))
+        Ok((moved, parts))
     }
     /// The first steps of a tile
-    fn coarse(&self, codec: &mut Codec, q: &Tile, near: &[Edge]) -> Res<(Vec<(usize, Edge)>, Vec<Part>)> {
-        let (_, parts) = self.thin(codec, q, near, 0, COARSE)?;
-        let state: Vec<u8> = parts.iter().flat_map(|p| p.step.iter().copied()).collect();
-        self.steps.write(q.base as u64, &state)?;
+    fn coarse(&self, codec: &mut Codec, q: &Tile, near: &[Edge]) -> Res<Done> {
+        let (mut state, parts) = self.thin(codec, q, near, 0, COARSE)?;
+        parts.iter().for_each(|p| state.extend_from_slice(&p.step));
+        self.steps.write(2 * q.base as u64, &state)?;
         Ok((parts.into_iter().map(|p| (p.tree, p.edge)).collect(), vec![]))
     }
     /// The other steps, then the part of the octree inside the tile. The records are written again: first those that belong to larger nodes, by
     /// step, then node by node. After that every node is one piece of the file, or a few pieces for a node larger than a tile
-    fn fine(&self, codec: &mut Codec, q: &Tile, near: &[Edge]) -> Res<(Vec<(usize, Edge)>, Vec<Part>)> {
+    fn fine(&self, codec: &mut Codec, q: &Tile, near: &[Edge]) -> Res<Done> {
         let (rl, w, up) = (self.rl, self.rl + 2, PER * self.deep as usize);
-        let (b, parts) = self.thin(codec, q, near, COARSE, KMAX)?;
-        let mut out: Vec<u8> = Vec::with_capacity(b.len());
+        let (_, parts) = self.thin(codec, q, near, COARSE, KMAX)?;
+        let b = self.load(q)?; // not kept while thinning: it is most of the memory
+        let mut out = Out { to: self.sorted, at: q.base as u64 * w as u64, b: Vec::with_capacity(Out::FULL + w) };
         let (mut edges, mut trees) = (vec![], vec![]);
         for Thinned { tree, from, edge, step: s, order, mine } in parts {
             let m = mine.len();
@@ -211,12 +234,13 @@ impl Thin<'_> {
             drop((order, s));
             let mut put = |j: u32| {
                 let i = mine[j as usize] as usize * w;
-                out.extend_from_slice(&b[i..i + rl + 1]);
-                out.push(step[j as usize]);
+                out.b.extend_from_slice(&b[i..i + rl + 1]);
+                out.b.push(step[j as usize]);
+                out.write(Out::FULL)
             };
             let mut big: Vec<u32> = (0..m as u32).filter(|&j| (step[j as usize] as usize) < up).collect();
             big.sort_by_key(|&j| step[j as usize]);
-            big.iter().for_each(|&j| put(j));
+            big.iter().try_for_each(|&j| put(j))?;
             let rest: Vec<u32> = (0..m as u32).filter(|&j| step[j as usize] as usize >= up).collect();
             let (mut nodes, mut recs) = (vec![], vec![]);
             if !rest.is_empty() {
@@ -227,12 +251,12 @@ impl Thin<'_> {
             for (nd, rec) in nodes.iter_mut().zip(&recs) {
                 nd.at = place;
                 place += rec.len();
-                rec.iter().for_each(|&j| put(j));
+                rec.iter().try_for_each(|&j| put(j))?;
             }
             edges.push((tree, edge));
             trees.push(Part { tree, m, at: q.base + from, hist, nodes });
         }
-        self.sorted.write(q.base as u64 * w as u64, &out)?;
+        out.write(0)?;
         Ok((edges, trees))
     }
     fn build(&self, at: &impl Fn(u32, usize) -> i64, step: &[u8], (d, x, y, z): (u32, i64, i64, i64), idx: Vec<u32>, nodes: &mut Vec<Sub>, recs: &mut Vec<Vec<u32>>) -> usize {
@@ -267,35 +291,29 @@ impl Thin<'_> {
         recs[me] = own;
         me
     }
-    /// All tiles: first the coarse steps of every tile, then the rest. Tiles that touch never run at the same time
+    /// All tiles: the coarse steps of every tile, then the rest. Tiles that touch never run at the same time: they have 8 colors, and a tile comes
+    /// after those around it of a lower color. The other steps of a tile begin when all tiles around it have the coarse ones
     pub async fn run(&self, ctx: &mut [Codec], tiles: &mut [Tile]) -> Res<()> {
-        let by: HashMap<(i64, i64, i64), usize> = tiles.iter().enumerate().map(|(i, q)| ((q.x, q.y, q.z), i)).collect();
-        let mut big: Vec<usize> = (0..tiles.len()).collect();
-        big.sort_by_key(|&i| std::cmp::Reverse(tiles[i].n));
-        for fine in [false, true] {
-            for color in 0..8 {
-                let now: Vec<usize> = big.iter().copied().filter(|&i| { let q = &tiles[i]; q.x & 1 | (q.y & 1) << 1 | (q.z & 1) << 2 == color }).collect();
-                let all: &[Tile] = tiles;
-                let done = each(ctx, &now, |codec, &i| {
-                    let q = &all[i];
-                    let mut near = vec![Edge::new(); 2 * self.surveys];
-                    for d in 0..27 {
-                        if let Some(&j) = by.get(&(q.x + d % 3 - 1, q.y + d / 3 % 3 - 1, q.z + d / 9 - 1)).filter(|_| d != 13) {
-                            for (tr, e) in &all[j].edges {
-                                near[*tr].extend_from_slice(e);
-                            }
-                        }
-                    }
-                    if fine { self.fine(codec, q, &near) } else { self.coarse(codec, q, &near) }
-                }).await?;
-                for (i, (edges, trees)) in now.into_iter().zip(done) {
-                    tiles[i].edges = edges;
-                    tiles[i].trees = trees;
-                }
+        let color = |q: &Tile| q.x & 1 | (q.y & 1) << 1 | (q.z & 1) << 2;
+        let mut order: Vec<usize> = (0..tiles.len()).collect();
+        order.sort_by_key(|&i| color(&tiles[i]));
+        let (all, n): (&[Tile], usize) = (tiles, tiles.len());
+        let by: HashMap<(i64, i64, i64), usize> = order.iter().enumerate().map(|(k, &i)| { let q = &all[i]; ((q.x, q.y, q.z), k) }).collect();
+        let around: Vec<Vec<usize>> = order.iter().map(|&i| { let q = &all[i]; (0..27).filter(|&d| d != 13).filter_map(|d| by.get(&(q.x + d % 3 - 1, q.y + d / 3 % 3 - 1, q.z + d / 9 - 1)).copied()).collect() }).collect();
+        // jobs: the coarse steps in the order of the colors, then the others. A tile looks at the newest edges of those around it
+        let edges: Vec<Vec<usize>> = (0..2 * n).map(|j| { let k = j % n; around[k].iter().filter_map(|&o| if o < k { Some(j - k + o) } else if j >= n { Some(o) } else { None }).collect() }).collect();
+        let needs: Vec<Vec<usize>> = edges.iter().enumerate().map(|(j, e)| if j < n { e.clone() } else { around[j - n].iter().copied().chain([j - n]).chain(e.iter().copied().filter(|&o| o >= n)).collect() }).collect();
+        let size: Vec<usize> = (0..2 * n).map(|j| all[order[j % n]].n).collect();
+        let done = chain(ctx, &size, &needs, |codec, j, done: &[OnceLock<Done>]| {
+            let mut near = vec![Edge::new(); 2 * self.surveys];
+            for (tr, e) in edges[j].iter().flat_map(|&o| &done[o].get().unwrap().0) {
+                near[*tr].extend_from_slice(e);
             }
-        }
-        for q in tiles.iter_mut() {
-            q.edges = vec![];
+            let q = &all[order[j % n]];
+            if j < n { self.coarse(codec, q, &near) } else { self.fine(codec, q, &near) }
+        }).await?;
+        for (&i, (_, trees)) in order.iter().zip(done.into_iter().skip(n)) {
+            tiles[i].trees = trees;
         }
         Ok(())
     }
