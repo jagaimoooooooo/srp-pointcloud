@@ -171,18 +171,18 @@ impl Thin<'_> {
         } else {
             (self.split(&b, q.n), vec![])
         };
-        let tree: Vec<u16> = moved.iter().enumerate().map(|(i, &o)| 2 * self.survey[b[i * w + self.rl] as usize] as u16 + o as u16).collect();
+        let mut of = vec![vec![]; 2 * self.surveys];
+        moved.iter().enumerate().for_each(|(i, &o)| of[2 * self.survey[b[i * w + self.rl] as usize] + o as usize].push(i as u32));
         let corner = [q.x * side, q.y * side, q.z * side];
         let mut lists = vec![];
-        for tr in 0..2 * self.surveys {
-            let mine: Vec<u32> = (0..q.n as u32).filter(|&i| tree[i as usize] == tr as u16).collect();
+        for (tr, mine) in of.into_iter().enumerate() {
             if !mine.is_empty() {
                 let at = |i: u32, a: usize| (i32_at(&b, i as usize * w + 4 * a) as i64 - self.min[a]) as i32;
                 let v: Vec<P3> = mine.iter().map(|&i| P3 { x: at(i, 0), y: at(i, 1), z: at(i, 2) }).collect();
                 lists.push((tr, mine, v));
             }
         }
-        drop((b, tree));
+        drop(b);
         let (mut parts, mut from) = (vec![], 0);
         for (tr, mine, v) in lists {
             let m = mine.len();
