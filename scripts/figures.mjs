@@ -14,7 +14,7 @@ function points(x0, y0, x1, y1, maxLevel) {
   for (const nd of s.nodes) {
     if (nd.tree !== 0 || Math.min(...nd.step) > maxLevel) continue; const size = 2 ** (h.rootLog2 - nd.d), o = [0, 1, 2].map(a => F.nodeOrigin(h, nd, a));
     if (o[0] > X1 || o[0] + size < X0 || o[1] > Y1 || o[1] + size < Y0) continue;
-    const { pos, rgba } = K.decode(nd.seg.map((q, i) => f.subarray(q, q + nd.segLen[i])), nd.count, nd), lo = F.decodeFine(f.subarray(nd.fine, nd.fine + nd.fineLen), nd.n, nd.lb, nd.grid, pos);
+    const { pos, rgba } = K.decode(nd.seg.map((q, i) => f.subarray(q, q + nd.segLen[i])), nd.count, nd), lo = F.readLow(h, f, nd, pos);
     const kids = nd.kids.length ? Math.min(...nd.kids.flatMap(q => q.step)) - 1 : Infinity;
     let j = 0; nd.step.forEach((k, i) => { const top = i + 1 < nd.step.length ? nd.step[i + 1] - 1 : kids; for (let e = j + nd.count[i]; j < e; j++) { if (k > maxLevel) continue; const c = [0, 1, 2].map(a => (o[a] + (pos[j] >>> 10 * a & 1023) * 2 ** nd.lb + lo[3 * j + a]) * sc[a] + off[a]); if (c[0] >= x0 && c[0] < x1 && c[1] >= y0 && c[1] < y1) r.push([...c, ...[0, 1, 2].map(a => F.roughColor(h.info.color, rgba[4 * j + a])), k, top]); } });
   }

@@ -1,9 +1,10 @@
 //! Reads an .srp file again, the same way as lib/core/format.mjs. `verify` compares every node with the checksum of its original records,
 //! `restore` writes the LAS file of one source. The file is read node by node, never as a whole.
 use crate::codec::{self, Tables, ACTX, NCTX};
+use crate::layout::{head_sum, tail, OLDEST, VERSION};
 use crate::crew::{cores, each, now};
-use crate::layout::{OLDEST, VERSION};
 use crate::node::Coarse;
+use crate::scan::Scanners;
 use crate::util::*;
 use libdeflater::{DecompressionError, Decompressor};
 use std::fs::File;
@@ -186,6 +187,16 @@ fn read(f: &File, size: u64, at: u64, len: u64) -> Res<Vec<u8>> {
         _ => Err("the file is damaged: it points past its end".into()),
     }
 }
+/// CRC32 of a part of the file that can be large, e.g. with waveforms: piece by piece
+fn sum(f: &File, from: u64, to: u64) -> Res<u32> {
+    let (mut c, mut at) = (crc32fast::Hasher::new(), from);
+    while at < to {
+        let end = to.min(at + (1 << 20));
+        c.update(&slice(f, at, end)?);
+        at = end;
+    }
+    Ok(c.finalize())
+}
 fn get(b: &[u8], o: usize) -> u8 {
     b.get(o).copied().unwrap_or(0)
 }
@@ -197,6 +208,12 @@ struct Head {
     base: u64,
     /// the class has a region of its own (from version 0.10 on)
     split: bool,
+    /// scanners are told apart (from version 0.11 on)
+    scan: bool,
+    /// the header, the pages, the metadata and every unit have a CRC32 (from version 0.11 on)
+    checked: bool,
+    meta_crc: u32,
+    attr_crc: u32,
     points: u64,
     nodes: u64,
     root: [i64; 3],
@@ -216,6 +233,13 @@ fn head(b: &[u8], base: u64) -> Res<Head> {
     if b[4] != 0 || !(OLDEST..=VERSION).contains(&b[5]) {
         return Err(format!("SRP {}.{} is not supported by this 0.{VERSION} reader", b[4], b[5]).into());
     }
+    let checked = b[5] > 10;
+    if checked && head_sum(b) != u32_at(b, 248) {
+        return Err("the file is damaged: its header does not match its checksum".into());
+    }
+    if checked && u32_at(b, 240) != 0 {
+        return Err("the file needs a newer reader".into());
+    }
     if b[84] > 32 {
         return Err(damaged());
     }
@@ -223,6 +247,10 @@ fn head(b: &[u8], base: u64) -> Res<Head> {
     Ok(Head {
         base,
         split: b[5] > 9,
+        scan: b[5] > 10,
+        checked,
+        meta_crc: u32_at(b, 232),
+        attr_crc: u32_at(b, 236),
         points: u64_at(b, 8),
         nodes: u64_at(b, 16),
         root: [0, 4, 8].map(|i| i32_at(b, 72 + i) as i64),
@@ -245,6 +273,8 @@ struct Nd {
     z: i64,
     n: usize,
     lb: u32,
+    /// exact low bits of a point, all axes
+    bits: usize,
     /// per axis, if it is coarse
     grid: [Option<Coarse>; 3],
     cubic: bool,
@@ -259,7 +289,7 @@ struct Nd {
     cold: (u64, usize),
     mask: u8,
     kids: Vec<usize>,
-    page: Option<(u64, usize, usize)>,
+    page: Option<(u64, usize, usize, u32)>,
 }
 pub struct Part {
     h: Head,
@@ -273,6 +303,8 @@ pub struct Part {
     pages: usize,
     model: Tables,
     attrs: Tables,
+    /// intensities of every scanner
+    values: Vec<Vec<u16>>,
     crcs: Vec<u32>,
     /// of the whole file
     size: u64,
@@ -335,9 +367,18 @@ fn part(f: &File, size: u64, base: u64) -> Res<Part> {
     let mut o = 4 + jl;
     let model = Tables::new(&u16s(dir.get(o..o + NCTX * 128).ok_or_else(damaged)?)).ok_or_else(damaged)?;
     o += NCTX * 128;
-    let attr = inflate(&read(f, size, h.attr.0, h.attr.1 as u64)?, ACTX * 128, ACTX * 128)?;
-    let attrs = Tables::new(&u16s(attr.get(..ACTX * 128).ok_or_else(damaged)?)).ok_or_else(damaged)?;
-    let mut p = Part { h, info, meta: J::Null, blocks: 0, nodes: vec![], order: vec![], pages: 0, model, attrs, crcs: vec![], size, counted: 0, paged: 0, unpacked: 0 };
+    // the frequencies, and from version 0.11 on the intensities of every scanner
+    let (actx, most) = if h.scan { (ACTX, ACTX * 128 + 2 + codec::GROUPS * 65537 * 2) } else { (codec::OLD_ACTX, codec::OLD_ACTX * 128) };
+    let packed = read(f, size, h.attr.0, h.attr.1 as u64)?;
+    if h.checked && crc32fast::hash(&packed) != h.attr_crc {
+        return Err("the file is damaged: a table does not match its checksum".into());
+    }
+    let attr = inflate(&packed, actx * 128, most)?;
+    let mut freq = u16s(attr.get(..actx * 128).ok_or_else(damaged)?);
+    freq.resize(ACTX * 64, 0);
+    let attrs = Tables::new(&freq).ok_or_else(damaged)?;
+    let values = if h.scan { Scanners::read(&u16s(&attr[actx * 128..])).ok_or_else(damaged)? } else { vec![] };
+    let mut p = Part { h, info, meta: J::Null, blocks: 0, nodes: vec![], order: vec![], pages: 0, model, attrs, values, crcs: vec![], size, counted: 0, paged: 0, unpacked: 0 };
     let mut roots = vec![];
     for _ in 0..p.info["trees"].list().len() {
         let len = u32_at(dir.get(o..o + 4).ok_or_else(damaged)?, 0) as usize;
@@ -356,6 +397,9 @@ fn part(f: &File, size: u64, base: u64) -> Res<Part> {
         }
     }
     let m = p.h.meta;
+    if p.h.checked && sum(f, m, base.saturating_add(p.h.file_len))? != p.h.meta_crc {
+        return Err("the file is damaged: its metadata does not match its checksum".into());
+    }
     let jl = u32_at(&read(f, size, m, 4)?, 0) as u64;
     p.meta = json(&read(f, size, m + 4, jl)?)?;
     p.blocks = m + 4 + jl;
@@ -370,14 +414,18 @@ fn part(f: &File, size: u64, base: u64) -> Res<Part> {
 }
 impl Part {
     fn load(&mut self, f: &File, q: usize) -> Res<()> {
-        if let Some((off, len, raw)) = self.nodes[q].page {
+        if let Some((off, len, raw, sum)) = self.nodes[q].page {
             // pages lie apart in their part. Pointed to over and over, one large page would be read again and again (#223)
             self.paged += len as u64;
             self.unpacked += raw as u64;
             if self.paged > self.h.file_len || self.unpacked > most(self.h.file_len) {
                 return Err(PAGES.into());
             }
-            let page = inflate(&read(f, self.size, off, len as u64)?, raw, raw)?;
+            let packed = read(f, self.size, off, len as u64)?;
+            if self.h.checked && crc32fast::hash(&packed) != sum {
+                return Err("the file is damaged: an index page does not match its checksum".into());
+            }
+            let page = inflate(&packed, raw, raw)?;
             self.page(Some(q), &page)?;
             self.pages += 1;
         }
@@ -385,6 +433,20 @@ impl Part {
             self.load(f, k)?;
         }
         Ok(())
+    }
+    /// A unit of a node: a step of core, fine, class, style or cold
+    fn unit(&self, f: &File, at: u64, len: usize) -> Res<Vec<u8>> {
+        let mut b = read(f, self.size, at, (len + self.tail(len)) as u64)?;
+        if b.len() > len {
+            if crc32fast::hash(&b[..len]) != u32_at(&b, len) {
+                return Err(damaged());
+            }
+            b.truncate(len);
+        }
+        Ok(b)
+    }
+    fn tail(&self, len: usize) -> usize {
+        if self.h.checked { tail(len) } else { 0 }
     }
     /// None if the metadata has no block of this name
     fn block(&self, f: &File, name: &str) -> Res<Option<Vec<u8>>> {
@@ -455,7 +517,9 @@ impl Part {
                     }
                 }
                 let bits: usize = nd.grid.iter().map(|g| g.as_ref().map_or(nd.lb, |g| g.bits) as usize).sum();
-                nd.fine.1 = (bits * nd.n).div_ceil(8);
+                nd.bits = bits;
+                // from version 0.11 on every step starts at a byte of its own and has its own checksum
+                nd.fine.1 = if self.h.checked { nd.count.iter().map(|&c| { let len = (bits * c as usize).div_ceil(8); len + tail(len) }).sum() } else { (bits * nd.n).div_ceil(8) };
                 if more > 0 {
                     nd.class.1 = u32_at(b, o + 8) as usize;
                 }
@@ -493,17 +557,18 @@ impl Part {
             for (k, len) in nd.step.iter().zip(&nd.seg_len) {
                 let a = run.get_mut(&(*k as u32)).ok_or_else(damaged)?;
                 nd.seg.push(*a);
-                *a += *len as u64;
+                *a += (*len as usize + if self.h.checked { tail(*len as usize) } else { 0 }) as u64;
             }
             for (r, place) in [&mut nd.fine, &mut nd.class, &mut nd.style, &mut nd.cold].into_iter().enumerate() {
                 place.0 = at[r];
-                at[r] += place.1 as u64;
+                at[r] += (place.1 + if self.h.checked && r > 0 { tail(place.1) } else { 0 }) as u64;
             }
         }
-        need(o + 16 * last.len())?;
+        let each = if self.h.checked { 20 } else { 16 };
+        need(o + each * last.len())?;
         for q in last {
-            self.nodes[q].page = Some((u64at(o), u32_at(b, o + 8) as usize, u32_at(b, o + 12) as usize));
-            o += 16;
+            self.nodes[q].page = Some((u64at(o), u32_at(b, o + 8) as usize, u32_at(b, o + 12) as usize, if each > 16 { u32_at(b, o + 16) } else { 0 }));
+            o += each;
         }
         Ok(out)
     }
@@ -517,13 +582,20 @@ impl Part {
             let none = nd.seg.is_empty() && [nd.class.1, nd.style.1, nd.cold.1] == [0; 3];
             return if none { Ok((vec![], None)) } else { Err(damaged()) };
         }
-        let segs: Vec<Vec<u8>> = nd.seg.iter().zip(&nd.seg_len).map(|(&a, &l)| read(f, self.size, a, l as u64)).collect::<Res<_>>()?;
+        let segs: Vec<Vec<u8>> = nd.seg.iter().zip(&nd.seg_len).map(|(&a, &l)| self.unit(f, a, l as usize)).collect::<Res<_>>()?;
         let (pos, rgba) = codec::display_points(nd.cubic, nd.axis, &segs, &nd.count, &self.model).ok_or_else(damaged)?;
-        let fine = read(f, self.size, nd.fine.0, nd.fine.1 as u64)?;
         let mut low = vec![0u32; 3 * n];
-        if lb > 0 {
+        // one run of bits for the node, or from version 0.11 on one for each step
+        let whole = [n as u32];
+        let (mut at, mut j) = (nd.fine.0, 0);
+        for &c in if h.checked { &nd.count[..] } else { &whole } {
+            let len = (nd.bits * c as usize).div_ceil(8);
+            let fine = self.unit(f, at, len)?;
+            at += (len + self.tail(len)) as u64;
             let (mut acc, mut have, mut p) = (0u64, 0, 0);
-            for (i, v) in low.iter_mut().enumerate() {
+            let from = j;
+            j += 3 * c as usize;
+            for (i, v) in low.iter_mut().enumerate().take(j).skip(from) {
                 let g = nd.grid[i % 3].as_ref();
                 let w = g.map_or(lb, |g| g.bits);
                 while have < w {
@@ -560,7 +632,7 @@ impl Part {
                 out[p + 12..p + 14].copy_from_slice(&((c[1] as u32).checked_shl(shift).unwrap_or(0) as u16).to_le_bytes());
             }
         }
-        let mut a = self.attributes(f, nd, &pos)?;
+        let mut a = self.attributes(f, nd, &pos, &rgba)?;
         if rgb {
             // version 0.10: the lower bits of the three colours are a column of their own
             let low = color["low"].num() as usize;
@@ -595,13 +667,24 @@ impl Part {
     }
 
     /// The other attributes of a node: columns of w bytes per point, stored order. See decodeAttributes in format.mjs
-    fn attributes(&self, f: &File, nd: &Nd, pos: &[u32]) -> Res<Vec<(String, Vec<u8>)>> {
+    fn attributes(&self, f: &File, nd: &Nd, pos: &[u32], rgba: &[u32]) -> Res<Vec<(String, Vec<u8>)>> {
         let n = nd.n;
-        let mut out = vec![];
+        let (mut out, mut scanner) = (vec![], None);
         for (at, len) in [nd.class, nd.style] {
-            let style = read(f, self.size, at, len as u64)?;
+            let style = self.unit(f, at, len)?;
             if style.len() >= 4 && style[0] > 0 {
                 let has = style[0];
+                if has & 4 > 0 {
+                    let (mut i, g) = codec::scan_values(nd.cubic, nd.axis, &style[4..], has & 1 > 0, self.values.len().max(1), &nd.count, pos, &self.attrs).ok_or_else(damaged)?;
+                    if has & 1 > 0 {
+                        for (v, &g) in i.iter_mut().zip(&g) {
+                            *v = *self.values.get(g as usize).and_then(|l| l.get(*v as usize)).ok_or_else(damaged)?;
+                        }
+                        out.push(("intensity".to_string(), i.iter().flat_map(|v| v.to_le_bytes()).collect()));
+                    }
+                    scanner = Some(g);
+                    continue;
+                }
                 let (mut i, c) = codec::style_values(nd.cubic, nd.axis, &style[4..], has, &nd.count, pos, &self.attrs).ok_or_else(damaged)?;
                 let mul = u16_at(&style, 2);
                 if has & 1 > 0 {
@@ -615,28 +698,53 @@ impl Part {
                 }
             }
         }
-        let cold = read(f, self.size, nd.cold.0, nd.cold.1 as u64)?;
+        let cold = self.unit(f, nd.cold.0, nd.cold.1)?;
         if cold.is_empty() {
             return Ok(out);
         }
-        // u8 1 if in time order, u8 pulse period, u16 0, u32 length of the time block, [f64 scan line], time block, then the columns
+        // see readCold in format.mjs: pulse period, scan period and length of every time block, and where the first one starts
         let timed = get(&cold, 0) & 1 > 0;
-        let at = if get(&cold, 0) & 2 > 0 { 16 } else { 8 };
-        let line = if at > 8 { f64_at(sub(&cold, 0, 16).get(..16).ok_or_else(damaged)?, 8) } else { 0.0 };
-        let len = u32_at(sub(&cold, 0, 8).get(..8).ok_or_else(damaged)?, 4) as usize;
+        let long = |o: usize| cold.get(o..o + 4).map(|b| u32_at(b, 0) as usize).ok_or_else(damaged);
+        let real = |o: usize| cold.get(o..o + 8).map(|b| f64_at(b, 0)).ok_or_else(damaged);
+        let (mut at, blocks) = if get(&cold, 0) & 4 > 0 {
+            let m = get(&cold, 1) as usize;
+            (4 + 16 * m, (0..m).map(|k| 4 + 16 * k).map(|o| Ok((get(&cold, o), real(o + 8)?, long(o + 4)?))).collect::<Res<Vec<_>>>()?)
+        } else if get(&cold, 0) & 2 > 0 {
+            (16, vec![(get(&cold, 1), real(8)?, long(4)?)])
+        } else {
+            (8, vec![(get(&cold, 1), 0.0, long(4)?)])
+        };
         let tm = &self.info["time"];
-        let period = match get(&cold, 1) { 0 => 0.0, k => tm["periods"].list().get(k as usize - 1).map_or(f64::NAN, J::num) };
-        let path = sub(&cold, at, at + len);
-        let b = sub(&cold, at + len, cold.len());
+        let paths: Vec<(f64, f64, &[u8])> = blocks.into_iter().map(|(period, line, len)| {
+            let period = match period { 0 => 0.0, k => tm["periods"].list().get(k as usize - 1).map_or(f64::NAN, J::num) };
+            at += len;
+            (period, line, sub(&cold, at - len, at))
+        }).collect();
+        let b = sub(&cold, at, cold.len());
         let list: Vec<&J> = self.info["fields"].list().iter().filter(|q| q["region"].text() == "cold" && !(timed && q["name"].text() == "gps")).collect();
         let order = if timed {
-            let (order, time) = codec::time_order(nd.axis, path, pos, &self.attrs, tm["unit"].num(), period, line).ok_or_else(damaged)?;
-            let mut t = vec![0f64; n];
-            for (j, &i) in order.iter().enumerate() {
-                t[i as usize] = time[j];
+            // the points of every scanner
+            let mut own: Vec<Vec<u32>> = vec![];
+            if paths.len() < 2 {
+                own.push((0..n as u32).collect());
+            } else {
+                let g = scanner.as_ref().ok_or_else(damaged)?;
+                own.extend((0..codec::GROUPS as u8).map(|k| (0..n as u32).filter(|&i| g[i as usize] == k).collect::<Vec<u32>>()).filter(|l| !l.is_empty()));
+            }
+            if own.len() != paths.len() {
+                return Err(damaged());
+            }
+            let (mut t, mut all) = (vec![0f64; n], Vec::with_capacity(n));
+            for (l, &(period, line, path)) in own.iter().zip(&paths) {
+                let p: Vec<u32> = l.iter().map(|&i| pos[i as usize]).collect();
+                let (order, time) = codec::time_order(nd.axis, path, &p, &self.attrs, tm["unit"].num(), period, line).ok_or_else(damaged)?;
+                for (&i, v) in order.iter().zip(time) {
+                    t[l[i as usize] as usize] = v;
+                    all.push(l[i as usize]);
+                }
             }
             out.push(("gps".to_string(), t.iter().flat_map(|v| v.to_le_bytes()).collect()));
-            Some(order)
+            Some(all)
         } else {
             None
         };
@@ -653,6 +761,7 @@ impl Part {
             let mut v = match kind {
                 0 => { let one: Vec<u8> = (0..w).map(|k| get(part, k)).collect(); one.repeat(n) }
                 3 => decode_ctx(part, n, w).ok_or_else(damaged)?,
+                4 if w == 1 => codec::low_bits(nd.cubic, nd.axis, part, &nd.count, pos, rgba, &self.attrs).ok_or_else(damaged)?,
                 _ => {
                     let raw;
                     let planes = if kind == 1 { raw = inflate(part, n * w, n * w)?; &raw[..] } else { part };
@@ -662,7 +771,7 @@ impl Part {
             if name == "source" {
                 group = Some(grouping(&(0..n).map(|i| value(&v, i, w)).collect::<Vec<_>>()));
             }
-            if let (Some(order), true) = (&order, kind > 0) {
+            if let (Some(order), true) = (&order, kind > 0 && kind != 4) {
                 let mut u = vec![0u8; n * w];
                 for (j, &i) in order.iter().enumerate() {
                     u[i as usize * w..i as usize * w + w].copy_from_slice(&v[j * w..j * w + w]);
@@ -849,11 +958,12 @@ async fn restore(inp: &str, outp: &str, which: &str, threads: usize) -> Res<()> 
     let (mut rets, mut lo, mut hi, mut n) = ([0u64; 16], [i64::MAX; 3], [i64::MIN; 3], 0u64);
     let few = if head[104] & 63 < 6 { 7 } else { 15 };
     let decode = |&(at, nd): &(usize, &Nd)| -> Res<(Vec<u8>, [u64; 16], [[i64; 3]; 2])> {
-        let (mut rec, which) = s.records(&f, nd)?;
-        // damaged data decodes to wrong points without an error, so every node is compared before it is written
-        if Some(&crc32fast::hash(&rec)) != s.crcs.get(at) {
-            return Err(format!("the file is damaged: level {} node {},{},{} does not match its checksum, nothing was restored", nd.d, nd.x, nd.y, nd.z).into());
-        }
+        // damaged data can decode to wrong points without an error, so every node is compared before it is written
+        let (mut rec, which) = match s.records(&f, nd) {
+            Ok(r) if Some(&crc32fast::hash(&r.0)) == s.crcs.get(at) => r,
+            Err(e) if e.is::<std::io::Error>() => return Err(e), // the disk or the network, not the file
+            _ => return Err(format!("the file is damaged: level {} node {},{},{} does not match its checksum, nothing was restored", nd.d, nd.x, nd.y, nd.z).into()),
+        };
         let (mut rets, mut lo, mut hi, mut m) = ([0u64; 16], [i64::MAX; 3], [i64::MIN; 3], 0);
         for i in 0..nd.n {
             if which.as_ref().is_some_and(|c| c.get(i) != Some(&(w as u8))) {

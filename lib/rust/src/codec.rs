@@ -38,18 +38,27 @@ extern "C" {
     fn srp_encode(count: c_int, tok: *const u16, freq: *const u16, cum: *const u16, scratch: *mut u16, out: *mut u8) -> c_int;
     fn srp_tokStyle(cub: c_int, nseg: c_int, cnt: *const c_int, pt: *const Pt, i: *const u16, c: *const u8, hd: *mut c_int, cp: *mut Pt, ci: *mut c_int, tok: *mut u16, raw: *mut u8, count: *mut c_int) -> c_int;
     fn srp_tokPath(known: c_int, ranks: *mut c_int, n: c_int, pt: *const Pt, ord: *const c_int, time: *const f64, unit: f64, period: f64, line: f64, hd: *mut c_int, nx: *mut c_int, pv: *mut c_int, cp: *mut Pt, tok: *mut u16, raw: *mut u8, count: *mut c_int) -> c_int;
+    fn srp_tokScan(cub: c_int, nseg: c_int, cnt: *const c_int, pt: *const Pt, i: *const u16, g: *const u8, ng: c_int, hd: *mut c_int, cp: *mut Pt, ci: *mut c_int, q: *mut Pt, j: *mut u16, tok: *mut u16, raw: *mut u8, count: *mut c_int) -> c_int;
+    fn srp_decScan(cub: c_int, nseg: c_int, cnt: *const c_int, inp: *const u8, t: *const u32, pt: *const Pt, i: *mut u16, g: *mut u8, ng: c_int, hd: *mut c_int, cp: *mut Pt, ci: *mut c_int, q: *mut Pt, j: *mut u16) -> c_int;
+    fn srp_tokLow(cub: c_int, nseg: c_int, cnt: *const c_int, pt: *const Pt, hd: *mut c_int, cp: *mut Pt, ci: *mut c_int, tok: *mut u16) -> c_int;
+    fn srp_decLow(cub: c_int, nseg: c_int, cnt: *const c_int, inp: *const u8, t: *const u32, pt: *mut Pt, l: *mut u8, hd: *mut c_int, cp: *mut Pt, ci: *mut c_int);
+    fn srp_fillColor(n: c_int, v: *const u32, pt: *mut Pt);
     fn srp_orderTile(n: c_int, p: *const P3, j: c_int, b: c_int, e: *mut u32, key: *mut u32, out: *mut u32);
     fn srp_tables(freq: *const u16, t: *mut u32, nctx: c_int);
     fn srp_fillPt(n: c_int, ax: c_int, pos: *const u32, pt: *mut Pt);
     fn srp_decA(cub: c_int, q: c_int, m: c_int, inp: *const u8, t: *const u32, known: *const u32, cnt: *mut u32, p: *mut u32);
     fn srp_decB(cub: c_int, ax: c_int, at: c_int, m: c_int, inp: *const u8, t: *const u32, p: *const u32, pt: *mut Pt, hd: *mut c_int, cp: *mut Pt, ci: *mut c_int, pos: *mut u32, rgba: *mut u32);
     fn srp_decStyle(cub: c_int, nseg: c_int, cnt: *const c_int, inp: *const u8, t: *const u32, pt: *const Pt, i: *mut u16, c: *mut u8, hd: *mut c_int, cp: *mut Pt, ci: *mut c_int);
-    fn srp_decPath(n: c_int, stop: c_int, pt: *const Pt, inp: *const u8, t: *const u32, timed: c_int, unit: f64, period: f64, line: f64, hd: *mut c_int, nx: *mut c_int, pv: *mut c_int, cand: *mut u64, ord: *mut c_int, time: *mut f64) -> c_int;
+    fn srp_decPath(n: c_int, stop: c_int, pt: *const Pt, inp: *const u8, t: *const u32, timed: c_int, unit: f64, period: f64, line: f64, hd: *mut c_int, nx: *mut c_int, pv: *mut c_int, e: *mut Pt, cand: *mut u64, ord: *mut c_int, time: *mut f64) -> c_int;
     fn srp_thinTile(n: c_int, p: *const P3, st: *mut u8, d: *mut f32, nf: c_int, f: *const PS, ox: c_int, oy: c_int, oz: c_int, side: c_int, r0: f64, k0: c_int, k1: c_int, l: *mut c_int, a: *mut PS, nx: *mut c_int, hd: *mut c_int);
 }
 
 pub const NCTX: usize = 426;
-pub const ACTX: usize = 102;
+pub const ACTX: usize = 258;
+/// before version 0.11
+pub const OLD_ACTX: usize = 102;
+/// most scanners that are told apart
+pub const GROUPS: usize = 8;
 const CELLS: usize = 16390;
 /// codec.c reads four points at a time and may look a little behind the end
 const PAD: usize = 8;
@@ -139,6 +148,25 @@ impl Codec {
         let mut count: c_int = 0;
         let r = unsafe { srp_tokStyle(cubic as c_int, cnt.len() as c_int, cnt.as_ptr(), pt.as_ptr(), intensity.map_or(std::ptr::null(), |i| i.as_ptr()), class.map_or(std::ptr::null(), |c| c.as_ptr()), self.cells.as_mut_ptr(), self.near.as_mut_ptr(), self.index.as_mut_ptr(), self.tok.as_mut_ptr(), self.raw.as_mut_ptr(), &mut count) };
         (&self.tok[..count as usize], &self.raw[..r as usize])
+    }
+    /// The scanner of every point (group, if there is more than one: groups) and its intensity, as a number in the list of values of the scanner
+    pub fn scan(&mut self, cubic: bool, counts: &[u32], pt: &[Pt], intensity: Option<&[u16]>, group: &[u8], groups: usize) -> Tokens<'_> {
+        let n = counts.iter().sum::<u32>() as usize;
+        assert!(pt.len() >= n + PAD && intensity.map_or(true, |i| i.len() == n) && group.len() == n && (1..=GROUPS).contains(&groups) && group.iter().all(|&g| (g as usize) < groups));
+        self.scratch(n);
+        let cnt: Vec<c_int> = counts.iter().map(|&m| m as c_int).collect();
+        let (mut q, mut j, mut count) = (points(n), vec![0u16; n + PAD], 0);
+        let r = unsafe { srp_tokScan(cubic as c_int, cnt.len() as c_int, cnt.as_ptr(), pt.as_ptr(), intensity.map_or(std::ptr::null(), |i| i.as_ptr()), group.as_ptr(), groups as c_int, self.cells.as_mut_ptr(), self.near.as_mut_ptr(), self.index.as_mut_ptr(), q.as_mut_ptr(), j.as_mut_ptr(), self.tok.as_mut_ptr(), self.raw.as_mut_ptr(), &mut count) };
+        (&self.tok[..count as usize], &self.raw[..r as usize])
+    }
+    /// The lower bits of the colours. Pt::c: the whole colour, r | g << 8 | b << 16
+    pub fn low(&mut self, cubic: bool, counts: &[u32], pt: &[Pt]) -> Tokens<'_> {
+        let n = counts.iter().sum::<u32>() as usize;
+        assert!(pt.len() >= n + PAD);
+        self.scratch(n);
+        let cnt: Vec<c_int> = counts.iter().map(|&m| m as c_int).collect();
+        let count = unsafe { srp_tokLow(cubic as c_int, cnt.len() as c_int, cnt.as_ptr(), pt.as_ptr(), self.cells.as_mut_ptr(), self.near.as_mut_ptr(), self.index.as_mut_ptr(), self.tok.as_mut_ptr()) };
+        (&self.tok[..count as usize], &[])
     }
     /// The points in time order, and their times. known: only `line` differs from the call before, so the ranks of the points are still there
     #[allow(clippy::too_many_arguments)]
@@ -270,16 +298,44 @@ pub fn style_values(cubic: bool, axis: u8, b: &[u8], has: u8, counts: &[u32], po
     c.truncate(n);
     Some((i, c))
 }
+/// Version 0.11: the numbers of the intensities in the lists of their scanners, if there are any, and the scanner of every point. None if the block is damaged
+#[allow(clippy::too_many_arguments)]
+pub fn scan_values(cubic: bool, axis: u8, b: &[u8], intensity: bool, groups: usize, counts: &[u32], pos: &[u32], t: &Tables) -> Option<(Vec<u16>, Vec<u8>)> {
+    let n = pos.len();
+    let input = coded(b, 2 * n + 4)?;
+    let (pt, mut cells, mut near, mut index) = (fill(axis, pos), vec![0 as c_int; CELLS], vec![Pt::default(); n + PAD], vec![0 as c_int; n + PAD]);
+    let (mut i, mut g, mut q, mut j) = (vec![0u16; n + PAD], vec![0u8; n + PAD], points(n), vec![0u16; n + PAD]);
+    let cnt: Vec<c_int> = counts.iter().map(|&m| m as c_int).collect();
+    let ip = if intensity { i.as_mut_ptr() } else { std::ptr::null_mut() };
+    let good = unsafe { srp_decScan(cubic as c_int, cnt.len() as c_int, cnt.as_ptr(), input.as_ptr() as *const u8, t.0.as_ptr(), pt.as_ptr(), ip, g.as_mut_ptr(), groups as c_int, cells.as_mut_ptr(), near.as_mut_ptr(), index.as_mut_ptr(), q.as_mut_ptr(), j.as_mut_ptr()) };
+    i.truncate(n);
+    g.truncate(n);
+    (good > 0).then_some((i, g))
+}
+/// Version 0.11: the lower bits of the colours, stored order. rgba: from display_points
+pub fn low_bits(cubic: bool, axis: u8, b: &[u8], counts: &[u32], pos: &[u32], rgba: &[u32], t: &Tables) -> Option<Vec<u8>> {
+    let n = pos.len();
+    let input = coded(b, 3 * n + 4)?;
+    let (mut pt, mut cells, mut near, mut index, mut low) = (fill(axis, pos), vec![0 as c_int; CELLS], vec![Pt::default(); n + PAD], vec![0 as c_int; n + PAD], vec![0u8; n]);
+    assert!(rgba.len() == n);
+    let cnt: Vec<c_int> = counts.iter().map(|&m| m as c_int).collect();
+    unsafe {
+        srp_fillColor(n as c_int, rgba.as_ptr(), pt.as_mut_ptr());
+        srp_decLow(cubic as c_int, cnt.len() as c_int, cnt.as_ptr(), input.as_ptr() as *const u8, t.0.as_ptr(), pt.as_mut_ptr(), low.as_mut_ptr(), cells.as_mut_ptr(), near.as_mut_ptr(), index.as_mut_ptr());
+    }
+    Some(low)
+}
 /// The stored index of every point in time order, and the times. None if the block is damaged
 pub fn time_order(axis: u8, b: &[u8], pos: &[u32], t: &Tables, unit: f64, period: f64, line: f64) -> Option<(Vec<u32>, Vec<f64>)> {
     let n = pos.len();
     // per point at most 11 symbols, and 64 raw bits for the first time
     let input = coded(b, 11 * n + 8)?;
     let pt = fill(axis, pos);
-    let (mut cells, mut next, mut prev, mut cand) = (vec![0 as c_int; CELLS], vec![0 as c_int; n + PAD], vec![0 as c_int; n + PAD], vec![0u64; 520]);
+    let (mut cells, mut next, mut prev, mut cand) = (vec![0 as c_int; CELLS], vec![0 as c_int; n + PAD], vec![0 as c_int; CELLS], vec![0u64; 520]);
+    let mut near = points(n);
     let (mut ord, mut time) = (vec![0 as c_int; n + PAD], vec![0f64; n + PAD]);
     let m = unsafe {
-        srp_decPath(n as c_int, -1, pt.as_ptr(), input.as_ptr() as *const u8, t.0.as_ptr(), 1, unit, period, line, cells.as_mut_ptr(), next.as_mut_ptr(), prev.as_mut_ptr(), cand.as_mut_ptr(), ord.as_mut_ptr(), time.as_mut_ptr())
+        srp_decPath(n as c_int, -1, pt.as_ptr(), input.as_ptr() as *const u8, t.0.as_ptr(), 1, unit, period, line, cells.as_mut_ptr(), next.as_mut_ptr(), prev.as_mut_ptr(), near.as_mut_ptr(), cand.as_mut_ptr(), ord.as_mut_ptr(), time.as_mut_ptr())
     };
     if m as usize != n {
         return None;

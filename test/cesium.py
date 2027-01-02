@@ -4,7 +4,7 @@ import asyncio, base64, json, os, re, shutil, struct, subprocess, sys, tempfile,
 import numpy as np
 from playwright.async_api import async_playwright
 from browser import WINDOWS_CHROME, Handler, serve
-from las import bomb, NATIVE as PROG, make
+from las import bomb, NATIVE as PROG, make, seal
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 HTML = """<!doctype html><div id="map" style="width:640px;height:400px"></div><script>window.CESIUM_BASE_URL='cesium/'</script><script src="cesium/Cesium.js"></script>
@@ -15,7 +15,7 @@ window.open_ = (o = {}, file = 'a.srp') => M.SrpSource.open(file, { Cesium, proj
 # makes every tile and compares it with the decoder of lib/core: whole numbers must be equal, places within 1 mm of the exact projection
 PLACES = """async opt => { const s = await open_(opt), wasm = await (await fetch('lib/core/codec.wasm')).arrayBuffer(), file = new Uint8Array(await (await fetch('a.srp')).arrayBuffer()), out = { points: 0, wrong: 0, worst: 0, pages: 0, curved: 0, coarse: 0 };
  for (const [p, H] of s.parts.entries()) { const K = await SRP.createCodec(wasm); K.setModel(H.model); for (let i = 0; i < H.known.length; i++) { const nd = H.known[i]; if (nd.page) { await s.page(p, nd); out.pages++; }
-  const r = K.decode(nd.seg.map((o, q) => file.subarray(o, o + nd.segLen[q])), nd.count, nd), low = SRP.decodeFine(file.subarray(nd.fine, nd.fine + nd.fineLen), nd.n, nd.lb, nd.grid, r.pos), k = 2 ** nd.lb; let j = 0;
+  const r = K.decode(nd.seg.map((o, q) => file.subarray(o, o + nd.segLen[q])), nd.count, nd), low = SRP.readLow(H, file, nd, r.pos), k = 2 ** nd.lb; let j = 0;
   for (const part of opt.attributes === true ? ['all'] : nd.seg.keys()) { const g = await s.tile(p, nd, String(part)), dv = new DataView(g), l = dv.getUint32(12, true), J = JSON.parse(new TextDecoder().decode(new Uint8Array(g, 20, l))), a = J.accessors[0], f = a.componentType === 5126, w = f ? 3 : 4, P = f ? new Float32Array(g, 28 + l, 3 * a.count) : new Uint16Array(g, 28 + l, 4 * a.count), M = J.nodes[0].matrix; if (nd.A.Q) out.curved++; if (nd.grid) out.coarse++;
    for (let q = 0; q < a.count; q++, j++) { out.points++; const v = [0, 1, 2].map(c => (r.pos[j] >>> 10 * c & 1023) * k + low[3 * j + c]), x = [P[w * q], P[w * q + 1], P[w * q + 2]]; if (!nd.A.Q && x.some((y, c) => y !== v[c])) out.wrong++; if (q % 37 === 0) { const G = [0, 1, 2].map(e => M[e] * x[0] + M[4 + e] * x[1] + M[8 + e] * x[2] + M[12 + e]), T = s.local(H, ...nd.A.o.map((y, c) => y + v[c])); out.worst = Math.max(out.worst, Math.hypot(G[0] - T[0], -G[2] - T[1], G[1] - T[2])); } } } if (j !== nd.n) out.wrong++; } } s.destroy(); return out; }"""
 
@@ -45,13 +45,13 @@ DIE = """(() => { const post = Worker.prototype.postMessage; window.started = 0;
 TILES = """async ([which, n, patience = 6e4]) => { const s = await open_(), H = s.parts[0]; for (let i = 0; i < H.known.length; i++) if (H.known[i].page) await s.page(0, H.known[i]); const list = H.known.filter(q => q.seg.length).slice(0, n), get = nd => s.tile(0, nd, '0').then(g => SRP.crc32(new Uint8Array(g)), x => x.message), want = []; for (const nd of list) want.push(await get(nd));
   M.SrpSource.patience = patience; window.started = 0; window.ids = list.map(q => q.id); window.which = eval(which); const got = await Promise.all(list.map(get)); window.which = () => null; const after = await get(list[0]), out = { same: got.filter((v, i) => v === want[i]).length, bad: [...new Set(got.filter(v => typeof v === 'string'))], started, pool: s.pool.length, after: after === want[0] ? 'ok' : after, waiting: s.wait.size, spoilt: !!s.bad }; M.SrpSource.patience = 6e4; s.destroy(); return out; }"""
 
-PICK = """async () => { const out = []; for (const [p, H] of s.parts.entries()) for (const nd of H.known.filter(q => q.used).slice(0, 3)) { const wasm = await (await fetch('lib/core/codec.wasm')).arrayBuffer(), K = await SRP.createCodec(wasm); K.setModel(H.model); const file = new Uint8Array(await (await fetch('a.srp')).arrayBuffer()), r = K.decode(nd.seg.map((o, q) => file.subarray(o, o + nd.segLen[q])), nd.count, nd), low = SRP.decodeFine(file.subarray(nd.fine, nd.fine + nd.fineLen), nd.n, nd.lb, nd.grid, r.pos), j = nd.count[0] >> 1, raw = [0, 1, 2].map(c => SRP.nodeOrigin(H, nd, c) + (r.pos[j] >>> 10 * c & 1023) * 2 ** nd.lb + low[3 * j + c]), to = s.place(H, ...raw), up = Cesium.Cartesian3.normalize(to, new Cesium.Cartesian3()), from = Cesium.Cartesian3.add(to, Cesium.Cartesian3.multiplyByScalar(up, 100, new Cesium.Cartesian3()), new Cesium.Cartesian3()), ray = new Cesium.Ray(from, Cesium.Cartesian3.negate(up, up)), h = await s.pick(ray, { angle: 1e-6 }); g = await s.tile(p, nd, '0'), l = new DataView(g).getUint32(12, true), J = JSON.parse(new TextDecoder().decode(new Uint8Array(g, 20, l))), lit = [...new Uint16Array(g, 28 + l + J.bufferViews[1].byteOffset + 8 * j, 3)].map(v => { v /= 65535; return Math.round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055)); }); out.push({ want: raw, part: p, lit, got: h && { raw: h.raw, part: h.part, color: h.color, a: { intensity: h.attributes.intensity, class: h.attributes.class, source: h.attributes.source, user: h.attributes.user }, off: Cesium.Cartesian3.distance(h.position, to) } }); }
+PICK = """async () => { const out = []; for (const [p, H] of s.parts.entries()) for (const nd of H.known.filter(q => q.used).slice(0, 3)) { const wasm = await (await fetch('lib/core/codec.wasm')).arrayBuffer(), K = await SRP.createCodec(wasm); K.setModel(H.model); const file = new Uint8Array(await (await fetch('a.srp')).arrayBuffer()), r = K.decode(nd.seg.map((o, q) => file.subarray(o, o + nd.segLen[q])), nd.count, nd), low = SRP.readLow(H, file, nd, r.pos), j = nd.count[0] >> 1, raw = [0, 1, 2].map(c => SRP.nodeOrigin(H, nd, c) + (r.pos[j] >>> 10 * c & 1023) * 2 ** nd.lb + low[3 * j + c]), to = s.place(H, ...raw), up = Cesium.Cartesian3.normalize(to, new Cesium.Cartesian3()), from = Cesium.Cartesian3.add(to, Cesium.Cartesian3.multiplyByScalar(up, 100, new Cesium.Cartesian3()), new Cesium.Cartesian3()), ray = new Cesium.Ray(from, Cesium.Cartesian3.negate(up, up)), h = await s.pick(ray, { angle: 1e-6 }); g = await s.tile(p, nd, '0'), l = new DataView(g).getUint32(12, true), J = JSON.parse(new TextDecoder().decode(new Uint8Array(g, 20, l))), lit = [...new Uint16Array(g, 28 + l + J.bufferViews[1].byteOffset + 8 * j, 3)].map(v => { v /= 65535; return Math.round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055)); }); out.push({ want: raw, part: p, lit, got: h && { raw: h.raw, part: h.part, color: h.color, a: { intensity: h.attributes.intensity, class: h.attributes.class, source: h.attributes.source, user: h.attributes.user }, off: Cesium.Cartesian3.distance(h.position, to) } }); }
  const away = await s.pick(new Cesium.Ray(s.place(s.parts[0], 0, 0, 1e6), Cesium.Cartesian3.normalize(s.place(s.parts[0], 0, 0, 1e6), new Cesium.Cartesian3()))); return { out, away }; }"""
 
 
 # slanted rays that pass many points: pick() must give the same point as a look at the exact places of all points that were loaded (#251). In each node the point with the lowest t (1 + 8 e), of these the nearest
 SEEK = """async ([n, far]) => { const C = Cesium, file = new Uint8Array(await (await fetch('a.srp')).arrayBuffer()), K = await SRP.createCodec(await (await fetch('lib/core/codec.wasm')).arrayBuffer()), nodes = [], bad = [], low = s.parts.flatMap(H => H.known.filter(q => q.used)); let hits = 0, dropped = 0, seed = 1; const rnd = () => (seed = seed * 48271 % 2147483647) / 2147483647;
-  for (const H of s.parts) { K.setModel(H.model); for (const nd of H.known) { if (!nd.used) continue; const m = nd.count.slice(0, nd.used).reduce((a, b) => a + b, 0), { pos } = K.decode(nd.seg.slice(0, nd.used).map((o, q) => file.slice(o, o + nd.segLen[q])), nd.count.slice(0, nd.used), nd), low = SRP.decodeFine(file.subarray(nd.fine, nd.fine + nd.fineLen), m, nd.lb, nd.grid, pos), P = []; for (let j = 0; j < m; j++) { const raw = [0, 1, 2].map(c => SRP.nodeOrigin(H, nd, c) + (pos[j] >>> 10 * c & 1023) * 2 ** nd.lb + low[3 * j + c]), v = s.place(H, ...raw); P.push([raw, v.x, v.y, v.z]); } nodes.push(P); } }
+  for (const H of s.parts) { K.setModel(H.model); for (const nd of H.known) { if (!nd.used) continue; const m = nd.count.slice(0, nd.used).reduce((a, b) => a + b, 0), { pos } = K.decode(nd.seg.slice(0, nd.used).map((o, q) => file.slice(o, o + nd.segLen[q])), nd.count.slice(0, nd.used), nd), low = SRP.decodeLow(nd.count.slice(0, nd.used).map((_, q) => { const { at, len, skip } = SRP.lowAt(H, nd, q); return { b: file.subarray(at, at + len), skip }; }), nd.count, nd.lb, nd.grid, pos), P = []; for (let j = 0; j < m; j++) { const raw = [0, 1, 2].map(c => SRP.nodeOrigin(H, nd, c) + (pos[j] >>> 10 * c & 1023) * 2 ** nd.lb + low[3 * j + c]), v = s.place(H, ...raw); P.push([raw, v.x, v.y, v.z]); } nodes.push(P); } }
   for (let i = 0; i < n; i++) { const P = nodes[Math.floor(rnd() * nodes.length)], [, x, y, z] = P[Math.floor(rnd() * P.length)], to = new C.Cartesian3(x, y, z), up = C.Cartesian3.normalize(to, new C.Cartesian3()), side = C.Cartesian3.normalize(C.Cartesian3.cross(up, new C.Cartesian3(rnd() - .5, rnd() - .5, rnd() - .5), new C.Cartesian3()), new C.Cartesian3()), dir = C.Cartesian3.normalize(C.Cartesian3.add(C.Cartesian3.negate(up, new C.Cartesian3()), C.Cartesian3.multiplyByScalar(side, 3 * rnd(), side), new C.Cartesian3()), new C.Cartesian3()), d = 10 ** (1 + 2 * rnd()), o = [x - dir.x * d, y - dir.y * d, z - dir.z * d], angle = [.0005, .004, .03][i % 3]; if (far) for (const [k, v] of s.segs) { const a = parseInt(k); if (low.some(q => a >= q.fine && a < q.fine + q.fineLen)) { s.segs.delete(k); s.held -= v.size; dropped++; } }
     let want = null; for (const Q of nodes) { let b = null; for (const [raw, x, y, z] of Q) { const u = [x - o[0], y - o[1], z - o[2]], t = u[0] * dir.x + u[1] * dir.y + u[2] * dir.z; if (t <= 0) continue; const e = Math.sqrt(Math.max(0, u[0] ** 2 + u[1] ** 2 + u[2] ** 2 - t * t)) / t; if (e <= angle && (!b || t * (1 + 8 * e) < b.s)) b = { s: t * (1 + 8 * e), t, raw }; } if (b && (!want || b.t < want.t)) want = b; }
     const got = await s.pick(new C.Ray(new C.Cartesian3(...o), dir), { angle }); if (want) hits++; if (String(got?.raw) !== String(want?.raw)) bad.push([angle, d, want, got?.raw]); }
@@ -64,7 +64,7 @@ SHARP = """async shift => { const s = await open_({ exact: false }), t = await s
   const file = new Uint8Array(await (await fetch('a.srp')).arrayBuffer()), K = await SRP.createCodec(await (await fetch('lib/core/codec.wasm')).arrayBuffer()), draw = async f => { const end = performance.now() + 30000; for (let calm = 0; calm < 5 && performance.now() < end;) { viewer.render(); await new Promise(r => setTimeout(r, 20)); calm = f() ? calm + 1 : 0; } };
   const look = () => { const H2 = sc.drawingBufferHeight / 2, k = H2 / Math.tan(cam.frustum.fovy / 2), W2 = sc.drawingBufferWidth / 2, px = p => { const d = C3.subtract(p, cam.positionWC, new C3()), z = C3.dot(d, cam.directionWC); return [C3.dot(d, cam.rightWC) / z * k, C3.dot(d, cam.upWC) / z * k, z]; }, r = { n: 0, over: 0, max: 0, all: [] }; seen.clear(); viewer.render();
     for (const q of seen.keys()) { const m = /(\\d+)\\/(\\d+)\\/(\\w+)\\.glb/.exec(q.content?.url || ''); if (!m) continue; const H = s.parts[m[1]], nd = H.known[m[2]], all = m[3] === 'all', i0 = all ? 0 : +m[3], i1 = all ? nd.seg.length : i0 + 1, sum = n => nd.count.slice(0, n).reduce((a, b) => a + b, 0), n0 = sum(i0), n1 = sum(i1); K.setModel(H.model);
-      const d = K.decode(nd.seg.slice(0, i1).map((o, j) => file.slice(o, o + nd.segLen[j])), nd.count.slice(0, i1), nd), low = SRP.decodeFine(file.subarray(nd.fine, nd.fine + nd.fineLen), n1, nd.lb, nd.grid, d.pos), model = q.content._model, N = model.sceneGraph.components.nodes[0], b = N.primitives[0].attributes.find(a => a.semantic === 'POSITION').buffer, raw = new Uint8Array(b.sizeInBytes); b.getBufferData(raw, 0, 0, raw.length); const wide = raw.length / (n1 - n0) > 8, V = wide ? new Float32Array(raw.buffer) : new Uint16Array(raw.buffer), w = wide ? 3 : 4, T = M4.multiply(M4.multiply(model.modelMatrix, C.Axis.Y_UP_TO_Z_UP, new M4()), N.matrix, new M4());
+      const d = K.decode(nd.seg.slice(0, i1).map((o, j) => file.slice(o, o + nd.segLen[j])), nd.count.slice(0, i1), nd), low = SRP.decodeLow(nd.count.slice(0, i1).map((_, j) => { const { at, len, skip } = SRP.lowAt(H, nd, j); return { b: file.subarray(at, at + len), skip }; }), nd.count, nd.lb, nd.grid, d.pos), model = q.content._model, N = model.sceneGraph.components.nodes[0], b = N.primitives[0].attributes.find(a => a.semantic === 'POSITION').buffer, raw = new Uint8Array(b.sizeInBytes); b.getBufferData(raw, 0, 0, raw.length); const wide = raw.length / (n1 - n0) > 8, V = wide ? new Float32Array(raw.buffer) : new Uint16Array(raw.buffer), w = wide ? 3 : 4, T = M4.multiply(M4.multiply(model.modelMatrix, C.Axis.Y_UP_TO_Z_UP, new M4()), N.matrix, new M4());
       for (let i = 0; i < n1 - n0; i++) { const e = px(M4.multiplyByPoint(place, s.place(H, ...[0, 1, 2].map(a => SRP.nodeOrigin(H, nd, a) + (d.pos[n0 + i] >>> 10 * a & 1023) * 2 ** nd.lb + low[3 * (n0 + i) + a])), new C3())), g = px(M4.multiplyByPoint(T, new C3(V[w * i], V[w * i + 1], V[w * i + 2]), new C3())); r.all.push(V[w * i] + ',' + V[w * i + 1] + ',' + V[w * i + 2]); if (e[2] <= 0 || Math.abs(e[0]) > W2 || Math.abs(e[1]) > H2) continue; const x = Math.hypot(g[0] - e[0], g[1] - e[1]); r.n++; if (x > .45) r.over++; r.max = Math.max(r.max, x); } } return r; };
   await draw(() => t.tilesLoaded && !s.busy); const a = look(), b0 = s.io.bytes, stop = s.sharpen(t, sc, { pixels: .45, after: 50 }); let last = performance.now(), had = b0; await draw(() => { if (s.io.bytes !== had) { had = s.io.bytes; last = performance.now(); } return performance.now() - last > 1500; }); const b = look(), read = s.io.bytes - b0, rest = async () => { last = performance.now(); await draw(() => { if (s.io.bytes !== had || !t.tilesLoaded) { had = s.io.bytes; last = performance.now(); } return performance.now() - last > 1500; }); };
   cam.frustum.fov *= .6; await rest(); const zoom = look(), few = s.few; let asked = 0; s.few = () => { asked++; return Promise.reject(new Error('no')); }; cam.moveForward(t.boundingSphere.radius * .1); await rest(); s.few = few; cam.frustum.fov /= .6; stop();
@@ -248,7 +248,7 @@ async def main():
             check('far away: only a part is loaded', r['done'] and not r['bad'] and 0 < r['shown'] < r['total'], r)
             r = await page.evaluate(SHOW, [{}, .0001])
             check('close: Cesium shows all points of both surveys', r['done'] and not r['bad'] and r['shown'] == r['total'] == 100000, r)
-            for far, what in ((False, 'low bits that are here already'), (True, 'only the low bits around the points')):
+            for far, what in ((False, 'low bits that are here already'), (True, 'low bits that have to be read')):
                 r = await page.evaluate(SEEK, [60, far])
                 check(f'a click finds the same point as a look at the exact places of all points, {what} (#251)', r['hits'] > 40 and not r['bad'] and (r['dropped'] > 0) == far, r)
             r = await page.evaluate(PICK)
@@ -315,7 +315,7 @@ async def main():
             with open(p('small.srp'), 'rb') as f:
                 small = f.read()
             with open(p('cut.srp'), 'wb') as f:  # a length that is not true would lift the limits below
-                f.write(small[:152] + struct.pack('<Q', 1 << 50) + small[160:])
+                f.write(seal(bytearray(small[:152] + struct.pack('<Q', 1 << 50) + small[160:]), more=False))
             r = await page.evaluate("open_({}, 'cut.srp').then(() => 'opened', x => x.message)")
             check('a part that says it is longer than the file is refused', 'incomplete copy' in r, r)
             for name, why, b in (('unpacks to far more than the part', 'larger than the part', bomb(small, 1, bytes(20 * len(small) + (1 << 20)), 1000)), ('is longer than it says', 'longer than it says', None)):  # (#229)
@@ -325,6 +325,32 @@ async def main():
                     f.write(b)
                 r = await page.evaluate("async () => { const s = await open_({}, 'cut.srp'), nd = s.parts[0].known.find(q => q.page); const ask = () => s.page(0, nd).then(() => 'read', x => x.message), first = await ask(); return [first, await ask()]; }")
                 check(f'an index page that {name} is refused, and again when asked for again', all(why in x for x in r), r)
+            for name, find in (('a step', "[nd.seg[1] + 30, () => s.tile(0, nd, '1')]"), ('the exact low bits', "[nd.fine + 1, () => s.tile(0, nd, 'all')]"), ('the class', "[nd.class + 9, () => s.tile(0, nd, 'all')]"), ('the intensity', "[nd.style + 9, () => s.tile(0, nd, 'all')]")):  # one bit (#165)
+                at = f"s.parts[0].known.find(q => q.seg.length > 1)"
+                byte = await page.evaluate(f"async () => {{ const s = await open_({{ attributes: true, exact: true }}), nd = {at}; return ({find})[0]; }}")
+                b = bytearray(whole)
+                b[byte] ^= 1
+                with open(p('cut.srp'), 'wb') as f:
+                    f.write(b)
+                r = await page.evaluate(f"async () => {{ const s = await open_({{ attributes: true, exact: true }}, 'cut.srp'), nd = {at}; return ({find})[1]().then(() => 'read', x => x.message); }}")
+                check(f'one wrong bit in {name} is reported', 'does not match its checksum' in r, r)
+            # a click reads only the bytes around the points, which have no checksum of their own: the step that holds the answer is compared before the result is given
+            at = "s.parts[0].known.find(q => q.seg.length > 1 && q.bit)"
+            b = bytearray(whole)
+            for byte in await page.evaluate(f"async () => {{ const s = await open_({{}}), nd = {at}; return nd.seg.map((_, i) => SRP.lowAt(s.parts[0], nd, i)).flatMap(q => Array.from({{ length: q.len }}, (_, i) => q.at + i)); }}"):
+                b[byte] ^= 1
+            with open(p('cut.srp'), 'wb') as f:
+                f.write(b)
+            click = f"async file => {{ const s = await open_({{}}, file), nd = {at}, H = s.parts[0]; nd.used = nd.seg.length; const to = s.place(H, ...[0, 1, 2].map(c => SRP.nodeOrigin(H, nd, c) + 512 * 2 ** nd.lb)), up = Cesium.Cartesian3.normalize(to, new Cesium.Cartesian3()), from = Cesium.Cartesian3.add(to, Cesium.Cartesian3.multiplyByScalar(up, 1000, new Cesium.Cartesian3()), new Cesium.Cartesian3()); return s.pick(new Cesium.Ray(from, Cesium.Cartesian3.negate(up, up)), {{ angle: .5 }}).then(r => r ? 'a point' : 'nothing', x => x.message); }}"
+            r = [await page.evaluate(click, 'a.srp'), await page.evaluate(click, 'cut.srp')]
+            check('a click on a point whose exact low bits are damaged is reported', r[0] == 'a point' and 'does not match' in r[1], r)
+            for name, at in (('the header', 20), ('the table for the attributes', struct.unpack_from('<Q', whole, 200)[0] + 50)):
+                b = bytearray(whole)
+                b[at] ^= 1
+                with open(p('cut.srp'), 'wb') as f:
+                    f.write(b)
+                r = await page.evaluate("open_({}, 'cut.srp').then(() => 'opened', x => x.message)")
+                check(f'one wrong bit in {name} is reported', 'does not match its checksum' in r, r)
             all_of_it = SHOW.replace('60000', '20000'), [{}, .0001]
             for name, after, wrong, header in (('the file opens after one wrong answer', 0, 1, True), ('tiles come after a wrong answer', 2, 1, True), ('a server that hides Content-Range', 0, 0, False)):
                 Odd.after, Odd.wrong, Odd.header, Odd.asked = after, wrong, header, 0
@@ -341,6 +367,15 @@ async def main():
             Odd.wrong, Odd.asked = 99, 0
             r = await page.evaluate('one()')
             check('and never become a tile', 'other bytes' in r and Odd.asked >= 4, r)
+            Odd.wrong, Odd.header = 0, False  # the page cannot see that these are other bytes, but their checksum tells it (#165)
+            r = await page.evaluate("async () => { const s = await open_(), nd = s.parts[0].known.find(q => q.seg.length > 1); window.one = () => s.tile(0, nd, '1').then(() => 'read', x => x.message); }")
+            Odd.wrong, Odd.asked = 1, 0
+            r = await page.evaluate('one()')
+            check('wrong bytes without Content-Range are asked for once more', r == 'read' and Odd.asked >= 2, r)
+            Odd.wrong, Odd.asked = 1, 0
+            r = await page.evaluate("open_().then(() => 'opened', x => x.message)")
+            check('and the start of the file', r == 'opened', r)
+            Odd.header = True
             Odd.wrong, stall = 0, {'stall': .7}
             for part in (False, True):
                 Odd.part, what = part, 'half an answer' if part else 'no answer'

@@ -3,6 +3,7 @@ use crate::clock::Clock;
 use crate::codec::Model;
 use crate::input::{Input, RECORD};
 use crate::node::{compressor, squeeze, Coded, Color, Field, Region, LEVEL, LOW};
+use crate::scan::Scanners;
 use crate::tree::{Leaf, Tree, GRID, PER};
 use crate::util::*;
 use libdeflater::Compressor;
@@ -83,6 +84,7 @@ pub struct Survey<'a> {
     pub steps: &'a [(i64, i64)],
     pub model: &'a Model,
     pub attrs: &'a Model,
+    pub scan: &'a Scanners,
     pub points: usize,
     pub min: [i64; 3],
     pub max: [i64; 3],
@@ -95,8 +97,13 @@ pub struct Survey<'a> {
 }
 
 /// The second number of the version that is written, and of the oldest one that can still be read
-pub const VERSION: u8 = 10;
+pub const VERSION: u8 = 11;
 pub const OLDEST: u8 = 8;
+
+/// Bytes of the checksum behind a unit of this length
+pub(crate) fn tail(len: usize) -> usize {
+    if len > 0 { 4 } else { 0 }
+}
 
 /// Consecutive levels of one subtree. Inside a page, every run and region follows the Hilbert order of the nodes
 struct Page {
@@ -107,6 +114,13 @@ struct Page {
     /// step -> where its run starts in core; where the other regions start
     runs: Vec<(usize, u64)>,
     at: [u64; 4],
+}
+
+/// CRC32 of a header without the pointer to the next part (216), which appending changes, and without the sum itself (248)
+pub(crate) fn head_sum(h: &[u8]) -> u32 {
+    let mut c = crc32fast::Hasher::new();
+    [&h[..216], &h[224..248], &h[252..256]].iter().for_each(|b| c.update(b));
+    c.finalize()
 }
 
 /// Place of a node on a Hilbert curve over the whole root square. Nodes that are close on the ground end up close in the file
@@ -184,6 +198,7 @@ impl Survey<'_> {
             b.extend_from_slice(&(start[5] + out.1).to_le_bytes());
             b.extend_from_slice(&(packed.len() as u32).to_le_bytes());
             b.extend_from_slice(&(raw.len() as u32).to_le_bytes());
+            b.extend_from_slice(&crc32fast::hash(&packed).to_le_bytes());
             out.1 += packed.len() as u64;
             out.0.push(packed);
         }
@@ -232,7 +247,7 @@ impl Survey<'_> {
     pub fn write(&self, path: &std::path::Path, append: bool, codes: &Store) -> Res<String> {
         let mut z = compressor(LEVEL);
         let le = |v: &[u16]| v.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
-        let attrs = squeeze(&mut z, &le(&self.attrs.freq));
+        let attrs = squeeze(&mut z, &le(&[&self.attrs.freq[..], &self.scan.words()].concat()));
         // which node is in which page, breadth first
         let size = self.page.unwrap_or(if self.nodes.len() > 4096 { 1024 } else { 4096 });
         let mut pages = vec![];
@@ -259,8 +274,10 @@ impl Survey<'_> {
                 let c = &self.coded[q];
                 order.push(q);
                 c.segs.iter().for_each(|g| runs[g.step as usize].push((i, g)));
-                for (s, part) in size[1..].iter_mut().zip([c.fine, c.class, c.style, c.cold]) {
-                    *s += part.1 as u64;
+                // the checksums of fine are in it already, one a step
+                size[1] += c.fine.1 as u64;
+                for (s, part) in size[2..].iter_mut().zip([c.class, c.style, c.cold]) {
+                    *s += (part.1 + tail(part.1)) as u64;
                 }
             }
         }
@@ -271,7 +288,7 @@ impl Survey<'_> {
                 if list.last().map_or(true, |l| l.0 != k) {
                     list.push((k, size[0]));
                 }
-                size[0] += g.len as u64;
+                size[0] += (g.len + tail(g.len)) as u64;
             }
             if k == PER - 1 {
                 first = size[0];
@@ -357,16 +374,32 @@ impl Survey<'_> {
         put(192, &self.step0.to_le_bytes());
         put(200, &start[2].to_le_bytes());
         put(208, &(attrs.len() as u32).to_le_bytes());
+        let mut m = crc32fast::Hasher::new();
+        m.update(&(json.len() as u32).to_le_bytes());
+        m.update(json.as_bytes());
+        m.update(&data);
+        put(232, &m.finalize().to_le_bytes());
+        put(236, &crc32fast::hash(&attrs).to_le_bytes());
+        // 240: features that a reader must know, 244: those it may ignore. None yet
+        let sum = head_sum(&h);
+        h[248..252].copy_from_slice(&sum.to_le_bytes());
 
         let body = |out: &mut dyn Write| -> Res<()> {
-            let copy = |out: &mut dyn Write, (at, len): (u64, usize)| -> Res<()> { Ok(out.write_all(&codes.read(at, len)?)?) };
+            let copy = |out: &mut dyn Write, (at, len): (u64, usize)| -> Res<()> {
+                let b = codes.read(at, len)?;
+                out.write_all(&b)?;
+                if len > 0 {
+                    out.write_all(&crc32fast::hash(&b).to_le_bytes())?;
+                }
+                Ok(())
+            };
             out.write_all(&h)?;
             out.write_all(&directory)?;
             for (_, g) in runs.iter().flatten() {
                 copy(out, (g.at, g.len))?;
             }
             for &q in &order {
-                copy(out, self.coded[q].fine)?;
+                out.write_all(&codes.read(self.coded[q].fine.0, self.coded[q].fine.1)?)?;
             }
             out.write_all(&attrs)?;
             for &q in &order {
@@ -480,6 +513,12 @@ fn last_part_of(f: &File, path: &std::path::Path) -> Res<(u64, u64)> {
         let h = slice(f, at, at + HEADER)?;
         if &h[..4] != b"SRP\x1a" || h[4] != 0 || !(OLDEST..=VERSION).contains(&h[5]) {
             return Err(bad("not an SRP file of the version that this converter writes").into());
+        }
+        if h[5] > 10 && head_sum(&h) != u32_at(&h, 248) {
+            return Err(bad("a header does not match its checksum").into());
+        }
+        if h[5] > 10 && u32_at(&h, 240) != 0 {
+            return Err(bad("the file needs a newer converter").into());
         }
         let (length, next) = (u64_at(&h, 152), u64_at(&h, 216));
         if length < HEADER {

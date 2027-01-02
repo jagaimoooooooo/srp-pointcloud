@@ -8,7 +8,7 @@ import hashlib, os, subprocess, sys, tempfile
 import numpy as np
 from las import make, pack
 
-WANT = '7b41973bae896f73146fc4dc3785c813160a433af710decfeb33ec4e7a278bc3'
+WANT = '3e6652175617e73657b6579aaed19caeee4ea29ce6b707f5bb612d11f0418838'
 N = 300000
 
 with tempfile.TemporaryDirectory(prefix='srp-same-') as T:

@@ -13,7 +13,7 @@ else:
     NATIVE = PROG
 
 
-def make(path, pf, extra, seed, n=70000, shift=0, tight=False, step=1, offset=0, heap=0):
+def make(path, pf, extra, seed, n=70000, shift=0, tight=False, step=1, offset=0, scanners=False, heap=0):
     r = np.random.default_rng(seed)
     size = LEN[pf] + extra
     x, y = r.random(n), r.random(n)
@@ -34,6 +34,13 @@ def make(path, pf, extra, seed, n=70000, shift=0, tight=False, step=1, offset=0,
         rec[4000:4000 + heap, :12] = rec[2000, :12]
     s = 20 if pf > 5 else 18
     rec[:, s:s + 2] = r.integers(1, 4, n).astype('<u2').view(np.uint8).reshape(n, 2)
+    if scanners:  # sources 1 and 2 are strips of a scanner with low intensities, 3 of one with high ones, which leaves out most values. Each flies its own lines
+        low = rec[:, s] < 3
+        rec[:, 12:14] = np.where(low, r.normal(300, 40, n), np.round(r.normal(900, 150, n)) * 9).clip(1, 65535).astype('<u2').view(np.uint8).reshape(n, 2)
+        g = {6: 22, 7: 22, 8: 22, 9: 22, 10: 22, 1: 20, 3: 20, 4: 20, 5: 20}.get(pf)
+        if g:
+            t = np.where(low, 1000, 1500) + rec[:, s] * 100 + np.floor(x * 60) * .01 + y * .008
+            rec[:, g:g + 8] = (np.round(t / 2e-6) * 2e-6).astype('<f8').view(np.uint8).reshape(n, 8)
     minor = 4 if pf > 5 else 3 if pf in (4, 5) else 2
     hs = {4: 375, 3: 235, 2: 227}[minor]
     H = bytearray(hs)
@@ -104,6 +111,15 @@ def load(path):
         return f.read()
 
 
+def seal(b, base=0, more=True):
+    """makes the checksums in the header of the part at base fit again (version 0.11). more: those of the metadata and the table for the attributes too"""
+    u64 = lambda o: base + struct.unpack_from('<Q', b, base + o)[0]
+    if more:
+        struct.pack_into('<II', b, base + 232, zlib.crc32(b[u64(144):u64(152)]), zlib.crc32(b[u64(200):u64(200) + struct.unpack_from('<I', b, base + 208)[0]]))
+    struct.pack_into('<I', b, base + 248, zlib.crc32(bytes(b[base:base + 216] + b[base + 224:base + 248] + b[base + 252:base + 256])))
+    return b
+
+
 def bomb(s, pages=6, padding=b'', count=None, short=0):
     """the file s with another index: pages of 8 empty nodes that all point to the same next page. padding: behind the nodes of the last one. short: how much less than its length is said"""
     node = lambda mask: struct.pack('<6BHIII', mask, 0, 0, 255, 0, 1, 0, 0, 0, 0)  # no points
@@ -122,7 +138,7 @@ def bomb(s, pages=6, padding=b'', count=None, short=0):
         if not k:
             raw += padding  # readers stop at the last node
         z = packed(raw)
-        to = struct.pack('<QII', len(out), len(z), len(raw) - short)
+        to = struct.pack('<QIII', len(out), len(z), len(raw) - short, zlib.crc32(z))
         out += z
     root = page(1, 255, to)
     d = d[:o] + struct.pack('<I', len(root)) + root + d[o + 4 + struct.unpack_from('<I', d, o)[0]:]
@@ -133,4 +149,5 @@ def bomb(s, pages=6, padding=b'', count=None, short=0):
     struct.pack_into('<I', out, 184, zlib.crc32(z))
     if count:
         struct.pack_into('<Q', out, 16, count)
-    return bytes(out)
+    struct.pack_into('<I', out, 232, zlib.crc32(out[struct.unpack_from('<Q', out, 144)[0]:]))
+    return bytes(seal(out, more=False))

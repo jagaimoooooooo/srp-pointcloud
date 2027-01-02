@@ -10,7 +10,7 @@ try:
     import resource
 except ImportError:  # Windows
     resource = None
-from las import LEN, NATIVE, PROG, body, bomb, load, make, pack
+from las import LEN, NATIVE, PROG, body, bomb, load, make, pack, seal
 
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'lib', 'node')  # verify.mjs and restore.mjs: the second reader
 WASM = PROG.endswith('.mjs')  # SRP_CONVERT=lib/rust/wasm/convert-node.mjs: the WebAssembly module, without append and --dump
@@ -404,7 +404,7 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     run('convert', ','.join(p(f'g{i}.las') for i in range(3)), p('g.srp'), '--page=1')
     check('coarse steps verify', *intact(p('g.srp')))
     b = load(p('g.srp'))
-    check('the file is of version 0.10', b[4:6] == b'\0\x0a')
+    check('the file is of version 0.11', b[4:6] == b'\0\x0b')
     for i, rec in enumerate(R):
         run('restore', p('g.srp'), p('b.las'), str(i))
         check(f'coarse steps restore source {i}', same(rec, body(load(p('b.las')))))
@@ -419,14 +419,25 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     ok, note = intact(p('h.srp'))
     check('a part with coarse steps behind one without', r.returncode == 0 and ok and ' 2 parts' in note, r.stderr[-300:] + note)
 
-    # small files that the converters of versions 0.8 and 0.9 wrote from synthetic points: they still open, and a new part can follow
+    # two scanners with intensities of their own are told apart. Alone, each of the two files has one
+    for pf in (1, 3, 7):
+        R = make(p('s.las'), pf, 0, 61, 40000, scanners=True)
+        r = run('convert', p('s.las'), p('s.srp'), '--no-overlap')
+        check(f'format {pf}: two scanners are found', r.returncode == 0 and '2 scanners' in r.stdout, r.stdout[-300:] + r.stderr[-300:])
+        check(f'format {pf}: two scanners verify', *intact(p('s.srp')))
+        run('restore', p('s.srp'), p('b.las'))
+        check(f'format {pf}: two scanners restore', same(R, body(load(p('b.las')))))
+        r = subprocess.run(['node', os.path.join(os.path.dirname(SRC), '..', 'test', 'point.mjs'), p('s.srp')], capture_output=True, text=True)
+        check(f'format {pf}: two scanners, single points', r.returncode == 0, (r.stdout + r.stderr[-300:]).strip())
+
+    # small files that the converters of versions 0.8 to 0.10 wrote from synthetic points: they still open, and a new part can follow
     for name, data in json.loads(load(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'old.json'))).items():
         with open(p('old.srp'), 'wb') as f:
             f.write(base64.b64decode(data))
         check(f'version {name} verify', *intact(p('old.srp')))
         c, d = run('restore', p('old.srp'), p('b.las')), run('append', p('old.srp'), p('g0.las'))
         ok, note = intact(p('old.srp'))
-        check(f'version {name} restore, and a part of version 0.10 behind it', c.returncode == 0 and d.returncode == 0 and ok and ' 2 parts' in note, c.stderr[-300:] + d.stderr[-300:] + note)
+        check(f'version {name} restore, and a part of version 0.11 behind it', c.returncode == 0 and d.returncode == 0 and ok and ' 2 parts' in note, c.stderr[-300:] + d.stderr[-300:] + note)
 
     # no RGB and intensities below 256: the display colour holds them, and the intensity region is empty
     make(p('i.las'), 6, 0, 51, 30000)
@@ -448,7 +459,7 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     b = load(p('g.srp'))
     ok, note = intact(p('g.srp'))
     at, size = struct.unpack_from('<QI', b, 88)
-    check('coarse steps with colours', ok and b[4:6] == b'\0\x0a' and b'"steps":' in zlib.decompressobj(-15).decompress(b[at:at + size]), note)
+    check('coarse steps with colours', ok and b[4:6] == b'\0\x0b' and b'"steps":' in zlib.decompressobj(-15).decompress(b[at:at + size]), note)
     r = run('append', p('h.srp'), p('g4.las'))
     ok, note = intact(p('h.srp'))
     check('a third part', r.returncode == 0 and ok and ' 3 parts' in note, r.stderr[-300:] + note)
@@ -502,9 +513,10 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         f.write(after[:-9])
     check('cut file is refused', run('verify', p('cut.srp')).returncode != 0)
     # both readers give the same reason: cut right behind the first part, and a header with a wrong number of points or nodes or a length that cannot be
-    for what, b, why in (('cut behind the first part', after[:len(before)], 'incomplete copy'), ('wrong number of points', before[:8] + struct.pack('<Q', struct.unpack_from('<Q', before, 8)[0] - 1) + before[16:], 'the file is damaged'),
-                         *((f'wrong number of nodes ({n:+}, part {k})', s[:o] + struct.pack('<Q', struct.unpack_from('<Q', s, o)[0] + n) + s[o + 8:], 'as many nodes as its header says') for k, s, o in ((1, before, 16), (2, after, struct.unpack_from('<Q', after, 216)[0] + 16)) for n in (1, -1)),
-                         ('length 0', before[:152] + bytes(8) + before[160:], 'the file is damaged')):
+    for what, b, why in (('cut behind the first part', after[:len(before)], 'incomplete copy'), ('wrong number of points', bytes(seal(bytearray(before[:8] + struct.pack('<Q', struct.unpack_from('<Q', before, 8)[0] - 1) + before[16:]))), 'the file is damaged'),
+                         *((f'wrong number of nodes ({n:+}, part {k})', bytes(seal(bytearray(s[:o] + struct.pack('<Q', struct.unpack_from('<Q', s, o)[0] + n) + s[o + 8:]), o - 16)), 'as many nodes as its header says') for k, s, o in ((1, before, 16), (2, after, struct.unpack_from('<Q', after, 216)[0] + 16)) for n in (1, -1)),
+                         ('a feature of a newer version', bytes(seal(bytearray(before[:240] + b'\1' + before[241:]), more=False)), 'needs a newer'),
+                         ('length 0', bytes(seal(bytearray(before[:152] + bytes(8) + before[160:]), more=False)), 'the file is damaged')):
         with open(p('bad.srp'), 'wb') as f:
             f.write(b)
         for q in (run('verify', p('bad.srp')), subprocess.run([NATIVE, 'verify', p('bad.srp')], capture_output=True, text=True)):
@@ -522,6 +534,10 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         f.write(bomb(before, 1, padding=bytes(20 * len(before) + (1 << 20)), count=1000))
     for q in (run('verify', p('bad.srp')), subprocess.run([NATIVE, 'verify', p('bad.srp')], capture_output=True, text=True, timeout=60)):
         check('a page that unpacks to far more than the part is refused', q.returncode == 1 and any('index pages are larger than the part' in line for line in q.stderr.split('\n') if line.lower().startswith('error: ')), q.stderr[-300:])
+    with open(p('new.srp'), 'wb') as f:
+        f.write(seal(bytearray(before[:240] + b'\1' + before[241:]), more=False))
+    r, size = run('append', p('new.srp'), p('e4.las')), os.path.getsize(p('new.srp'))
+    check('nothing is appended to a file that needs a newer converter', r.returncode != 0 and 'newer' in r.stderr and size == len(before), r.stderr[-300:])
     r = run('append', p('cut.srp'), p('e4.las'))
     check('nothing is appended to a cut file', r.returncode != 0 and load(p('cut.srp')) == after[:-9], r.stderr[-300:])
 
@@ -556,6 +572,7 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         b, at = bytearray(after), struct.unpack_from('<Q', after, 216)[0]
         struct.pack_into('<Q', b, at + 152, length)
         struct.pack_into('<Q', b, at + 216, at + nx)
+        seal(b, at, more=False)
         with open(p('loop.srp'), 'wb') as f:
             f.write(b)
         r = run('append', p('loop.srp'), p('e5.las'))
@@ -563,6 +580,7 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     for name, less in (('one byte', 1), ('its metadata', None)):  # cutting there would lose what is needed to restore the files
         b = bytearray(after)
         struct.pack_into('<Q', b, at + 152, struct.unpack_from('<Q', b, at + 144)[0] + 4 if less is None else struct.unpack_from('<Q', b, at + 152)[0] - less)
+        seal(b, at)
         with open(p('short.srp'), 'wb') as f:
             f.write(b)
         r = run('append', p('short.srp'), p('e5.las'))
@@ -697,6 +715,7 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         size, = struct.unpack_from('<I', b, meta)
         at, = [q for q in json.loads(b[meta + 4:meta + 4 + size])['blocks'] if q['name'] == 'evlr 0']
         b[meta + 4 + size + at['offset']] = 255  # no kind of deflate block begins like this
+        seal(b)
         put('link.srp', b)
         put('back.las', las)
         r = prog('restore', k('link.srp'), k('back.las'))
