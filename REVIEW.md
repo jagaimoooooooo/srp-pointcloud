@@ -108,6 +108,7 @@ PRを出す前に、出す人（とそのAI）が自分でレビューする。�
 「承認が要る」でも、次のもの以外は、相手が自分のAIに、手順1の表の強さの `/code-review` で見てもらい、重要が0なら、そのまま相手のアカウントで承認（Approve）してよい。人が読むのを待たなくてよい。
 
 - 版を上げる変更（2人で決める）
+- 採用の判定（`docs/metrics.md`）が「人が決める」になる変更。`npm run metrics` の判定の行か、PR本文の数字で見分ける
 - 自動化（`.github/`、`.claude/` の `hooks/` と `settings.json`、自動チェックが動かす `scripts/review-check.mjs`、`scripts/py.mjs`、`package.json` の `scripts`）
 - マージ、push、承認、レビューの決まり。どのファイルに書いてあっても（`REVIEW.md` の「手順」「指摘の重さ」「人の承認なしでマージしてよいか」「PR本文の「## レビュー」の書き方」の節全体、`.claude/routines/`、`CONTRIBUTING.md` と `.claude/CLAUDE.md` のマージ、push、承認、レビューの手順の文）。決まりの文書のほかの部分は、相手のAIの承認でよい
 
