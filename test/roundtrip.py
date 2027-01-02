@@ -561,6 +561,13 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
             r = run('convert', k('in.las'), k('out.las'))
             check(f'convert onto {name} is refused', r.returncode != 0 and 'error: ' in r.stderr and load(k('in.las')) == las == load(k('out.las')) and sorted(os.listdir(p('keepw'))) == ['in.las', 'out.las'], r.stderr[-300:])
             os.remove(k('out.las'))
+        if os.name == 'posix':  # the workers share the inputs: 60 files for each of 8 workers would be too many here (#272)
+            import resource
+            las = [make(k(f'{i}.las'), 7, 0, 800 + i, 300) for i in range(60)]
+            r = subprocess.run(['node', PROG, ','.join(k(f'{i}.las') for i in range(60)), k('many.srp'), '--threads=8'], capture_output=True, text=True, timeout=60, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (400, 400)))
+            check('60 inputs where a process may open 400 files (#272)', *(intact(k('many.srp')) if r.returncode == 0 else (False, r.stderr[-300:])))
+            run('restore', k('many.srp'), p('b.las'), '59')
+            check('60 inputs, the last one restored', same(las[59], body(load(p('b.las')))))
 
     if not WASM:  # what is there already is not lost by a wrong name or a failure (#74, #83)
         os.mkdir(p('keep'))
