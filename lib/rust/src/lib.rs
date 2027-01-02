@@ -2,7 +2,7 @@
 mod clock;
 mod codec;
 pub mod convert;
-mod crew;
+pub mod crew;
 mod input;
 mod layout;
 mod node;

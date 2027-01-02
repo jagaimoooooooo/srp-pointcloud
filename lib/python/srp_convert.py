@@ -107,16 +107,16 @@ def append(srp, inputs, **options):
     return _checked('append', _path(srp), *_surveys(inputs), *_options(**options))
 
 
-def verify(srp):
-    """全点を元のレコードのチェックサムと比べる。壊れていたら ok が False。読めないファイルは SrpError"""
-    r = _run('verify', _path(srp))
+def verify(srp, threads=None):
+    """全点を元のレコードのチェックサムと比べる。threads は使うコアの数。壊れていたら ok が False。読めないファイルは SrpError"""
+    r = _run('verify', _path(srp), *_options(threads=threads))
     m = re.search(r'^(\d+) points in (\d+) nodes, (\d+) parts?, (\d+) index pages: ', r.stdout, re.M)
     if not m or r.returncode not in (0, 1):
         raise SrpError(r.stderr.strip().removeprefix('error: ') or f'srp-convert が終了コード {r.returncode} で止まった')
     return Verified(r.returncode == 0, *map(int, m.groups()), r.stdout)
 
 
-def restore(srp, las, source=0):
-    """source 番目（0から）の入力を LAS に戻し、点の数を返す"""
-    out = _checked('restore', _path(srp), _path(las), str(source))
+def restore(srp, las, source=0, threads=None):
+    """source 番目（0から）の入力を LAS に戻し、点の数を返す。threads は使うコアの数"""
+    out = _checked('restore', _path(srp), _path(las), str(source), *_options(threads=threads))
     return int(re.search(r'^(\d+) points of ', out, re.M).group(1))
