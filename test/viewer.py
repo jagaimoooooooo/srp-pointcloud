@@ -109,7 +109,8 @@ async def centre(page, base):
     try:
         await page.wait_for_function("window.tileset?.tilesLoaded && tileset.statistics.numberOfPointsSelected > 0", timeout=120000, polling=500)
         r['points'] = await page.evaluate('tileset.statistics.numberOfPointsSelected')
-        await page.mouse.click(page.viewport_size['width'] * .5, page.viewport_size['height'] * .7)
+        box = await page.locator('#map').bounding_box()
+        await page.mouse.click(box['x'] + box['width'] * .5, box['y'] + box['height'] * .6)
         await page.wait_for_function("document.getElementById('info').textContent.includes('GPS')", timeout=30000, polling=250)
     except Exception as e:
         r['error'] = str(e)[:200]
