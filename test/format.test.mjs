@@ -103,3 +103,13 @@ test('壊れた塊のキーは decB の前に止める', async () => {
   assert.equal(fit(0, 2, [1, 0, 1], [3, 9]), true);
   assert.equal(fit(0, 2, [1, 2, 1], [3, 9]), false, '隙間の数の合計が点数と違う');
 });
+
+test('vertices() gives the places and colours of a glTF: with and without low bits, from any bit on, and refuses too few low bits', async () => {
+  const K = await SRP.createCodec(await readFile(new URL('../lib/core/codec.wasm', import.meta.url))), lin = Uint16Array.from({ length: 256 }, (_, i) => 65535 - 200 * i); let seed = 7; const rnd = n => (seed = Math.imul(seed, 1103515245) + 12345 >>> 0) / 2 ** 32 * n | 0;
+  for (const n of [1, 2, 7, 300]) for (const lb of [0, 1, 3, 6]) for (const skip of [0, 5]) {
+    const hi = Array.from({ length: 3 * n }, () => rnd(1024)), low = hi.map(() => rnd(2 ** lb)), rgba = Uint8Array.from({ length: 4 * n }, () => rnd(256)), pos = Uint32Array.from({ length: n }, (_, i) => hi[3 * i] + hi[3 * i + 1] * 2 ** 10 + hi[3 * i + 2] * 2 ** 20);
+    const bits = '1'.repeat(skip) + low.map(v => lb ? v.toString(2).padStart(lb, '0').split('').reverse().join('') : '').join(''), fine = Uint8Array.from({ length: Math.ceil(bits.length / 8) }, (_, i) => parseInt(bits.slice(8 * i, 8 * i + 8).padEnd(8, '0').split('').reverse().join(''), 2));
+    const P = new Uint16Array(4 * n), C = new Uint16Array(4 * n), want = hi.map((v, i) => v * 2 ** lb + low[i]), axis = a => want.filter((_, i) => i % 3 === a), [lo, top] = K.vertices(pos, rgba, lin, fine, skip, lb, P, C);
+    assert.deepEqual([...P], Array.from({ length: 4 * n }, (_, i) => i % 4 === 3 ? 0 : want[3 * (i >> 2) + i % 4])); assert.deepEqual([...C], Array.from({ length: 4 * n }, (_, i) => i % 4 === 3 ? 65535 : 65535 - 200 * rgba[i]));
+    assert.deepEqual([lo, top], [[0, 1, 2].map(a => Math.min(...axis(a))), [0, 1, 2].map(a => Math.max(...axis(a)))]); if (lb) assert.throws(() => K.vertices(pos, rgba, lin, fine.subarray(0, -1), skip, lb, P, C), /damaged node/); }
+});
