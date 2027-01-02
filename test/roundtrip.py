@@ -30,9 +30,9 @@ def same(a, b):
     return a.shape == b.shape and sorted(map(bytes, a)) == sorted(map(bytes, b))
 
 
-def run(tool, *args):
+def run(tool, *args, preexec_fn=None):
     if tool == 'convert':
-        return subprocess.run([*(['node'] if WASM else []), PROG, *args], capture_output=True, text=True, timeout=60)
+        return subprocess.run([*(['node'] if WASM else []), PROG, *args], capture_output=True, text=True, timeout=60, preexec_fn=preexec_fn)
     if tool == 'append':  # the WebAssembly module cannot append: the program does
         return subprocess.run([NATIVE, 'append', *args], capture_output=True, text=True, timeout=60)
     r = subprocess.run(['node', os.path.join(SRC, tool + '.mjs'), *args], capture_output=True, text=True)  # lib/core/format.mjs reads the file as well
@@ -353,12 +353,9 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         check(f'layers restore source {i}', same(R, body(load(p('b.las')))))
     # as many layers as there can be: their trees have numbers up to 511 (#257)
     R = [make(p(f'n{i}.las'), 7, 0, 500 + i, 300) for i in range(256)]
-    if resource:  # as on macOS: a process may open 256 files until it asks for more
-        limit = resource.getrlimit(resource.RLIMIT_NOFILE)
-        resource.setrlimit(resource.RLIMIT_NOFILE, (256, limit[1]))
-    r = run('convert', *[f'{i}={p(f"n{i}.las")}' for i in range(256)], p('n.srp'))
-    if resource:
-        resource.setrlimit(resource.RLIMIT_NOFILE, limit)
+    # as on macOS: a process may open 256 files until it asks for more
+    few = resource and (lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (256, resource.getrlimit(resource.RLIMIT_NOFILE)[1])))
+    r = run('convert', *[f'{i}={p(f"n{i}.las")}' for i in range(256)], p('n.srp'), preexec_fn=few)
     check('256 layers (#257)', *(intact(p('n.srp')) if r.returncode == 0 else (False, r.stderr[-300:])))
     if r.returncode == 0:
         n = [0] * 256

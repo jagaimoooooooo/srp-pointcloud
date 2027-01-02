@@ -41,7 +41,7 @@ fn allow_files() {
         fn setrlimit(what: i32, limit: *const u64) -> i32;
     }
     // RLIMIT_NOFILE, and struct rlimit on 64-bit systems: the limit now, then the most it may be
-    let what = if cfg!(target_os = "linux") { 7 } else { 8 };
+    let what = if cfg!(any(target_os = "linux", target_os = "android")) { 7 } else { 8 };
     let mut l = [0u64; 2];
     unsafe {
         if getrlimit(what, l.as_mut_ptr()) == 0 && l[0] < 1024 && l[0] < l[1] {
