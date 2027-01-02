@@ -1,0 +1,68 @@
+"""The converter in a real browser: a conversion that fails keeps the older output of the same name and leaves nothing else behind.
+
+usage: python3 test/convert_web.py (first: sh lib/rust/wasm/build.sh)
+"""
+import asyncio, base64, os, struct, sys, tempfile
+import numpy as np
+from playwright.async_api import async_playwright
+from browser import launch, serve
+from las import make
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
+GO = """async ([bytes, opts]) => {
+  const { srpConvert } = await import('/lib/rust/wasm/convert-web.mjs'), root = await navigator.storage.getDirectory(), out = { files: {} };
+  const sum = async f => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await f.arrayBuffer()))].join();
+  try { const r = await srpConvert([new File([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))], 'a.las')], opts); out.sum = await sum(r.file); out.name = r.file.name; out.cores = r.cores; } catch (e) { out.error = `${e.name}: ${e.message}`; }
+  for await (const [name, h] of root.entries()) out.files[name] = h.kind === 'file' ? await sum(await h.getFile()) : null;
+  return out;
+}"""
+
+
+async def main():
+    bad = []
+
+    def check(name, ok, note=''):
+        print('ok   ' if ok else 'FAIL ', name, '' if ok else note, flush=True)
+        if not ok:
+            bad.append(name)
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, 'a.las')
+        make(path, 7, 0, 1, 3000)
+        with open(path, 'rb') as f:
+            small = f.read()
+    big = bytearray(small) + struct.pack('<H16sHQ32s', 0, b'test', 7, 8000000, b'') + np.random.default_rng(1).bytes(8000000)
+    struct.pack_into('<QI', big, 235, len(big) - 8000060, 1)  # the output is much larger than each of the files in between
+    small, big = (base64.b64encode(b).decode() for b in (small, big))
+    async with async_playwright() as p:
+        browser, base = await launch(p), serve(ROOT)
+        page = await browser.new_page()
+        await page.goto(base + 'package.json')
+        go = lambda data, **opts: page.evaluate(GO, [data, opts])
+        cdp, origin = await page.context.new_cdp_session(page), base.rstrip('/')
+        first = await go(small)
+        check('a new output', first.get('name') == 'out.srp' and first['files'] == {'out.srp': first['sum']}, first)
+        one = await go(small, cores=1)
+        check('one core gives the same, in place of the older one', one.get('sum') == first.get('sum') and one['files'] == first['files'], one)
+        for room in (3000000, 6000000):  # no room for the output
+            await cdp.send('Storage.overrideQuotaForOrigin', {'origin': origin, 'quotaSize': room})
+            r = await go(big)
+            check(f'room for {room} bytes: the older output stays, nothing else (#283)', 'error' in r and r['files'] == first['files'], r)
+        r = await go(big, name='new.srp')
+        check('no output yet: nothing is left', 'error' in r and r['files'] == first['files'], r)
+        await cdp.send('Storage.overrideQuotaForOrigin', {'origin': origin})
+        r = await go(big)
+        check('with room the older output is replaced', r.get('sum') not in (None, first['sum']) and r['files'] == {'out.srp': r['sum']}, r)
+        before = r['files']
+        r = await go(small, name='a/b.srp')
+        check('a name that cannot be used is refused', 'error' in r and r['files'] == before, r)
+        await page.evaluate("delete FileSystemFileHandle.prototype.move")
+        r = await go(small)
+        check('a browser that cannot move files writes directly', r.get('sum') == first['sum'] and r['files'] == first['files'], r)
+        await browser.close()
+    sys.exit(f'{len(bad)} failed' if bad else 0)
+
+
+if not os.path.isfile(os.path.join(ROOT, 'lib', 'rust', 'wasm', 'srp-convert.wasm')):
+    sys.exit('lib/rust/wasm/srp-convert.wasm is missing: sh lib/rust/wasm/build.sh')
+asyncio.run(main())
