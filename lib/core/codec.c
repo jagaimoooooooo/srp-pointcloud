@@ -152,6 +152,13 @@ IN void decB_(const int cub, int at, int m, const u8 *in, const u32 *T, const u3
     pt[i].a = a; pt[i].b = b; pt[i].h = h; pt[i]._ = 0; pt[i].c = c; } }
 void EX(decB)(int cub, int ax, int at, int m, const u8 *in, const u32 *T, const u32 *P, Pt *pt, int *hd, Pt *cp, int *ci, u32 *pos, u32 *rgba) { if (cub) decB_(1, at, m, in, T, P, pt, hd, cp, ci); else decB_(0, at, m, in, T, P, pt, hd, cp, ci);
   const int sa = ax == 0 ? 10 : 0, sb = ax == 2 ? 10 : 20, sh = 10 * ax; for (int j = 0; j < m; j++) { const Pt *p = &pt[at + j]; u32 c = p->c, g = c & 255; pos[j] = (u32)p->a << sa | (u32)p->b << sb | (u32)p->h << sh; rgba[j] = ((g + (c >> 8)) & 255) | g << 8 | ((g + (c >> 16)) & 255) << 16 | 0xff000000u; } }
+// display points as the GPU takes them: places as u16 x 4 and colours through the table lin as u16 x 4. low: the exact low bits (lb <= 6 an axis, x first), which
+// start at bit `skip`; lb 0: places stay the upper 10 bits. lim: lowest x, y, z and highest x, y, z. n > 0
+void EX(vertices)(int n, const u32 *pos, const u8 *rgba, const u16 *lin, const u8 *low, int skip, int lb, u16 *P, u16 *C, u16 *lim) { const int m = (1 << lb) - 1; int lo[3] = {65535, 65535, 65535}, hi[3] = {0, 0, 0}; u64 bit = (u64)skip;
+  for (int i = 0; i < n; i++) { const u32 q = pos[i]; u32 l = 0; if (lb) { l = (u32)(load64(low + (bit >> 3)) >> (bit & 7)); bit += 3 * lb; } const int x = (int)(q & 1023) << lb | (l & m), y = (int)(q >> 10 & 1023) << lb | (l >> lb & m), z = (int)(q >> 20 & 1023) << lb | (l >> 2 * lb & m); u16 *o = P + 4 * i; o[0] = (u16)x; o[1] = (u16)y; o[2] = (u16)z; o[3] = 0;
+    lo[0] = min(lo[0], x); lo[1] = min(lo[1], y); lo[2] = min(lo[2], z); hi[0] = max(hi[0], x); hi[1] = max(hi[1], y); hi[2] = max(hi[2], z); }
+  for (int i = 0; i < n; i++) { const u8 *c = rgba + 4 * i; u16 *o = C + 4 * i; o[0] = lin[c[0]]; o[1] = lin[c[1]]; o[2] = lin[c[2]]; o[3] = 65535; }
+  for (int a = 0; a < 3; a++) { lim[a] = (u16)lo[a]; lim[3 + a] = (u16)hi[a]; } }
 // fills pt from positions that are already decoded, for the attribute decoders
 void EX(fillPt)(int n, int ax, const u32 *pos, Pt *pt) { const int sa = ax == 0 ? 10 : 0, sb = ax == 2 ? 10 : 20, sh = 10 * ax; for (int j = 0; j < n; j++) { pt[j].a = pos[j] >> sa & 1023; pt[j].b = pos[j] >> sb & 1023; pt[j].h = pos[j] >> sh & 1023; pt[j]._ = 0; pt[j].c = 0; } }
 
