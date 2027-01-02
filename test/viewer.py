@@ -112,7 +112,8 @@ async def centre(page, base):
         box = await page.locator('#map').bounding_box()
         await page.mouse.click(box['x'] + box['width'] * .5, box['y'] + box['height'] * .6)
         await page.wait_for_function("document.getElementById('info').textContent.includes('GPS')", timeout=30000, polling=250)
-        if await page.is_visible('#more'):  # on a phone the settings take the place of the points, which go on loading behind them
+        r['settings'] = not await page.is_visible('#more')
+        if not r['settings']:  # on a phone the settings take the place of the points, which go on loading behind them
             await page.click('#more')
             await page.evaluate('void (window.before = tileset)')
             await page.select_option('#color', 'class')
@@ -122,7 +123,7 @@ async def centre(page, base):
     except Exception as e:
         r['error'] = str(e)[:200]
     r['info'], r['failed'] = await page.inner_text('#info'), await page.evaluate('window.failed')
-    return r, [w for w, wrong in {'points and a click': 'error' in r, 'tiles failed': r['failed'] != 0, 'settings': r.get('settings') is False}.items() if wrong]
+    return r, [w for w, wrong in {'points and a click': 'error' in r and 'settings' not in r, 'tiles failed': r['failed'] != 0, 'settings': r.get('settings') is False}.items() if wrong]
 
 
 async def main():
