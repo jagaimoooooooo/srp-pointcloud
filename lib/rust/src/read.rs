@@ -958,6 +958,7 @@ fn restore(inp: &str, outp: &str, which: &str) -> Res<()> {
         // damaged data can decode to wrong points without an error, so every node is compared before it is written
         let (mut rec, which) = match s.records(&f, nd) {
             Ok(r) if Some(&crc32fast::hash(&r.0)) == s.crcs.get(at) => r,
+            Err(e) if e.is::<std::io::Error>() => return Err(e), // the disk or the network, not the file
             _ => return Err(format!("the file is damaged: level {} node {},{},{} does not match its checksum, nothing was restored", nd.d, nd.x, nd.y, nd.z).into()),
         };
         for i in 0..nd.n {

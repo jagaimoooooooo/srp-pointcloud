@@ -319,6 +319,9 @@ async def main():
             Odd.wrong, Odd.asked = 1, 0
             r = await page.evaluate('one()')
             check('wrong bytes without Content-Range are asked for once more', r == 'read' and Odd.asked >= 2, r)
+            Odd.wrong, Odd.asked = 1, 0
+            r = await page.evaluate("open_().then(() => 'opened', x => x.message)")
+            check('and the start of the file', r == 'opened', r)
             Odd.header = True
             Odd.wrong, stall = 0, {'stall': .7}
             for part in (False, True):
