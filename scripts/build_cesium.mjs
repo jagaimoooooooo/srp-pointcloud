@@ -6,8 +6,8 @@ const optional = process.argv.includes('--optional'), stop = (say, error) => { i
 const id = `${Date.now()}-${process.pid}-${randomUUID().slice(0, 8)}`, at = p => new URL(p, import.meta.url), dir = at('../viewer/cesium/'), out = at('../viewer/cesium/vendor/'), tmp = at(`../viewer/cesium/vendor.tmp-${id}/`), old = at(`../viewer/cesium/vendor.old-${id}/`), from = at('../node_modules/cesium/Build/Cesium/');
 // What the pages, bench/ and scripts/shots.py use of CesiumJS. Only this and what it needs goes into Cesium.js: 1.1 MB over the line (gzip) instead of the 1.8 MB of the whole (#259). A page that needs more: add the name here
 const USED = { '@cesium/widgets': ['Viewer'], '@cesium/engine': ['BoundingSphere', 'Cartesian2', 'Cartesian3', 'Cesium3DTileset', 'Color', 'Credit', 'CustomShader', 'Ellipsoid', 'HeadingPitchRange', 'Math', 'Matrix4', 'Resource', 'ScreenSpaceEventType', 'Transforms', 'UniformType', 'UrlTemplateImageryProvider', 'VaryingType'] };
-// the names of CesiumJS that a file uses, also those taken out with { } = this.Cesium
-const used = text => [...[...text.matchAll(/\b(?:C|Cesium)\.([A-Z]\w+)/g)].map(m => m[1]), ...[...text.matchAll(/\{([^{}]*)\}\s*=\s*(?:this\.|window\.)?(?:C|Cesium)\b/g)].flatMap(m => m[1].match(/[A-Z]\w+/g) ?? [])];
+// the names of CesiumJS that a file uses, also those taken out with { } = this.Cesium or = await window.cesium
+const used = text => [...[...text.matchAll(/\b(?:C|Cesium)\.([A-Z]\w+)/g)].map(m => m[1]), ...[...text.matchAll(/\{([^{}]*)\}\s*=\s*(?:await\s+)?(?:\w+\.)*(?:C|[Cc]esium)\b(?!\s*[.(])/g)].flatMap(m => m[1].split(',').map(k => k.trim().match(/^[A-Z]\w+/)?.[0]).filter(Boolean))];
 async function bundle(to) {
   const names = new Set([...Object.values(USED).flat(), 'VERSION']), files = ['viewer', 'viewer/cesium', 'lib/cesium', 'bench', 'scripts'].flatMap(d => fs.readdirSync(at(`../${d}/`)).filter(f => /\.(html|m?js|py)$/.test(f)).map(f => `${d}/${f}`));
   for (const f of files) for (const name of used(fs.readFileSync(at(`../${f}`), 'utf8'))) if (!names.has(name)) throw new Error(`${f} は Cesium.${name} を使う。scripts/build_cesium.mjs の USED に足す`);
