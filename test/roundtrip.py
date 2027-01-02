@@ -348,6 +348,13 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         run('restore', p('l.srp'), p('b.las'), str(i))
         check(f'layers restore source {i}', same(R, body(load(p('b.las')))))
 
+    for pf, page in (3, 4096), (7, 1):
+        R = make(p('heap.las'), pf, 0, 70 + pf, 100000, heap=70000)
+        r = run('convert', p('heap.las'), p('heap.srp'), f'--page={page}')
+        check(f'70,000 points in one place, format {pf} (#234)', r.returncode == 0 and intact(p('heap.srp'))[0], r.stderr[-300:])
+        run('restore', p('heap.srp'), p('b.las'))
+        check(f'70,000 points in one place restore, format {pf}', same(R, body(load(p('b.las')))))
+
     raw = bytearray(load(p('l.srp')))
     raw[struct.unpack_from('<Q', raw, 120)[0] + 777] ^= 4
     with open(p('x.srp'), 'wb') as f:
