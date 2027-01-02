@@ -7,9 +7,11 @@ const [tool, ...args] = process.argv.slice(2);
 if (tool === 'cc') run(process.env.ZIG, ['cc', '-target', 'wasm32-wasi', ...args.filter(a => !a.startsWith('--target='))], { cwd: process.cwd() });
 else if (tool === 'ar') run(process.env.ZIG, ['ar', ...args], { cwd: process.cwd() });
 else {
-  const out = path.join(root, 'viewer/convert'), wasm = path.join(root, 'lib/rust/wasm'), me = t => `${process.execPath} ${self} ${t}`, piped = { stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 1 << 28 };
+  const out = path.join(root, 'viewer/convert'), wasm = path.join(root, 'lib/rust/wasm'), piped = { stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 1 << 28 };
   const zig = run(process.execPath, ['scripts/py.mjs', '-c', 'import os, ziglang; print(os.path.dirname(ziglang.__file__))'], piped).toString().trim();
-  run('sh', ['lib/rust/wasm/build.sh'], { env: { ...process.env, ZIG: path.join(zig, process.platform === 'win32' ? 'zig.exe' : 'zig'), CC_wasm32_wasip1: me('cc'), AR_wasm32_wasip1: me('ar') } });
+  // cargo takes a path with spaces only when it is a file, so each tool is one
+  const win = process.platform === 'win32', tools = path.join(root, 'lib/rust/target/zig'), me = t => { const f = path.join(tools, win ? t + '.cmd' : t); fs.writeFileSync(f, win ? `@"${process.execPath}" "${self}" ${t} %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${self}" ${t} "$@"\n`, { mode: 0o755 }); return f; }; fs.mkdirSync(tools, { recursive: true });
+  run('sh', ['lib/rust/wasm/build.sh'], { env: { ...process.env, ZIG: path.join(zig, win ? 'zig.exe' : 'zig'), CC_wasm32_wasip1: me('cc'), AR_wasm32_wasip1: me('ar') } });
   const licenses = run(process.execPath, ['lib/rust/licenses.mjs', 'wasm32-wasip1'], piped), libc = path.join(zig, 'lib/libc/wasi');
   fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out);
   for (const f of ['convert-web.mjs', 'crew.mjs', 'files-web.mjs', 'temp.mjs', 'wasi.mjs', 'worker.mjs', 'srp-convert.wasm']) fs.copyFileSync(path.join(wasm, f), path.join(out, f));

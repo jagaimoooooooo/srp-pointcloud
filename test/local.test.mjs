@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lasHeader, inDegrees, zoneOf, coresFor, extent } from '../viewer/local.mjs';
+import { lasHeader, inDegrees, zoneOf, coresFor, extent, decimals } from '../viewer/local.mjs';
 
 test('平面直角座標系の番号を、EPSG番号とWKTから読む', () => {
   for (const [info, zone] of [
@@ -21,6 +21,7 @@ test('LASのヘッダーから、点の数、刻み、範囲を読む。ほか�
 
 test('経緯度の座標を見分ける。原点の近くのメートルの座標とは間違えない', () => {
   assert.ok(inDegrees({ scale: [1e-7, 1e-7, .01], min: [138.3, 34.9, 0], max: [138.4, 35, 90] })); assert.ok(!inDegrees({ scale: [.001, .001, .001], min: [0, 0, 0], max: [5, 5, 3] }));
+  assert.ok(!inDegrees({ scale: [1e-5, 1e-5, 1e-5], min: [0, 0, 0], max: [20, 12, 3] })); assert.ok(!inDegrees({ scale: [1e-6, 1e-6, 1e-6], min: [-.4, -.4, 0], max: [.4, .4, 1] })); // a room, an object
 });
 
 test('コアの数は、点の数と端末のメモリで減らし、1を下回らない', () => {
@@ -28,3 +29,5 @@ test('コアの数は、点の数と端末のメモリで減らし、1を下回�
 });
 
 test('遠くに外れた1点は、見る範囲に入れない', () => { const xyz = new Float32Array(300).map((_, i) => i % 100); xyz[0] = 1e7; const [[a, b]] = extent(xyz); assert.ok(a >= 0 && b < 100); });
+
+test('座標を、刻みとずらしを丸めない桁数で出す', () => { assert.deepEqual([[.001, 0], [.01, -10000], [.0025, 0], [.25, 0], [1, 0], [1e-7, 138], [.01, .125]].map(v => decimals(...v)), [3, 2, 4, 2, 0, 7, 3]); });

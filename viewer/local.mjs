@@ -3,8 +3,10 @@ const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'
 /** the header of a LAS or LAZ file, or null for other files */
 export async function lasHeader(file) { const d = new DataView(await file.slice(0, 375).arrayBuffer()); if (d.byteLength < 227 || d.getUint32(0) !== 0x4c415346) return null; const f = o => d.getFloat64(o, true);
   return { count: d.getUint8(25) >= 4 && d.byteLength >= 255 ? Number(d.getBigUint64(247, true)) : d.getUint32(107, true), length: d.getUint16(105, true), scale: [f(131), f(139), f(147)], max: [f(179), f(195), f(211)], min: [f(187), f(203), f(219)] }; }
-/** longitude and latitude instead of metres: the numbers fit, and the steps are far below a millimetre */
-export const inDegrees = ({ scale, min, max }) => scale[0] < 1e-4 && min[0] >= -180 && max[0] <= 360 && min[1] >= -90 && max[1] <= 90;
+/** longitude and latitude instead of metres: the numbers fit, the steps are far below a millimetre, and a small area lies away from 0. A scan of a room in fine steps is wider than that, or begins at 0 */
+export const inDegrees = ({ scale, min, max }) => scale[0] < 1e-4 && min[0] >= -180 && max[0] <= 360 && min[1] >= -90 && max[1] <= 90 && Math.max(max[0] - min[0], max[1] - min[1]) < 2 && Math.max(Math.abs(min[0]), Math.abs(min[1])) > 5;
+/** decimals that show every multiple of these steps as it is */
+export const decimals = (...steps) => { let k = 0; while (k < 9 && steps.some(v => { const w = v * 10 ** k, r = Math.round(w); return Math.abs(w - r) > 1e-5 || !r && v; })) k++; return k; };
 /** the number of the Japanese plane (平面直角座標系) that the index of an .srp file names, or 0. Not for the old Tokyo datum: it lies about 400 m off */
 export function zoneOf({ wkt, epsg }) { for (const from of [6669, 2443, 10162]) if (epsg >= from && epsg < from + (from === 10162 ? 13 : 19)) return epsg - from + 1;
   const m = /"JGD[ _]?\d{4}[^"]*?(?:Plane Rectangular CS|Zone)[ _]*([IVX]+|\d+)\b/.exec(wkt ?? ''); return !m ? 0 : ROMAN.indexOf(m[1]) + 1 || (+m[1] <= 19 ? +m[1] : 0); }

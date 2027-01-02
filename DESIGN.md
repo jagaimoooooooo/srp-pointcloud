@@ -126,9 +126,9 @@ components:
 - **白（ink）と灰（mute、rule）:** 文字、説明文、罫線
 - **青灰（cool、cool-2）:** 比較相手（3D Tiles、COPC）の図と帯。SRPより目立たせない
 
-WebGLで描く点の色は `viewer/top.mjs`、`viewer/logic.mjs`、`viewer/compare.html` のシェーダーに、上の色を0から1の値で書いています。点群の図の地の色は、`deep` のほかに `viewer/points.mjs`、`viewer/compare.html`、`scripts/shots.py`、`scripts/figures.py` にも値があります。色を変えるときは、これらの値も直します。
+WebGLで描く点の色は `viewer/top.mjs`、`viewer/logic.mjs`、`viewer/compare.html` のシェーダーに、上の色を0から1の値で書いています。点群の図の地の色は、`deep` のほかに `viewer/points.mjs`、`viewer/open.mjs`、`viewer/compare.html`、`scripts/shots.py`、`scripts/figures.py` にも値があります。色を変えるときは、これらの値も直します。
 
-CesiumJSの地図のページの地球の色（`#2b3a47`）と分類色は、`viewer/cesium/index.html` の値を正とします。地図とデータの色なので、画面の色には使いません。
+CesiumJSの地図のページの地球の色（`#2b3a47`）と分類色は、`viewer/cesium/index.html` の値を正とします（`viewer/open.mjs` にも同じ値があります）。地図とデータの色なので、画面の色には使いません。
 
 ## Typography
 

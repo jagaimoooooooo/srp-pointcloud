@@ -137,6 +137,9 @@ async def own(page, base):
     far[227:231] = np.int32(5 * 10 ** 7).tobytes()
     with open(path('far.las'), 'wb') as f:
         f.write(far)
+    dark = np.frombuffer(whole, np.uint8).copy()  # point format 3 without colours: they would be black on black
+    dark[227:].reshape(-1, 34)[:, 28:34] = 0
+    dark.tofile(path('dark.las'))
     degrees = bytearray(whole)
     degrees[131:227] = np.array([1e-7, 1e-7, .01, 138, 35, 0, 139, 138, 36, 35, 9, 0], '<f8').tobytes()
     with open(path('degrees.las'), 'wb') as f:
@@ -152,7 +155,7 @@ async def own(page, base):
             r[names[-1]] = await page.inner_text('#say')
             if why not in r[names[-1]]:
                 bad.append(f'{names}: {r[names[-1]]}')
-        for name in ('far.las', 'a.las'):  # the second one takes the place of the first
+        for name in ('far.las', 'dark.las', 'a.las'):  # each takes the place of the one before
             await page.set_input_files('#file', path(name))
             await page.wait_for_function(f"document.getElementById('name').textContent === '{name[:-4]}' && {ready}", timeout=60000, polling=250)
             size = page.viewport_size  # a point near the middle of the screen: the view is on the points, not on the stray one
@@ -162,6 +165,12 @@ async def own(page, base):
                 if 'GPS' in await page.inner_text('#info'):
                     break
             r[name] = await page.inner_text('#info')
+            if await page.input_value('#color') != ('class' if name == 'dark.las' else 'own'):
+                bad.append(f'{name}: colour')
+        await page.set_input_files('#file', path('text.laz'))  # a wrong file, and one that fails on the way: what was on the screen comes back
+        await page.wait_for_function("document.getElementById('info').textContent.includes('LASでもLAZでも') && window.tileset && !tileset.isDestroyed()", timeout=5000)
+        await page.set_input_files('#file', path('cut.las'))
+        await page.wait_for_function(f"document.getElementById('info').textContent.includes('file ends') && {ready}", timeout=30000, polling=250)
         xyz = np.array([float(v) for v in r['a.las'].split('\n')[0].split()[1::2]])
         if not (np.abs(rec[:, :12].copy().view('<i4') * .001 - 10000 - xyz).max(1) < 1e-6).any():
             bad.append('the coordinates are not those of a point of the file')
