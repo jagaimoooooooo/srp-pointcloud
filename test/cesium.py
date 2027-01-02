@@ -23,6 +23,11 @@ PLACES = """async opt => { const s = await open_(opt), wasm = await (await fetch
 SHOW = """async ([opt, sse, file]) => { const s = await open_(opt, file), t = await s.tileset({ maximumScreenSpaceError: sse, cacheBytes: 2e9 }), bad = []; t.tileFailed.addEventListener(e => bad.push(e.message)); viewer.scene.primitives.removeAll(); viewer.scene.primitives.add(t); viewer.camera.flyToBoundingSphere(t.boundingSphere, { duration: 0, offset: new Cesium.HeadingPitchRange(0, -1.2, t.boundingSphere.radius * 3) });
  const end = performance.now() + 60000; let calm = 0; while (calm < 5 && performance.now() < end) { viewer.render(); await new Promise(r => setTimeout(r, 5)); calm = t.tilesLoaded && !s.busy ? calm + 1 : 0; } Object.assign(window, { s, t }); return { shown: t.statistics.numberOfPointsSelected, total: s.parts.reduce((n, H) => n + H.points, 0), layers: s.parts.flatMap(H => H.info.layers.map(l => l.name)), done: calm >= 5, bad }; }"""
 
+# looks at the place c from 2 m to the east, level: are the points there on the screen?
+LOOK = """async ([file, c]) => { const s = await open_({}, file), H = s.parts[0], t = await s.tileset({ maximumScreenSpaceError: 1, cacheBytes: 2e9 }), bad = []; t.tileFailed.addEventListener(e => bad.push(e.message)); viewer.scene.primitives.removeAll(); viewer.scene.primitives.add(t);
+ const at = s.place(H, ...c), eye = s.place(H, c[0] + 2 / H.scale[0], c[1], c[2]), C3 = Cesium.Cartesian3; viewer.camera.setView({ destination: eye, orientation: { direction: C3.normalize(C3.subtract(at, eye, new C3()), new C3()), up: C3.normalize(at, new C3()) } });
+ const end = performance.now() + 60000; let calm = 0; while (calm < 5 && performance.now() < end) { viewer.render(); await new Promise(r => setTimeout(r, 5)); calm = t.tilesLoaded && !s.busy ? calm + 1 : 0; } const r = { shown: t.statistics.numberOfPointsSelected, done: calm >= 5, bad }; s.destroy(); return r; }"""
+
 # the class alone (#4): the tiles are steps, their classes are those of the whole-node tiles, and the intensity region is never read
 CLASS = """async file => { const o = { Cesium, project: M.japanPlane(8) }, open = attributes => M.SrpSource.open(file, { ...o, attributes }), whole = await open(true), alone = await open('class'), hist = {}, light = {}; let points = 0, wrong = 0, lit = 0;
   const values = g => { const l = new DataView(g).getUint32(12, true), J = JSON.parse(new TextDecoder().decode(new Uint8Array(g, 20, l))), v = J.bufferViews[2], n = J.accessors[2].count; return new Uint16Array(g, 28 + l + v.byteOffset, 2 * n); };
@@ -42,6 +47,15 @@ TILES = """async ([which, n, patience = 6e4]) => { const s = await open_(), H = 
 
 PICK = """async () => { const out = []; for (const [p, H] of s.parts.entries()) for (const nd of H.known.filter(q => q.used).slice(0, 3)) { const wasm = await (await fetch('lib/core/codec.wasm')).arrayBuffer(), K = await SRP.createCodec(wasm); K.setModel(H.model); const file = new Uint8Array(await (await fetch('a.srp')).arrayBuffer()), r = K.decode(nd.seg.map((o, q) => file.subarray(o, o + nd.segLen[q])), nd.count, nd), low = SRP.decodeFine(file.subarray(nd.fine, nd.fine + nd.fineLen), nd.n, nd.lb, nd.grid, r.pos), j = nd.count[0] >> 1, raw = [0, 1, 2].map(c => SRP.nodeOrigin(H, nd, c) + (r.pos[j] >>> 10 * c & 1023) * 2 ** nd.lb + low[3 * j + c]), to = s.place(H, ...raw), up = Cesium.Cartesian3.normalize(to, new Cesium.Cartesian3()), from = Cesium.Cartesian3.add(to, Cesium.Cartesian3.multiplyByScalar(up, 100, new Cesium.Cartesian3()), new Cesium.Cartesian3()), ray = new Cesium.Ray(from, Cesium.Cartesian3.negate(up, up)), h = await s.pick(ray, { angle: 1e-6 }); g = await s.tile(p, nd, '0'), l = new DataView(g).getUint32(12, true), J = JSON.parse(new TextDecoder().decode(new Uint8Array(g, 20, l))), lit = [...new Uint16Array(g, 28 + l + J.bufferViews[1].byteOffset + 8 * j, 3)].map(v => { v /= 65535; return Math.round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055)); }); out.push({ want: raw, part: p, lit, got: h && { raw: h.raw, part: h.part, color: h.color, a: { intensity: h.attributes.intensity, class: h.attributes.class, source: h.attributes.source, user: h.attributes.user }, off: Cesium.Cartesian3.distance(h.position, to) } }); }
  const away = await s.pick(new Cesium.Ray(s.place(s.parts[0], 0, 0, 1e6), Cesium.Cartesian3.normalize(s.place(s.parts[0], 0, 0, 1e6), new Cesium.Cartesian3()))); return { out, away }; }"""
+
+
+# slanted rays that pass many points: pick() must give the same point as a look at the exact places of all points that were loaded (#251). In each node the point with the lowest t (1 + 8 e), of these the nearest
+SEEK = """async ([n, far]) => { const C = Cesium, file = new Uint8Array(await (await fetch('a.srp')).arrayBuffer()), K = await SRP.createCodec(await (await fetch('lib/core/codec.wasm')).arrayBuffer()), nodes = [], bad = []; let hits = 0, seed = 1; const rnd = () => (seed = seed * 48271 % 2147483647) / 2147483647;
+  for (const H of s.parts) { K.setModel(H.model); for (const nd of H.known) { if (!nd.used) continue; const m = nd.count.slice(0, nd.used).reduce((a, b) => a + b, 0), { pos } = K.decode(nd.seg.slice(0, nd.used).map((o, q) => file.slice(o, o + nd.segLen[q])), nd.count.slice(0, nd.used), nd), low = SRP.decodeFine(file.subarray(nd.fine, nd.fine + nd.fineLen), m, nd.lb, nd.grid, pos), P = []; for (let j = 0; j < m; j++) { const raw = [0, 1, 2].map(c => SRP.nodeOrigin(H, nd, c) + (pos[j] >>> 10 * c & 1023) * 2 ** nd.lb + low[3 * j + c]), v = s.place(H, ...raw); P.push([raw, v.x, v.y, v.z]); } nodes.push(P); } }
+  for (let i = 0; i < n; i++) { const P = nodes[Math.floor(rnd() * nodes.length)], [, x, y, z] = P[Math.floor(rnd() * P.length)], to = new C.Cartesian3(x, y, z), up = C.Cartesian3.normalize(to, new C.Cartesian3()), side = C.Cartesian3.normalize(C.Cartesian3.cross(up, new C.Cartesian3(rnd() - .5, rnd() - .5, rnd() - .5), new C.Cartesian3()), new C.Cartesian3()), dir = C.Cartesian3.normalize(C.Cartesian3.add(C.Cartesian3.negate(up, new C.Cartesian3()), C.Cartesian3.multiplyByScalar(side, 3 * rnd(), side), new C.Cartesian3()), new C.Cartesian3()), d = 10 ** (1 + 2 * rnd()), o = [x - dir.x * d, y - dir.y * d, z - dir.z * d], angle = [.0005, .004, .03][i % 3]; if (far) for (const [k, v] of s.segs) if (/low|few/.test(k)) { s.segs.delete(k); s.held -= v.size; }
+    let want = null; for (const Q of nodes) { let b = null; for (const [raw, x, y, z] of Q) { const u = [x - o[0], y - o[1], z - o[2]], t = u[0] * dir.x + u[1] * dir.y + u[2] * dir.z; if (t <= 0) continue; const e = Math.sqrt(Math.max(0, u[0] ** 2 + u[1] ** 2 + u[2] ** 2 - t * t)) / t; if (e <= angle && (!b || t * (1 + 8 * e) < b.s)) b = { s: t * (1 + 8 * e), t, raw }; } if (b && (!want || b.t < want.t)) want = b; }
+    const got = await s.pick(new C.Ray(new C.Cartesian3(...o), dir), { angle }); if (want) hits++; if (String(got?.raw) !== String(want?.raw)) bad.push([angle, d, want, got?.raw]); }
+  return { hits, bad }; }"""
 
 
 async def old(page, p):  # in these files the class is in one block with the intensity: it is read and left out
@@ -129,7 +143,12 @@ async def main():
         recs[0][10:, :12] = (recs[0][10:, :12].copy().view('<i4') * 10).view('u1').reshape(-1, 12)
         tool('convert', 'old=' + p('few.las') + ',' + p('a.las'), p('a.srp'), '--page=1')
         tool('append', p('a.srp'), 'new=' + p('b.las'))
-        make(p('heap.las'), 7, 0, 5, n=40000, heap=30000)
+        heap = make(p('heap.las'), 7, 0, 5, n=40000, heap=30000)
+        top = heap[4000, :12].copy().view('<i4') + [0, 0, 50000]  # 50 m above the other points, as on a mast
+        heap[4000:34000, :12] = top.astype('<i4').view('u1')
+        with open(p('heap.las'), 'r+b') as f:
+            f.seek(-heap.size, 2)
+            f.write(heap.tobytes())
         tool('convert', p('heap.las'), p('heap.srp'), '--page=1')
         make(p('small.las'), 3, 0, 4, n=1000)
         tool('convert', p('small.las'), p('small.srp'))
@@ -185,14 +204,22 @@ async def main():
             check('whole nodes carry an intensity that is only in the colour', r['light'] == want and not r['wrong'] and not r['lit'], len(want))
             r = await page.evaluate(SHOW, [{}, .0001, 'heap.srp'])
             check('many points in one place: Cesium gets past the empty nodes above them (#234)', r['done'] and not r['bad'] and r['shown'] == r['total'] == 40000, r)
+            r = await page.evaluate(LOOK, ['heap.srp', top.tolist()])
+            check('points far above the others are there when nothing else is in view, and the others are not read (#237)', r['done'] and not r['bad'] and 29000 <= r['shown'] < 38000, r)
             r = await page.evaluate(SHOW, [{'layers': ['new']}, .0001])
             check('one layer alone', r['done'] and not r['bad'] and r['shown'] == 30000, r)
+            r = await page.evaluate("""async () => { const real = window.fetch; let give, asked; const later = new Promise(ok => { give = ok; }), head = new Promise(ok => { asked = ok; }); window.fetch = (u, o) => { if (/a\\.srp$/.test(u)) asked(true); return real(u, o); };
+              try { const p = M.SrpSource.open('a.srp', { Cesium: later, project: M.japanPlane(8) }), early = await Promise.race([head, new Promise(ok => setTimeout(ok, 10000, false))]); give(Cesium); const s = await p, t = await s.tileset(), r = [early, t instanceof Cesium.Cesium3DTileset]; t.destroy(); s.destroy(); return r; } finally { window.fetch = real; } }""")
+            check('the file is read before CesiumJS is there (#244)', r == [True, True], r)
             r = await page.evaluate(SHOW, [{'attributes': 'class'}, .0001])
             check('with the class: Cesium shows all points', r['done'] and not r['bad'] and r['shown'] == r['total'] == 100000, r)
             r = await page.evaluate(SHOW, [{}, 20])
             check('far away: only a part is loaded', r['done'] and not r['bad'] and 0 < r['shown'] < r['total'], r)
             r = await page.evaluate(SHOW, [{}, .0001])
             check('close: Cesium shows all points of both surveys', r['done'] and not r['bad'] and r['shown'] == r['total'] == 100000, r)
+            for far, what in ((False, 'low bits that are here already'), (True, 'only the low bits around the points')):
+                r = await page.evaluate(SEEK, [60, far])
+                check(f'a click finds the same point as a look at the exact places of all points, {what} (#251)', r['hits'] > 40 and not r['bad'], r)
             r = await page.evaluate(PICK)
             for q in r['out']:
                 rec, g = recs[q['part']], q['got']

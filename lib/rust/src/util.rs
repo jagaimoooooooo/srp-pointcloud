@@ -247,6 +247,25 @@ impl Store {
     }
 }
 
+/// For maps with very many lookups. Faster than the hasher of the standard library, but without its protection against keys chosen to collide
+#[derive(Default)]
+pub struct QuickHasher(u64);
+pub type Quick = std::hash::BuildHasherDefault<QuickHasher>;
+impl std::hash::Hasher for QuickHasher {
+    fn write(&mut self, b: &[u8]) {
+        b.iter().for_each(|&b| self.write_u32(b as u32));
+    }
+    fn write_u8(&mut self, v: u8) {
+        self.write_u32(v as u32);
+    }
+    fn write_u32(&mut self, v: u32) {
+        self.0 = (self.0.rotate_left(5) ^ v as u64).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+    fn finish(&self) -> u64 {
+        self.0 ^ self.0 >> 32 // the map takes the lower bits for the place
+    }
+}
+
 /// Math.round of JavaScript: halves go up
 pub fn round(v: f64) -> f64 {
     let f = v.floor();

@@ -1,7 +1,7 @@
 //! LAS / LAZ / COPC -> SRP 0.11 draft, with codec.c. It never holds all points: they go through files next to the output, sorted by place.
 //! Until #65 a Node.js converter made the same tree and the same codes (only the deflate library differed); this is the one converter now.
 use crate::codec::{self, Codec, Model};
-use crate::crew::{each, me, sum};
+use crate::crew::{self, each, me, sum};
 use crate::input::{self, Input, Sort, Stats, RECORD};
 use crate::node::{self, Coder, Coding, Color, Field, Region};
 use crate::scan::Scanners;
@@ -42,7 +42,7 @@ fn options(mut args: Vec<String>) -> Res<Option<Options>> {
     }
     let mut dump = None;
     let (mut list, mut page, mut overlap, mut clip, mut stats) = (vec![], None, true, None, false);
-    let mut cores = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
+    let mut cores = crew::cores();
     for a in args {
         let Some(o) = a.strip_prefix("--") else {
             list.push(a);
