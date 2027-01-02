@@ -1,7 +1,9 @@
-"""The site in a real browser, 1280 and 390 pixels wide: the entry draws its points, the comparison opens all three formats, the explanation has its figures, and the
-centre of Shizuoka is shown completely. No page may report an error. usage: python3 test/viewer.py (first: npm run build:cesium)"""
-import asyncio, os, sys
+"""The site in a real browser, 1280 and 390 pixels wide: the entry draws its points, the comparison opens all three formats, the explanation has its figures, a LAS file
+is converted and shown, and the centre of Shizuoka is shown completely. No page may report an error. usage: python3 test/viewer.py (first: npm run build:cesium && npm run build:wasm)"""
+import asyncio, os, sys, tempfile
+import numpy as np
 from playwright.async_api import async_playwright
+import las
 from browser import PUBLIC, launch, serve
 
 HOME = 'shizuoka-center.srp'
@@ -117,15 +119,89 @@ async def centre(page, base):
     return r, [w for w, wrong in {'points and a click': 'error' in r, 'tiles failed': r['failed'] != 0}.items() if wrong]
 
 
+async def own(page, base):
+    """viewer/open.html: a LAS file is converted in the page and shown, on the map as well. Files that cannot be shown say why. Nothing of the file is sent"""
+    bad, r, sent = [], {}, []
+    page.on('request', lambda q: sent.append(f'{q.method} {q.url}') if q.method != 'GET' else None)
+    folder = tempfile.TemporaryDirectory()
+    path = lambda name: os.path.join(folder.name, name)
+    rec = las.make(path('a.las'), 3, 0, 1, n=30000, offset=-10000)
+    las.make(path('b.las'), 1, 0, 2, n=30000)
+    with open(path('a.las'), 'rb') as f:
+        whole = f.read()
+    with open(path('cut.las'), 'wb') as f:
+        f.write(whole[:-50000])
+    with open(path('text.laz'), 'wb') as f:
+        f.write(b'not points' * 100)
+    far = bytearray(whole)  # one stray point, 50 km away
+    far[227:231] = np.int32(5 * 10 ** 7).tobytes()
+    with open(path('far.las'), 'wb') as f:
+        f.write(far)
+    degrees = bytearray(whole)
+    degrees[131:227] = np.array([1e-7, 1e-7, .01, 138, 35, 0, 139, 138, 36, 35, 9, 0], '<f8').tobytes()
+    with open(path('degrees.las'), 'wb') as f:
+        f.write(degrees)
+    ready = "window.tileset && !tileset.isDestroyed() && !document.getElementById('see').hidden && tileset.tilesLoaded && tileset.statistics.numberOfPointsSelected > 0"
+    await page.goto(base + 'open.html')
+    if await page.evaluate("document.documentElement.scrollWidth > innerWidth"):
+        bad.append('wider than the screen')
+    try:
+        for names, why in ((['text.laz'], 'LASでもLAZでも'), (['degrees.las'], '経緯度'), (['cut.las'], 'file ends'), (['a.las', 'b.las'], 'point format')):
+            await page.set_input_files('#file', [path(n) for n in names])
+            await page.wait_for_function("document.querySelector('#say.bad') && !document.getElementById('pick').hidden", timeout=30000)
+            r[names[-1]] = await page.inner_text('#say')
+            if why not in r[names[-1]]:
+                bad.append(f'{names}: {r[names[-1]]}')
+        for name in ('far.las', 'a.las'):  # the second one takes the place of the first
+            await page.set_input_files('#file', path(name))
+            await page.wait_for_function(f"document.getElementById('name').textContent === '{name[:-4]}' && {ready}", timeout=60000, polling=250)
+            size = page.viewport_size  # a point near the middle of the screen: the view is on the points, not on the stray one
+            for dy in (.55, .58, .52, .61):
+                await page.mouse.click(size['width'] * .5, size['height'] * dy)
+                await page.wait_for_function("/GPS|ここには/.test(document.getElementById('info').textContent)", timeout=30000, polling=250)
+                if 'GPS' in await page.inner_text('#info'):
+                    break
+            r[name] = await page.inner_text('#info')
+        xyz = np.array([float(v) for v in r['a.las'].split('\n')[0].split()[1::2]])
+        if not (np.abs(rec[:, :12].copy().view('<i4') * .001 - 10000 - xyz).max(1) < 1e-6).any():
+            bad.append('the coordinates are not those of a point of the file')
+        await page.evaluate("document.getElementById('more').open = true")
+        await page.select_option('#zone', '8')
+        await page.wait_for_function(f"viewer.scene.globe.show && {ready}", timeout=60000, polling=250)
+        await page.select_option('#color', 'class')
+        await page.wait_for_function(f"tileset.customShader && {ready}", timeout=60000, polling=250)
+        await page.wait_for_timeout(1000)  # the Workers let go of their files a little later
+        r['kept'] = await page.evaluate("navigator.storage.getDirectory().then(async d => { const l = []; for await (const k of d.keys()) l.push(k); return l; })")
+        if len(r['kept']) != 1:
+            bad.append('files left behind')
+        async with page.expect_download() as saved:
+            await page.click('#save')
+        file = await (await saved.value).path()
+        await page.goto('about:blank')
+        await page.goto(base + 'open.html')
+        with open(file, 'rb') as f:
+            await page.set_input_files('#file', {'name': 'again.srp', 'mimeType': '', 'buffer': f.read()})
+        await page.wait_for_function(f"document.getElementById('name').textContent === 'again' && {ready}", timeout=60000, polling=250)
+    except Exception as e:
+        bad.append(f'{str(e)[:200]} {await page.inner_text("#say")}')
+    if sent:
+        bad.append(f'sent: {sent}')
+    folder.cleanup()
+    return r, bad
+
+
 async def main():
     if not os.path.isfile(os.path.join(PUBLIC, 'cesium', 'vendor', 'cesium', 'Cesium.js')):
         sys.exit('viewer/cesium/vendor/ is missing: npm run build:cesium')
     errors, bad, base = [], [], serve()
     async with async_playwright() as p:
         for width, height in ((1280, 800), (390, 844)):
-            for check in (entry, explain, compare, centre):
+            for check in (entry, explain, compare, own, centre):
                 if check is centre and not os.path.isfile(os.path.join(PUBLIC, HOME)):
                     print(f'centre: skipped, {HOME} is not in viewer/')
+                    continue
+                if check is own and not os.path.isfile(os.path.join(PUBLIC, 'convert', 'srp-convert.wasm')):
+                    print('own: skipped, viewer/convert/ is missing (npm run build:wasm)')
                     continue
                 browser = await launch(p)
                 page = await browser.new_page(viewport={'width': width, 'height': height})

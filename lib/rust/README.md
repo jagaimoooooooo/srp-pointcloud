@@ -114,10 +114,10 @@ target/release/srp-convert restore output.srp back.las [番号]   # 1つの元�
 - ブラウザで複数コアを使えるのは、OPFSのファイルを複数のWorkerから同時に開ける場合だけ（Chrome 121以降の `readwrite-unsafe`）。開けないブラウザでは1コアで動く。この切り替えは、Chromiumで開けないことにして確かめた。SafariとFirefoxの実機では試していない
 - 直接実行より約3割遅い（静岡08ND8704）。メモリは、どのwasmも点以外の計画を丸ごと持つので多い
 - ブラウザでは途中のファイルと出力をOPFSに置く。空き容量が足りないとエラーで止まる
-- スマートフォンでは試していない。変換の画面もまだない
+- スマートフォンの実機では試していない。画面は `viewer/open.html`（#267）
 
 ```sh
-lib/rust/wasm/build.sh                                  # wasm/srp-convert.wasm を作る。準備は中のコメントに
+npm run build:wasm                                      # wasm/srp-convert.wasm と、サイト用の viewer/convert/ を作る。準備は scripts/build_wasm.mjs のコメントに
 node lib/rust/wasm/convert-node.mjs input.laz out.srp   # 引数は直接実行と同じ
 ```
 
