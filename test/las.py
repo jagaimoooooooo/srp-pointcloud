@@ -13,7 +13,7 @@ else:
     NATIVE = PROG
 
 
-def make(path, pf, extra, seed, n=70000, shift=0, tight=False, step=1, offset=0, scanners=False):
+def make(path, pf, extra, seed, n=70000, shift=0, tight=False, step=1, offset=0, scanners=False, heap=0):
     r = np.random.default_rng(seed)
     size = LEN[pf] + extra
     x, y = r.random(n), r.random(n)
@@ -30,6 +30,8 @@ def make(path, pf, extra, seed, n=70000, shift=0, tight=False, step=1, offset=0,
     rec[:n // 4] = rec[n // 4:n // 4 * 2]  # exact duplicates
     if n > 4000:
         rec[2000:4000, :12] = rec[2000, :12]  # many points in one place
+    if heap:  # far more than one node holds: the nodes on the way down to them are empty (#234)
+        rec[4000:4000 + heap, :12] = rec[2000, :12]
     s = 20 if pf > 5 else 18
     rec[:, s:s + 2] = r.integers(1, 4, n).astype('<u2').view(np.uint8).reshape(n, 2)
     if scanners:  # sources 1 and 2 are strips of a scanner with low intensities, 3 of one with high ones, which leaves out most values. Each flies its own lines
