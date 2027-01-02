@@ -7,24 +7,31 @@ window.CESIUM_BASE_URL = 'vendor/cesium/'; window.cesium = new Promise((ok, no) 
 <link rel="modulepreload" href="vendor/lib/cesium/srp-cesium.mjs"><link rel="modulepreload" href="vendor/lib/cesium/japan-plane.mjs"><link rel="modulepreload" href="vendor/lib/core/format.mjs">
 <link rel="stylesheet" href="vendor/cesium/Widgets/widgets.css">
 <style>
-:root{--deep:oklch(18.5% .027 245);--deep-2:oklch(28.8% .036 242);--on-deep:oklch(95% .008 242);--mute-deep:oklch(75.3% .021 239);--rule-deep:oklch(35.3% .035 240);--mark:oklch(70% .135 45);--face:"Hiragino Kaku Gothic ProN","Yu Gothic",system-ui,sans-serif}
-*{box-sizing:border-box}html,body,#map{margin:0;height:100%;overflow:hidden;background:var(--deep)}
-body{color:var(--on-deep);font:400 14px/1.6 var(--face);font-variant-numeric:tabular-nums}
-#panel{position:absolute;z-index:1;left:max(8px,env(safe-area-inset-left));top:max(8px,env(safe-area-inset-top));width:min(340px,calc(100% - 16px));padding:12px 16px;border-radius:4px;background:color-mix(in oklch,var(--deep) 90%,transparent)}
-h1{margin:0;font-size:17px;line-height:1.4}p{margin:4px 0 0}a{color:inherit;text-underline-offset:.25em}#net{color:var(--mute-deep)}#info{white-space:pre-line;overflow-wrap:anywhere;border-top:1px solid var(--rule-deep);margin-top:8px;padding-top:8px}
-.row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}label{display:grid;color:var(--mute-deep);font-size:13px}select{width:100%;min-height:44px;padding:0 8px;border:1px solid var(--rule-deep);border-radius:4px;background:var(--deep-2);color:var(--on-deep);font:500 16px var(--face)}select:disabled{opacity:.6}
+:root{--deep:oklch(18.5% .027 245);--on-deep:oklch(95% .008 242);--mute-deep:oklch(75.3% .021 239);--rule-deep:oklch(35.3% .035 240);--mark:oklch(70% .135 45);--face:"Hiragino Kaku Gothic ProN","Yu Gothic",system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}html,body{margin:0;height:100%;overflow:hidden;background:var(--deep)}
+body{color:var(--on-deep);font:400 14px/1.6 var(--face);font-variant-numeric:tabular-nums}p{margin:0;overflow-wrap:anywhere}a{color:inherit;text-underline-offset:.25em}
+/* the points have their own area, nothing lies over them but the credits */
+#see{position:fixed;inset:0;display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) 320px;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+header{grid-column:1/-1;display:flex;align-items:center;gap:28px;padding:8px 24px;border-bottom:1px solid var(--rule-deep);line-height:44px;white-space:nowrap}header>a:first-child{font-size:24px;letter-spacing:-.03em;text-decoration:none}h1{flex:1;overflow:hidden;text-overflow:ellipsis;margin:0;font-size:16px;font-weight:400;line-height:44px}button{min-height:44px;padding:0;border:0;background:none;color:inherit;font:inherit;text-decoration:underline;text-underline-offset:.25em;cursor:pointer}#more{display:none}
+#map{position:relative;overflow:hidden}
+#side{display:flex;flex-direction:column;border-left:1px solid var(--rule-deep);overflow-y:auto}#side>*{flex:none;padding:20px 24px}#side>*+*{border-top:1px solid var(--rule-deep)}#net{font-size:18px}#info{white-space:pre-line;min-height:131px}#set{padding-bottom:max(20px,env(safe-area-inset-bottom))!important}
+fieldset{display:grid;gap:14px;margin:0;border:0}label{display:grid;gap:2px;color:var(--mute-deep);font-size:13px}select{width:100%;min-height:44px;padding:0;border:0;border-bottom:1px solid var(--mute-deep);border-radius:0;background:var(--deep);color:var(--on-deep);font:400 17px var(--face)}select:disabled{opacity:.6}
+@media(max-height:480px){#see{grid-template-columns:minmax(0,1fr) 260px}header{padding:0 16px}#side>*{padding:10px 16px}#info{min-height:133px}}
+@media(max-width:820px) and (min-height:481px),(max-width:560px){#see{grid-template:auto minmax(160px,1fr) auto auto/minmax(0,1fr);overflow-y:auto}#see.open{grid-template-rows:auto minmax(200px,1fr) auto auto}header{gap:16px;padding:4px 16px}#more{display:block}#side{display:contents}#side>*{padding:10px 16px}#net{font-size:16px;padding-bottom:0!important;border-top:1px solid var(--rule-deep)}#info{min-height:calc(67.2px + 10px + max(10px,env(safe-area-inset-bottom)));padding-bottom:max(10px,env(safe-area-inset-bottom))!important;border:0!important}#set{display:none}
+#map,.open #set{grid-area:2/1}#net{grid-area:3/1}#info{grid-area:4/1}.open #map{visibility:hidden}/* keeps its size, so the points go on loading */.open #set{display:grid;align-content:start;overflow-y:auto;padding:24px 16px!important;border:0!important}}
 :focus-visible{outline:3px solid var(--mark);outline-offset:2px}
-.cesium-viewer-bottom{right:0}.cesium-widget-credits{font-size:11px;padding:2px 8px;background:color-mix(in oklch,var(--deep) 85%,transparent)}
+.cesium-viewer-bottom{right:0}#map .cesium-widget-credits{font-size:11px;padding:2px 8px;background:var(--deep)}
 </style></head><body>
+<div id="see"><header><a href="../" aria-label="SRPのトップへ">SRP</a><h1>静岡市中心部</h1><button type="button" id="more" aria-expanded="false" aria-controls="set">設定</button><a href="../compare.html">見比べる</a></header>
 <div id="map"></div>
-<section id="panel"><h1>CesiumJSで見る静岡市中心部</h1><p id="net">点群を開いています</p>
-<div class="row"><label>色<select id="color" disabled><option value="rgb">写真の色</option><option value="class">分類</option></select></label>
-<label>細かさ<select id="sse" disabled><option value="4">粗い</option><option value="2.5">標準</option><option value="1.5">細かい</option></select></label></div>
-<p id="info" aria-live="polite">点を選ぶと、元の座標と属性を表示します</p><p><a href="../">SRPのトップ</a>、<a href="../compare.html">3つの形式を見比べる</a></p></section>
+<div id="side"><p id="net">点群を読み込み中</p><p id="info" aria-live="polite">点を押すと値が出ます</p>
+<fieldset id="set" aria-label="表示の設定"><label>色<select id="color" disabled><option value="rgb">写真の色</option><option value="class">分類</option></select></label>
+<label>細かさ<select id="sse" disabled><option value="4">粗い</option><option value="2.5">標準</option><option value="1.5">細かい</option></select></label></fieldset></div></div>
 <script type="module">
 import { SrpSource, japanPlane } from './vendor/lib/cesium/srp-cesium.mjs';
 // 地図は高さを持たず、楕円体の上に貼られる。点群の地面（標高およそ GROUND m）を地図に合わせるため、その分だけ下げて置く。クリックで出る標高は元の値
 const DATA = '../shizuoka-center.srp', GROUND = 19, $ = id => document.getElementById(id), phone = Math.min(innerWidth, innerHeight) < 560 || (navigator.deviceMemory || 8) < 4;
+$('more').onclick = () => { const on = $('see').classList.toggle('open'); $('more').setAttribute('aria-expanded', on); $('more').textContent = on ? '閉じる' : '設定'; }; // on a phone the settings take the place of the points
 const CLASS = { 0: '未処理', 1: '未分類', 2: '地表', 3: '低い植生', 4: '中くらいの植生', 5: '高い植生', 6: '建物', 7: '低いノイズ', 9: '水面', 17: '橋' };
 const start = (color, from) => SrpSource.open(DATA, { Cesium: window.cesium, project: japanPlane(8), geoid: -GROUND, attributes: color === 'class' && 'class', from }); const asFirst = $('color').value; /* 再読み込みで、前に選んだ色が残るブラウザがある */ let early = start(asFirst); early.catch(() => {}); // 失敗は show() が伝える
 await window.cesium.catch(x => { $('net').textContent = `点群を開けませんでした（${x.message}）`; throw x; });
@@ -41,13 +48,13 @@ async function show(first) { // 分類は別のタイルになるので、色を
   const mine = ++turn, byClass = $('color').value === 'class'; $('color').disabled = $('sse').disabled = true; let next;
   try { const ready = early; early = null; next = await (ready ?? start($('color').value, srp)); const t = await next.tileset({ maximumScreenSpaceError: +$('sse').value, cacheBytes: phone ? 128e6 : 512e6, maximumCacheOverflowBytes: phone ? 64e6 : 256e6 }); if (mine !== turn) { t.destroy(); return next.destroy(); }
     if (byClass) t.customShader = new Cesium.CustomShader(PAINT); t.tileFailed.addEventListener(e => { $('info').textContent = `読み込めない部分がありました（${e.message}）`; }); const none = !tileset; if (tileset) { asked++; scene.primitives.remove(tileset); srp.destroy(); }
-     srp = next; tileset = t; shown = byClass ? 'class' : 'rgb'; if (/^色を切り替えられません|読んでいます$/.test($('info').textContent)) $('info').textContent = '点を選ぶと、元の座標と属性を表示します'; scene.primitives.add(t); next.sharpen(t, scene); /* 止まったら、1画素以上ずれうる点だけを精密にする（#114） */ Object.assign(window, { viewer, srp, tileset }); // 開発者ツールで試すため
+     srp = next; tileset = t; shown = byClass ? 'class' : 'rgb'; if (/^色を切り替えられません|読んでいます$/.test($('info').textContent)) $('info').textContent = '点を押すと値が出ます'; scene.primitives.add(t); next.sharpen(t, scene); /* 止まったら、1画素以上ずれうる点だけを精密にする（#114） */ Object.assign(window, { viewer, srp, tileset }); // 開発者ツールで試すため
     if (first || none) viewer.camera.flyToBoundingSphere(t.boundingSphere, { duration: 0, offset: new Cesium.HeadingPitchRange(.35, -.6, phone ? 1900 : 1000) });
   } catch (x) { next?.destroy(); if (!tileset) $('net').textContent = `点群を開けませんでした（${x.message}）`; else { asked++; $('color').value = shown; $('info').textContent = `色を切り替えられませんでした（${x.message}）`; } } finally { $('color').disabled = $('sse').disabled = false; } }
 $('color').onchange = () => show(false); $('sse').onchange = () => { if (tileset) tileset.maximumScreenSpaceError = +$('sse').value; };
-setInterval(() => { if (tileset) $('net').textContent = `${Math.round(tileset.statistics.numberOfPointsSelected / 1e4).toLocaleString('ja-JP')}万点を表示、通信 ${(srp.io.bytes / 1e6).toFixed(1)} MB${tileset.tilesLoaded ? '' : '、読み込み中'}`; }, 400);
-let asked = 0; viewer.screenSpaceEventHandler.setInputAction(async ({ position }) => { if (!srp) return; const n = ++asked, say = t => { if (n === asked) $('info').textContent = t; }; say('読んでいます');
-  try { const place = q => { const [x, y, z] = q.xyz.map(v => v.toFixed(3)); return `東 ${x}  北 ${y}  標高 ${z} m\n`; }, hit = await srp.pick(viewer.camera.getPickRay(position), { onPoint: q => say(place(q) + '属性を読んでいます') }); if (!hit) return say('ここには点がありません'); const a = hit.attributes; say(`${place(hit)}${CLASS[a.class] || '分類 ' + a.class}、強度 ${a.intensity}、リターン ${a.returnNumber}/${a.numberOfReturns}\nコース ${a.source}、GPS時刻 ${a.gps?.toFixed(4) ?? 'なし'}`); } catch (x) { say(`属性を読めませんでした（${x.message}）`); } }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+setInterval(() => { if (tileset) $('net').textContent = `${Math.round(tileset.statistics.numberOfPointsSelected / 1e4).toLocaleString('ja-JP')}万点、通信 ${(srp.io.bytes / 1e6).toFixed(1)} MB${tileset.tilesLoaded ? '' : '、読み込み中'}`; }, 400);
+let asked = 0; viewer.screenSpaceEventHandler.setInputAction(async ({ position }) => { if (!srp) return; const ray = viewer.camera.getPickRay(position) /* before the text below changes the height of the map */, n = ++asked, say = t => { if (n === asked) $('info').textContent = t; }; say('読んでいます');
+  try { const place = q => { const [x, y, z] = q.xyz.map(v => v.toFixed(3)); return `東 ${x}  北 ${y}  標高 ${z} m\n`; }, hit = await srp.pick(ray, { onPoint: q => say(place(q) + '属性を読んでいます') }); if (!hit) return say('ここには点がありません'); const a = hit.attributes; say(`${place(hit)}${CLASS[a.class] || '分類 ' + a.class}、強度 ${a.intensity}、リターン ${a.returnNumber}/${a.numberOfReturns}\nコース ${a.source}、GPS ${a.gps?.toFixed(4) ?? 'なし'}`); } catch (x) { say(`属性を読めませんでした（${x.message}）`); } }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
 viewer.screenSpaceEventHandler.removeInputAction(Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
 $('color').value = asFirst; show(true);
 </script></body></html>
