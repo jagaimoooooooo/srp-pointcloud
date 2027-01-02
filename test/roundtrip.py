@@ -487,6 +487,7 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
     # both readers give the same reason: cut right behind the first part, and a header with a wrong number of points or nodes or a length that cannot be
     for what, b, why in (('cut behind the first part', after[:len(before)], 'incomplete copy'), ('wrong number of points', bytes(seal(bytearray(before[:8] + struct.pack('<Q', struct.unpack_from('<Q', before, 8)[0] - 1) + before[16:]))), 'the file is damaged'),
                          *((f'wrong number of nodes ({n:+}, part {k})', bytes(seal(bytearray(s[:o] + struct.pack('<Q', struct.unpack_from('<Q', s, o)[0] + n) + s[o + 8:]), o - 16)), 'as many nodes as its header says') for k, s, o in ((1, before, 16), (2, after, struct.unpack_from('<Q', after, 216)[0] + 16)) for n in (1, -1)),
+                         ('a feature of a newer version', bytes(seal(bytearray(before[:240] + b'\1' + before[241:]), more=False)), 'needs a newer'),
                          ('length 0', bytes(seal(bytearray(before[:152] + bytes(8) + before[160:]), more=False)), 'the file is damaged')):
         with open(p('bad.srp'), 'wb') as f:
             f.write(b)
@@ -505,6 +506,10 @@ with tempfile.TemporaryDirectory(prefix='srp-test-') as T:
         f.write(bomb(before, 1, padding=bytes(20 * len(before) + (1 << 20)), count=1000))
     for q in (run('verify', p('bad.srp')), subprocess.run([NATIVE, 'verify', p('bad.srp')], capture_output=True, text=True, timeout=60)):
         check('a page that unpacks to far more than the part is refused', q.returncode == 1 and any('index pages are larger than the part' in line for line in q.stderr.split('\n') if line.lower().startswith('error: ')), q.stderr[-300:])
+    with open(p('new.srp'), 'wb') as f:
+        f.write(seal(bytearray(before[:240] + b'\1' + before[241:]), more=False))
+    r, size = run('append', p('new.srp'), p('e4.las')), os.path.getsize(p('new.srp'))
+    check('nothing is appended to a file that needs a newer converter', r.returncode != 0 and 'newer' in r.stderr and size == len(before), r.stderr[-300:])
     r = run('append', p('cut.srp'), p('e4.las'))
     check('nothing is appended to a cut file', r.returncode != 0 and load(p('cut.srp')) == after[:-9], r.stderr[-300:])
 

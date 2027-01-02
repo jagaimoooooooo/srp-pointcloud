@@ -98,6 +98,7 @@ test('精密座標は、段ごとに始まる版0.11も、ひと続きの版0.10
   const whole = new Uint8Array(200); whole.set(pack(val), 100); const u32 = x => new Uint8Array(Uint32Array.of(x).buffer), steps = new Uint8Array(200); let at = 100, n = 0;
   for (const c of count) { const b = pack(val.slice(3 * n, 3 * (n += c))); steps.set(b, at); steps.set(u32(SRP.crc32(b)), at += b.length); at += 4; }
   for (const [checked, f] of [[false, whole], [true, steps]]) assert.deepEqual(SRP.readLow({ checked }, f, { ...nd, lb, grid: null }, pos), val);
+  assert.throws(() => SRP.readLow({ checked: true }, steps.subarray(0, 100), { ...nd, lb, grid: null }, pos), /incomplete copy/);
   steps[105] ^= 1; assert.throws(() => SRP.readLow({ checked: true }, steps, { ...nd, lb, grid: null }, pos), /checksum/);
 });
 

@@ -44,9 +44,9 @@ figure{margin:0}.shot{background:var(--deep)}.shot img{width:100%;height:auto;as
 <tr><td>強度</td><td>点ごとの反射の強さ</td><td>強度で色分けするとき、点を選んだとき</td></tr>
 <tr><td>GPS時刻など</td><td>GPS時刻、コース番号、拡張属性、色の残りの2ビットなど、ほかのすべての値。取得した順に並ぶ</td><td>点を選んだとき（その塊だけ）</td></tr>
 <tr><td>索引の続き</td><td>大きなデータの深い階層。部分木ごとに分割</td><td>近づいたとき</td></tr>
-<tr><td>検査と復元</td><td>塊ごとのCRC32、元のヘッダーとVLR</td><td>検査するとき、LASに戻すとき</td></tr>
+<tr><td>検査と復元</td><td>塊の全点のCRC32、元のヘッダーとVLR</td><td>検査するとき、LASに戻すとき</td></tr>
 <tr><td>追記した計測</td><td>後から追加した計測。同じ構造をもう1組つなげる</td><td>その計測を表示するとき</td></tr></tbody></table>
-<p class="note">この表の並びはバージョン0.11のものです。後から計測を追加しても、すでにある点は書き換えません。LASの点形式0から10のすべてで、変換して戻した点が元と一致することを確かめました。画面に描く色は上位6ビットから作るので、元の色から最大で2（255段階のうち）ずれます。元の色もファイルに入っていて、LASに戻すと元の値になります。</p></div></section>
+<p class="note">この表の並びはバージョン0.11のものです。まとめて読む単位ごとに検査値（CRC32）も付いていて、表示のために読むたびに確かめます。後から計測を追加しても、すでにある点は書き換えません。LASの点形式0から10のすべてで、変換して戻した点が元と一致することを確かめました。画面に描く色は上位6ビットから作るので、元の色から最大で2（255段階のうち）ずれます。元の色もファイルに入っていて、LASに戻すと元の値になります。</p></div></section>
 </main>
 <footer class="w foot"><p id="credit">静岡市中心部の点群は<a href="https://registry.opendata.aws/virtual_shizuoka/">VIRTUAL SHIZUOKA 静岡県 3次元点群データ</a>（静岡県、<a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>）の2021年度 航空レーザー測量、図郭08ND7773、7774、7783、7784、7793、7794、8703、8704（JGD2024版）を、SRPに変換したものです。Virtual Shizuoka, 3D Point Cloud Data was accessed on 2026-12-25 from https://registry.opendata.aws/virtual_shizuoka.</p><p>3つの形式を見比べるページでは、このうち図郭08ND8704の点をCOPCと3D Tilesにも変換しています。COPCに合わせてLASの点形式を7に変えたので、走査角は0.006度の単位に丸めています。</p><p>「少ない点でも穴が目立ちにくい」と「近づくと点を足して細かくする」の図は、<a href="https://registry.opendata.aws/virtual_shizuoka/">VIRTUAL SHIZUOKA 静岡県 3次元点群データ</a>（静岡県、<a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>）の図郭08ND8704をバージョン0.10の変換ツールでSRPに変換し、ツールが決めた段のとおりに描いたものです。</p><p>このページの先頭の図と「映っている所だけを読む」の図は、CesiumJS（Apache License 2.0）で描いています。</p><p>文字はFigtree（SIL OFL 1.1、<a href="OFL.txt">OFL.txt</a>）です。</p></footer>
 <script>

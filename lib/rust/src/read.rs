@@ -177,6 +177,16 @@ fn read(f: &File, size: u64, at: u64, len: u64) -> Res<Vec<u8>> {
         _ => Err("the file is damaged: it points past its end".into()),
     }
 }
+/// CRC32 of a part of the file that can be large, e.g. with waveforms: piece by piece
+fn sum(f: &File, from: u64, to: u64) -> Res<u32> {
+    let (mut c, mut at) = (crc32fast::Hasher::new(), from);
+    while at < to {
+        let end = to.min(at + (1 << 20));
+        c.update(&slice(f, at, end)?);
+        at = end;
+    }
+    Ok(c.finalize())
+}
 fn get(b: &[u8], o: usize) -> u8 {
     b.get(o).copied().unwrap_or(0)
 }
@@ -377,7 +387,7 @@ fn part(f: &File, size: u64, base: u64) -> Res<Part> {
         }
     }
     let m = p.h.meta;
-    if p.h.checked && crc32fast::hash(&slice(f, m, base.saturating_add(p.h.file_len).max(m))?) != p.h.meta_crc {
+    if p.h.checked && sum(f, m, base.saturating_add(p.h.file_len))? != p.h.meta_crc {
         return Err("the file is damaged: its metadata does not match its checksum".into());
     }
     let jl = u32_at(&read(f, size, m, 4)?, 0) as u64;
@@ -945,11 +955,11 @@ fn restore(inp: &str, outp: &str, which: &str) -> Res<()> {
     let few = if head[104] & 63 < 6 { 7 } else { 15 };
     for (at, &q) in s.order.iter().enumerate() {
         let nd = &s.nodes[q];
-        let (mut rec, which) = s.records(&f, nd)?;
-        // damaged data decodes to wrong points without an error, so every node is compared before it is written
-        if Some(&crc32fast::hash(&rec)) != s.crcs.get(at) {
-            return Err(format!("the file is damaged: level {} node {},{},{} does not match its checksum, nothing was restored", nd.d, nd.x, nd.y, nd.z).into());
-        }
+        // damaged data can decode to wrong points without an error, so every node is compared before it is written
+        let (mut rec, which) = match s.records(&f, nd) {
+            Ok(r) if Some(&crc32fast::hash(&r.0)) == s.crcs.get(at) => r,
+            _ => return Err(format!("the file is damaged: level {} node {},{},{} does not match its checksum, nothing was restored", nd.d, nd.x, nd.y, nd.z).into()),
+        };
         for i in 0..nd.n {
             if which.as_ref().is_some_and(|c| c.get(i) != Some(&(w as u8))) {
                 continue;

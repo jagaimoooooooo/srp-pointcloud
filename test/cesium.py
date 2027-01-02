@@ -311,6 +311,12 @@ async def main():
             Odd.wrong, Odd.asked = 99, 0
             r = await page.evaluate('one()')
             check('and never become a tile', 'other bytes' in r and Odd.asked >= 4, r)
+            Odd.wrong, Odd.header = 0, False  # the page cannot see that these are other bytes, but their checksum tells it (#165)
+            r = await page.evaluate("async () => { const s = await open_(), nd = s.parts[0].known.find(q => q.seg.length > 1); window.one = () => s.tile(0, nd, '1').then(() => 'read', x => x.message); }")
+            Odd.wrong, Odd.asked = 1, 0
+            r = await page.evaluate('one()')
+            check('wrong bytes without Content-Range are asked for once more', r == 'read' and Odd.asked >= 2, r)
+            Odd.header = True
             Odd.wrong, stall = 0, {'stall': .7}
             for part in (False, True):
                 Odd.part, what = part, 'half an answer' if part else 'no answer'

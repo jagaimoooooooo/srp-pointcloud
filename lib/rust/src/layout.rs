@@ -517,6 +517,9 @@ fn last_part_of(f: &File, path: &std::path::Path) -> Res<(u64, u64)> {
         if h[5] > 10 && head_sum(&h) != u32_at(&h, 248) {
             return Err(bad("a header does not match its checksum").into());
         }
+        if h[5] > 10 && u32_at(&h, 240) != 0 {
+            return Err(bad("the file needs a newer converter").into());
+        }
         let (length, next) = (u64_at(&h, 152), u64_at(&h, 216));
         if length < HEADER {
             return Err(bad("the file is damaged").into());
