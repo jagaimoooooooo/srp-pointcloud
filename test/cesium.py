@@ -203,6 +203,9 @@ async def main():
               const a = await open_(), la = await read(a, true); await Promise.all(la.map(q => a.seg(0, q, 0))); const b = await open_({ from: a }), lb = await read(b), asked = b.io.reqs; let wrong = 0; for (const q of lb) { const v = await b.seg(0, q, 0); if (v.length !== q.segLen[0] || v.some((x, i) => x !== file[q.seg[0] + i])) wrong++; }
               const c = await open_({ from: a }, 'small.srp'), r = { nodes: lb.length, other: order(la) !== order(lb), wrong, asked: b.io.reqs - asked, held: b.held === [...b.segs.values()].reduce((t, v) => t + v.size, 0), strange: c.segs.size }; for (const s of [a, b, c]) s.destroy(); return r; }""")
             check('a source takes over what another one of the same file has read, and nothing of another file (#245)', r['nodes'] > 1 and r['other'] and not r['wrong'] and not r['asked'] and r['held'] and not r['strange'], r)
+            r = await page.evaluate("""async () => { const real = window.fetch; let give, asked; const later = new Promise(ok => { give = ok; }), head = new Promise(ok => { asked = ok; }); window.fetch = (u, o) => { if (/a\\.srp$/.test(u)) asked(true); return real(u, o); };
+              try { const p = M.SrpSource.open('a.srp', { Cesium: later, project: M.japanPlane(8) }), early = await Promise.race([head, new Promise(ok => setTimeout(ok, 10000, false))]); give(Cesium); const s = await p, t = await s.tileset(), r = [early, t instanceof Cesium.Cesium3DTileset]; t.destroy(); s.destroy(); return r; } finally { window.fetch = real; } }""")
+            check('the file is read before CesiumJS is there (#244)', r == [True, True], r)
             r = await page.evaluate(SHOW, [{'attributes': 'class'}, .0001])
             check('with the class: Cesium shows all points', r['done'] and not r['bad'] and r['shown'] == r['total'] == 100000, r)
             r = await page.evaluate(SHOW, [{}, 20])
